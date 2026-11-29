@@ -29,6 +29,14 @@ type Plans interface {
 	// of the same name does. reason is used by ActionRequestChanges,
 	// ActionClose and ActionDone only; for the last two it may be empty.
 	Review(ctx context.Context, shortID string, a ReviewAction, reason string) error
+	// Ask writes a Message on the plan the way bfc ask does: a Question
+	// when to is not empty, else the start of a Thread. ref is "" for the
+	// whole plan. It refuses an addressee that is neither an email address
+	// nor ai.
+	Ask(ctx context.Context, shortID string, to []string, ref, body string) error
+	// Reply writes a reply to the Message with this ULID, the way bfc reply
+	// does.
+	Reply(ctx context.Context, messageID, body string) error
 	// Inbox returns what waits on the current user, as bfc inbox does. It
 	// returns a *NotSetUpError when the repository has no Plans ref.
 	Inbox(ctx context.Context) (core.Waiting, error)
@@ -180,6 +188,10 @@ type PlanEditedMsg struct {
 	Err     error
 	Changed bool
 }
+
+// MessageWrittenMsg reports a Message written from the discussion tab; a
+// nil Err is a local change, after which the app syncs.
+type MessageWrittenMsg struct{ Err error }
 
 // NotSetUpError means the repository has no Plans ref. Advice, when set, is
 // the CLI's precise advice, for example that the remote already has plans.

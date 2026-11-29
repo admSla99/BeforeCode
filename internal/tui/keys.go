@@ -61,7 +61,10 @@ type detailKeys struct {
 	// Up and Down select a Task on the tasks tab and a Message on the
 	// discussion tab.
 	Up, Down, Handoffs key.Binding
-	Review             map[ReviewAction]key.Binding
+	// Reply and NewMessage write on the discussion tab; Choose and Cancel
+	// work the ref picker and the lines typed there.
+	Reply, NewMessage, Choose, Cancel key.Binding
+	Review                            map[ReviewAction]key.Binding
 }
 
 func newDetailKeys() detailKeys {
@@ -70,8 +73,14 @@ func newDetailKeys() detailKeys {
 		Up:        key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑↓", "select")),
 		Down:      key.NewBinding(key.WithKeys("down", "j")),
 		Handoffs:  key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "handoffs")),
-		Edit:      key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
-		Grill:     key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "grill")),
+		// q and r are quit and request changes on the detail, so the
+		// discussion replies with enter and writes a new Message with n.
+		Reply:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "reply")),
+		NewMessage: key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new")),
+		Choose:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
+		Cancel:     key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		Edit:       key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
+		Grill:      key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "grill")),
 		// The viewport handles scrolling; this binding only shows in help.
 		Scroll: key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑↓", "scroll")),
 		Back:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),

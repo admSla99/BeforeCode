@@ -52,7 +52,27 @@ type PlanDetailScreen struct {
 	// first line of each Message there, as last rendered.
 	msgAt    int
 	msgStart []int
+	// compose is the step of a Message being written on the discussion
+	// tab: the ref picker (refAt selected), the to line, then the text.
+	// replyID and replyBy name the Message a reply answers.
+	compose          composeStep
+	refAt            int
+	to, text         string
+	replyID, replyBy string
 }
+
+// composeStep is a step of writing a Message on the discussion tab.
+type composeStep int
+
+const (
+	composeNone composeStep = iota
+	composeRef
+	composeTo
+	composeText
+)
+
+// pickerRows is the number of ref choices the picker shows at a time.
+const pickerRows = 6
 
 // NewPlanDetail returns the detail screen of the plan with this Short ID.
 // It loads the plan when its Init runs.
@@ -119,6 +139,13 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "edit: " + msg.Err.Error()
 		}
 		return m, m.load
+	case MessageWrittenMsg:
+		m.failed = msg.Err != nil
+		m.status = "Message written."
+		if msg.Err != nil {
+			m.status = msg.Err.Error()
+		}
+		return m, m.load
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	}
@@ -128,6 +155,9 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if m.compose != composeNone {
+		return m.pressCompose(msg)
 	}
 	if m.typing != "" {
 		done, cancelled := editLine(&m.reason, msg)
@@ -226,6 +256,7 @@ func (m *PlanDetailScreen) followTask() {
 }
 
 // pressDiscussion handles the keys of the discussion tab: ↑↓ select a
+// Message; on a writable plan enter replies to it and n starts a new
 // Message. ok is false for a key the rest of the screen handles.
 func (m PlanDetailScreen) pressDiscussion(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cmd, ok bool) {
 	n := len(m.detail.Messages)
@@ -234,6 +265,16 @@ func (m PlanDetailScreen) pressDiscussion(msg tea.KeyPressMsg) (_ tea.Model, _ t
 		m.msgAt = max(m.msgAt-1, 0)
 	case key.Matches(msg, m.keys.Down) && n > 0:
 		m.msgAt = min(m.msgAt+1, n-1)
+	case key.Matches(msg, m.keys.Reply) && n > 0 && m.writable():
+		r := m.detail.Messages[min(m.msgAt, n-1)]
+		m.compose, m.replyID, m.replyBy, m.status = composeText, r.ID, r.By, ""
+		return m, nil, true
+	case key.Matches(msg, m.keys.NewMessage) && m.writable():
+		m.compose, m.refAt, m.replyID, m.status = composeRef, 0, "", ""
+		if len(m.detail.Refs) == 0 {
+			m.compose = composeTo
+		}
+		return m, nil, true
 	default:
 		return m, nil, false
 	}
@@ -241,6 +282,138 @@ func (m PlanDetailScreen) pressDiscussion(msg tea.KeyPressMsg) (_ tea.Model, _ t
 	m.refresh()
 	m.followMessage()
 	return m, nil, true
+}
+
+// writable reports whether Messages may be written on the plan shown: it
+// loaded and is not closed or done (core.CheckWritable).
+func (m PlanDetailScreen) writable() bool { return m.loaded && m.loadErr == nil && m.detail.Editable }
+
+// pressCompose handles the keys while a Message is written: the picker
+// takes ↑↓, enter and esc; the to and text lines are typed, enter goes on
+// and esc cancels. An empty text writes nothing.
+func (m PlanDetailScreen) pressCompose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch m.compose {
+	case composeRef:
+		switch {
+		case key.Matches(msg, m.keys.Up):
+			m.refAt = max(m.refAt-1, 0)
+		case key.Matches(msg, m.keys.Down):
+			m.refAt = min(m.refAt+1, len(m.detail.Refs)-1)
+		case key.Matches(msg, m.keys.Choose):
+			m.compose = composeTo
+		case key.Matches(msg, m.keys.Cancel):
+			m.endCompose()
+		}
+		return m, nil
+	case composeTo:
+		done, cancelled := editLine(&m.to, msg)
+		switch {
+		case cancelled:
+			m.endCompose()
+		case done:
+			m.compose = composeText
+		}
+		return m, nil
+	}
+	done, cancelled := editLine(&m.text, msg)
+	if !done {
+		return m, nil
+	}
+	body := strings.TrimSpace(m.text)
+	cmd := m.write(body)
+	m.endCompose()
+	if cancelled || body == "" {
+		return m, nil
+	}
+	return m, cmd
+}
+
+// endCompose leaves writing a Message.
+func (m *PlanDetailScreen) endCompose() {
+	m.compose, m.to, m.text, m.replyID, m.replyBy = composeNone, "", "", "", ""
+}
+
+// composeRef is the ref of the new Message, "" for the whole plan.
+func (m PlanDetailScreen) composeRef() string {
+	if m.replyID != "" || m.refAt >= len(m.detail.Refs) {
+		return ""
+	}
+	return m.detail.Refs[m.refAt].Ref
+}
+
+// addressees are the entries of the to line, trimmed, empty ones left out.
+func (m PlanDetailScreen) addressees() []string {
+	var to []string
+	for _, a := range strings.Split(m.to, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			to = append(to, a)
+		}
+	}
+	return to
+}
+
+// write returns the command that writes the Message being composed with
+// this text: a reply, or a new Message with its to and ref.
+func (m PlanDetailScreen) write(body string) tea.Cmd {
+	plans, short := m.plans, m.shortID
+	if id := m.replyID; id != "" {
+		return func() tea.Msg { return MessageWrittenMsg{Err: plans.Reply(context.Background(), id, body)} }
+	}
+	to, ref := m.addressees(), m.composeRef()
+	return func() tea.Msg { return MessageWrittenMsg{Err: plans.Ask(context.Background(), short, to, ref, body)} }
+}
+
+// composeLines are the lines of the Message being written, above the
+// status bar.
+func (m PlanDetailScreen) composeLines() []string {
+	switch m.compose {
+	case composeRef:
+		lines := []string{"About " + styleDim.Render("(↑↓ select, enter: choose, esc: cancel)")}
+		from := max(m.refAt-pickerRows+1, 0)
+		for i := from; i < min(from+pickerRows, len(m.detail.Refs)); i++ {
+			if i == m.refAt {
+				lines = append(lines, styleSelected.Render("▶ "+m.detail.Refs[i].Label))
+			} else {
+				lines = append(lines, "  "+m.detail.Refs[i].Label)
+			}
+		}
+		return lines
+	case composeTo:
+		return []string{m.typedLine("To (emails or ai, empty for none): ", m.to, "enter: next")}
+	case composeText:
+		return []string{m.typedLine(m.textPrompt(), m.text, "enter: send")}
+	}
+	return nil
+}
+
+// textPrompt says what the text line writes: a reply, a Question with its
+// addressees, or a Message about its ref.
+func (m PlanDetailScreen) textPrompt() string {
+	if m.replyID != "" {
+		return "Reply to " + m.replyBy + ": "
+	}
+	about := m.composeRef()
+	if to := m.addressees(); len(to) > 0 {
+		p := "Question to " + strings.Join(to, ", ")
+		if about != "" {
+			p += " about " + about
+		}
+		return p + ": "
+	}
+	if about == "" {
+		about = "the whole plan"
+	}
+	return "Message about " + about + ": "
+}
+
+// typedLine is a line being typed after prompt, with the cursor and the
+// hint; when the text does not fit, its end is shown.
+func (m PlanDetailScreen) typedLine(prompt, text, hint string) string {
+	if room := m.width - lipgloss.Width(prompt) - 2; m.width > 0 && lipgloss.Width(text) > room {
+		r := []rune(text)
+		text = "…" + string(r[max(len(r)-room+1, 0):])
+	}
+	return prompt + text + "▌  " + styleDim.Render("("+hint+", esc: cancel)")
 }
 
 // followMessage scrolls the discussion just enough to show the selected
@@ -286,7 +459,7 @@ func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
 
 // footer returns the lines below the document.
 func (m PlanDetailScreen) footer() []string {
-	var lines []string
+	lines := m.composeLines()
 	switch m.typing {
 	case ActionRequestChanges:
 		lines = append(lines, "Reason: "+m.reason+"▌  "+styleDim.Render("(enter: request changes, esc: cancel)"))
@@ -298,7 +471,7 @@ func (m PlanDetailScreen) footer() []string {
 		}
 		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
 	}
-	if n := m.detail.BlockingQuestions; n > 0 && m.typing == "" {
+	if n := m.detail.BlockingQuestions; n > 0 && m.typing == "" && m.compose == composeNone {
 		lines = append(lines, styleWarn.Render("Approval waits on "+plural(n, "open Question")+"; bfc show "+m.shortID+" lists them."))
 	}
 	if m.status != "" {
@@ -316,12 +489,26 @@ func (m PlanDetailScreen) footer() []string {
 
 // helpKeys lists the keys valid now.
 func (m PlanDetailScreen) helpKeys() []key.Binding {
+	switch m.compose {
+	case composeRef:
+		return []key.Binding{m.keys.Up, m.keys.Choose, m.keys.Cancel}
+	case composeTo, composeText:
+		return []key.Binding{m.keys.Cancel}
+	}
 	keys := []key.Binding{m.keys.SwitchDoc}
 	if m.doc == DocTasks && !m.handoffs && len(m.detail.Tasks) > 0 {
 		keys = append(keys, m.keys.Up, m.keys.Handoffs)
 	}
-	if m.doc == DocDiscussion && len(m.detail.Messages) > 0 {
-		keys = append(keys, m.keys.Up)
+	if m.doc == DocDiscussion {
+		if len(m.detail.Messages) > 0 {
+			keys = append(keys, m.keys.Up)
+			if m.writable() {
+				keys = append(keys, m.keys.Reply)
+			}
+		}
+		if m.writable() {
+			keys = append(keys, m.keys.NewMessage)
+		}
 	}
 	if m.detail.Editable && m.doc.Editable() {
 		keys = append(keys, m.keys.Edit)

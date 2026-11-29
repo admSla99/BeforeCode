@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
+	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/config"
@@ -329,6 +330,40 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 		return err
 	}
 	_, err = writeReview(ctx, s, shortID, reviewEvents[a], reason)
+	return err
+}
+
+// Ask writes a Message on the plan with writeMessage, as bfc ask does, with
+// the addressees and ref checked the same way.
+func (p *tuiPlans) Ask(ctx context.Context, shortID string, to []string, ref, body string) error {
+	m, err := newMessage(to, ref)
+	if err != nil {
+		return err
+	}
+	m.Body = body
+	s, err := openPlans(p.cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	v, err := resolvePlan(ctx, s, shortID)
+	if err != nil {
+		return err
+	}
+	_, err = writeMessage(p.cmd, s, v, "ask", m, false)
+	return err
+}
+
+// Reply writes a reply with writeMessage, as bfc reply does.
+func (p *tuiPlans) Reply(_ context.Context, messageID, body string) error {
+	id, err := ulid.ParseStrict(messageID)
+	if err != nil {
+		return fmt.Errorf("%q is not the ULID of a Message", messageID)
+	}
+	s, err := openPlans(p.cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	_, _, err = writeReply(p.cmd, s, id, body, false)
 	return err
 }
 
