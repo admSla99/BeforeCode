@@ -236,6 +236,28 @@ func TestAppDiscussionHelpLine(t *testing.T) {
 	}
 }
 
+// AC-10: with every action of a reviewer the help line still fits 80
+// cells and keeps the actions, back and quit; the hints the screen shows
+// anyway (↑↓, the tabs) give way.
+func TestAppDiscussionHelpLineFits(t *testing.T) {
+	f := discussionTeam()
+	d := f.details["bfc-5v7x"]
+	d.Actions = []ReviewAction{ActionApprove, ActionRequestChanges, ActionClose}
+	f.details["bfc-5v7x"] = d
+	tm := openDiscussion(t, f, localMode)
+	waitFor(t, tm, "c close")
+	lines := strings.Split(screen(t, tm), "\n")
+	help := strings.TrimRight(lines[len(lines)-1], " ")
+	if w := len([]rune(help)); w > 80 || strings.Contains(help, "…") {
+		t.Errorf("help line is %d cells or cut: %q", w, help)
+	}
+	for _, want := range []string{"enter reply", "n new", "a approve", "r changes", "c close", "esc back", "q quit"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help line %q lacks %q", help, want)
+		}
+	}
+}
+
 // AC-8: a successful write starts a sync and reloads the detail.
 func TestAppDiscussionWriteSyncs(t *testing.T) {
 	f := discussionTeam()

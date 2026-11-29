@@ -506,7 +506,23 @@ func (m PlanDetailScreen) footer() []string {
 	if m.syncHint != "" {
 		lines = append(lines, styleError.Render(m.syncHint))
 	}
-	return append(lines, m.statusBar(), m.help.ShortHelpView(m.helpKeys()))
+	return append(lines, m.statusBar(), m.helpLine())
+}
+
+// helpLine renders the keys valid now on one line. When they do not fit
+// the width, the hints the screen shows anyway give way first: ↑↓, then
+// tab, whose tabs the header lists; the actions, back and quit stay.
+func (m PlanDetailScreen) helpLine() string {
+	keys := m.helpKeys()
+	full := m.help // measured without the help's own cut
+	full.SetWidth(0)
+	for _, drop := range []key.Binding{m.keys.Up, m.keys.Scroll, m.keys.SwitchDoc} {
+		if m.width <= 0 || lipgloss.Width(full.ShortHelpView(keys)) <= m.width {
+			break
+		}
+		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help() == drop.Help() })
+	}
+	return m.help.ShortHelpView(keys)
 }
 
 // helpKeys lists the keys valid now.
