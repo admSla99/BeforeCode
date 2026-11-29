@@ -1,8 +1,12 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/oklog/ulid/v2"
 )
 
 // MaxGrillRounds is the number of rounds a Grill asks at most (ADR 0017).
@@ -17,11 +21,13 @@ func IsGrillQuestion(m Message, author string) bool {
 
 // GrillQuestion is a Question of the Grill with its answer: the first
 // direct reply by the author written without an agent, as bfc reply
-// --verbatim and the TUI record it.
+// --verbatim and the TUI record it, where a later real answer replaces a
+// skip (ADR 0019). Skipped is set when the answer is a skip.
 type GrillQuestion struct {
 	Question Message
 	Answer   Message
 	Answered bool
+	Skipped  bool
 }
 
 // GrillRound is one round of a Grill: the Questions the agent asked
@@ -43,16 +49,22 @@ func (r GrillRound) Open() []GrillQuestion {
 // grouped in rounds. A round is derived, not stored: a Question starts a new
 // round when an answer to a Grill Question was written after the Grill
 // Question before it, so every Question asked before the next answer is one
-// round. A Question answered late stays in the round it was asked in.
-// Messages that are not Grill Questions or their answers are ignored.
+// round. A skip ends a round as an answer does. A Question answered late
+// stays in the round it was asked in, and a real answer that replaces a
+// skip does not move the round. Messages that are not Grill Questions or
+// their answers are ignored.
 func GrillRounds(msgs []Message, author string) []GrillRound {
 	var rounds []GrillRound
-	answers := map[string]Message{} // by the Question's ULID
+	first := map[string]Message{}   // the first reply by the author, by the Question's ULID
+	answers := map[string]Message{} // the answer: the first real one, else the first skip
 	for _, m := range msgs {
 		if m.ReplyTo == "" || m.Agent != "" || !strings.EqualFold(m.Author.Email, author) {
 			continue
 		}
-		if _, ok := answers[m.ReplyTo]; !ok {
+		if _, ok := first[m.ReplyTo]; !ok {
+			first[m.ReplyTo] = m
+		}
+		if a, ok := answers[m.ReplyTo]; !ok || a.Skipped && !m.Skipped {
 			answers[m.ReplyTo] = m
 		}
 	}
@@ -65,10 +77,10 @@ func GrillRounds(msgs []Message, author string) []GrillRound {
 			answered = false
 			a, ok := answers[m.ID.String()]
 			last := &rounds[len(rounds)-1]
-			*last = append(*last, GrillQuestion{Question: m, Answer: a, Answered: ok})
+			*last = append(*last, GrillQuestion{Question: m, Answer: a, Answered: ok, Skipped: ok && a.Skipped})
 			continue
 		}
-		if a, ok := answers[m.ReplyTo]; ok && a.ID == m.ID && isAsked(rounds, m.ReplyTo) {
+		if a, ok := first[m.ReplyTo]; ok && a.ID == m.ID && isAsked(rounds, m.ReplyTo) {
 			answered = true
 		}
 	}
@@ -96,4 +108,29 @@ func CurrentGrillRound(rounds []GrillRound) int {
 		return n
 	}
 	return len(rounds) + 1
+}
+
+// SkipText is the body of a skip written without a reason.
+const SkipText = "Skipped in the Grill."
+
+// CheckSkip reports why the person with email by cannot skip the Question
+// with this ID among msgs, in a plan whose author has the email author:
+// only an open Grill Question can be skipped, and only by a person it is
+// addressed to (ADR 0019). Whether an agent runs bfc is the caller's check.
+func CheckSkip(msgs []Message, question ulid.ULID, author, by string) error {
+	i := slices.IndexFunc(msgs, func(m Message) bool { return m.ID == question })
+	if i < 0 {
+		return fmt.Errorf("no Message %s in this plan", question)
+	}
+	q := msgs[i]
+	if !IsGrillQuestion(q, author) {
+		return fmt.Errorf("%s is not a Grill Question; only Grill Questions can be skipped, answer it with bfc reply", question)
+	}
+	if !slices.ContainsFunc(q.To, func(to string) bool { return strings.EqualFold(to, by) }) {
+		return fmt.Errorf("%s is addressed to %s, not to %s; only they can skip it", question, strings.Join(q.To, ", "), by)
+	}
+	if _, ok := AnswerOf(msgs, question); ok {
+		return errors.New(question.String() + " is already answered or skipped")
+	}
+	return nil
 }
