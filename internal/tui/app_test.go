@@ -675,3 +675,20 @@ func TestPlanListGroupsDonePlansWithClosed(t *testing.T) {
 		t.Errorf("closed view:\n%s", out)
 	}
 }
+
+// bfc-jzrd AC-8, AC-13: when only Grill Questions keep the reviewer from
+// approving, the detail points to the Grill; it counts skipped Grill
+// Questions; no hint names bfc show.
+func TestAppDetailPointsToTheGrill(t *testing.T) {
+	f := newFakeTeam()
+	d := f.details["bfc-5v7x"]
+	d.BlockingQuestions, d.GrillBlocking, d.SkippedGrillQuestions = 1, true, 2
+	f.details["bfc-5v7x"] = d
+	tm := openDetailWith(t, f, ActionRequestChanges)
+	waitFor(t, tm, "g opens the Grill to answer or skip them")
+	out := screen(t, tm)
+	if !strings.Contains(out, "2 Grill Questions skipped") || strings.Contains(out, "bfc show") {
+		t.Errorf("detail:\n%s", out)
+	}
+	golden(t, out)
+}

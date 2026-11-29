@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -227,6 +228,14 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	}
 	open := core.OpenQuestions(msgs)
 	d.Messages, d.OpenQuestions, d.Refs = tuiMessages(msgs, v.Plan), len(open), refChoices(v.Plan)
+	author := v.Status.Author.Email
+	for _, r := range core.GrillRounds(msgs, author) {
+		for _, q := range r {
+			if q.Skipped {
+				d.SkippedGrillQuestions++
+			}
+		}
+	}
 	// The review actions are Gates, for people only (ADR 0011).
 	if checkPerson(p.cmd) != nil {
 		return d, nil
@@ -240,6 +249,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 			d.Actions = append(d.Actions, tui.ActionApprove)
 		} else {
 			d.BlockingQuestions = len(open)
+			d.GrillBlocking = !slices.ContainsFunc(open, func(q core.Message) bool { return !core.IsGrillQuestion(q, author) })
 		}
 	}
 	if core.CheckRequestChanges(v.Status, actor, "a reason") == nil {
@@ -266,11 +276,15 @@ func tuiMessages(msgs []core.Message, plan []byte) []tui.MessageRow {
 		if by == "" {
 			by = p.Author.Email
 		}
-		rows = append(rows, tui.MessageRow{
+		row := tui.MessageRow{
 			ID: p.ID.String(), Depth: p.Depth, By: throughAgent(orDash(by), p.Agent), At: p.At.Local(),
 			To: p.To, Ref: p.Ref, Stale: core.StaleRef(p.Ref, plan),
 			Question: p.IsQuestion(), Answered: p.Answered, Body: p.Body,
-		})
+		}
+		if p.Skipped() {
+			row.SkippedBy = orDash(cmp.Or(p.Answer.Author.Name, p.Answer.Author.Email))
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

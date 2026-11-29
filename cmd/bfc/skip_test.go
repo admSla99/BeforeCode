@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/oklog/ulid/v2"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/tui"
 )
 
 // grillQuestion asks ada a Question as the Grill does: through an agent.
@@ -174,4 +176,44 @@ func TestTUIGrillSkipUnblocksThePlan(t *testing.T) {
 	mustBfc(t, dir, "submit", short)
 	as(t, dir, benP)
 	mustBfc(t, dir, "approve", short)
+}
+
+// bfc-jzrd AC-3, AC-8, AC-13: a reviewer blocked only by a Grill Question
+// is told to open the Grill; once it is skipped, approve is offered, the
+// detail counts the skipped Grill Question and the Discussion marks it.
+// A plan blocked by another Question is not a Grill-only block.
+func TestTUIAdapterDetailOfSkippedGrillQuestions(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	mustBfc(t, dir, "submit", short)
+	q := grillQuestion(t, dir, short, "Which cards fail?")
+	as(t, dir, janaP)
+	d, err := reviewAdapter(t, dir).Detail(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.BlockingQuestions != 1 || !d.GrillBlocking || d.SkippedGrillQuestions != 0 {
+		t.Errorf("blocked by a Grill Question: %d, %v, %d", d.BlockingQuestions, d.GrillBlocking, d.SkippedGrillQuestions)
+	}
+
+	as(t, dir, adaP)
+	mustBfc(t, dir, "reply", "--skip", q)
+	as(t, dir, janaP)
+	if d, err = reviewAdapter(t, dir).Detail(context.Background(), short); err != nil {
+		t.Fatal(err)
+	}
+	if d.BlockingQuestions != 0 || !slices.Contains(d.Actions, tui.ActionApprove) || d.SkippedGrillQuestions != 1 {
+		t.Errorf("after the skip: %d, %v, %d", d.BlockingQuestions, d.Actions, d.SkippedGrillQuestions)
+	}
+	if len(d.Messages) != 2 || d.Messages[0].SkippedBy != adaP.Name || !d.Messages[0].Answered {
+		t.Errorf("Discussion: %+v", d.Messages)
+	}
+
+	mustBfc(t, dir, "ask", short, "--to", "ada@example.com", "-m", "Why?")
+	if d, err = reviewAdapter(t, dir).Detail(context.Background(), short); err != nil {
+		t.Fatal(err)
+	}
+	if d.BlockingQuestions != 1 || d.GrillBlocking {
+		t.Errorf("blocked by a person's Question: %d, %v", d.BlockingQuestions, d.GrillBlocking)
+	}
 }

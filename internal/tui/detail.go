@@ -494,7 +494,14 @@ func (m PlanDetailScreen) footer() []string {
 		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
 	}
 	if n := m.detail.BlockingQuestions; n > 0 && m.typing == "" && m.compose == composeNone {
-		lines = append(lines, styleWarn.Render("Approval waits on "+plural(n, "open Question")+"; bfc show "+m.shortID+" lists them."))
+		hint := "tab to the discussion to answer them"
+		if m.detail.GrillBlocking {
+			hint = "g opens the Grill to answer or skip them"
+		}
+		lines = append(lines, styleWarn.Render("Approval waits on "+plural(n, "open Question")+"; "+hint))
+	}
+	if n := m.detail.SkippedGrillQuestions; n > 0 && m.typing == "" && m.compose == composeNone {
+		lines = append(lines, styleDim.Render(plural(n, "Grill Question")+" skipped"))
 	}
 	if m.status != "" {
 		style := styleDim
@@ -768,7 +775,10 @@ func messageHead(r MessageRow) string {
 	parts := []string{r.By, r.At.Format("01-02 15:04")}
 	if r.Question {
 		status := "open"
-		if r.Answered {
+		switch {
+		case r.SkippedBy != "":
+			status = "skipped by " + r.SkippedBy
+		case r.Answered:
 			status = "answered"
 		}
 		parts = append(parts, "to "+strings.Join(r.To, ", "), status)
