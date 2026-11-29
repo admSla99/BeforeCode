@@ -47,6 +47,6 @@ In the bfc TUI the screen shows the options and records the answers itself: reco
 
 ## When to stop
 
-Stop after round 3, when each item under "What to probe" has a concrete answer, in the Intent or in the Grill, or when the author says to stop. Record no Question to stop: a Question that only asks whether to go on stays open and blocks approval. Then post a short summary in the chat: what was decided, what is still open. Name the next step: writing `plan.md`, which starts with `bfc prime plan <id>`.
+Stop after round 3, when each item under "What to probe" has a concrete answer, in the Intent or in the Grill, or when the author says to stop. Record no Question to stop: a Question that only asks whether to go on stays open and blocks approval. Then post a short summary in the chat: what was decided, what is still open. When the author stops while Questions are still open, list each open Question with the command that skips it, for the author to run in their own terminal: `bfc reply --skip <id>` (add `-m "<reason>"` to say why). An open Question blocks approval; you cannot skip it for them, because `bfc reply --skip` refuses to run inside an agent. Name the next step: writing `plan.md`, which starts with `bfc prime plan <id>`.
 
 Submitting and approving the plan is for the author in the `bfc` TUI.

@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	beforecode "github.com/admSla99/BeforeCode"
+	"github.com/admSla99/BeforeCode/internal/core"
 )
 
 // planSkill is the skill bfc prime plan hands the agent.
@@ -49,9 +50,34 @@ func renderPlanTopic(w io.Writer, v topicView) error {
 	writeFenced(&b, "plan.md template", v.Template)
 	writeFenced(&b, "intent.md", p.Intent)
 	writeGrillSection(&b, v, false)
+	writeNotDecided(&b, v)
 	if written {
 		writeFenced(&b, "plan.md as written", p.Plan)
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeNotDecided lists the Grill Questions the author skipped and did not
+// answer later (ADR 0019): decisions plan.md must not invent.
+func writeNotDecided(b *strings.Builder, v topicView) {
+	var skipped []core.GrillQuestion
+	for _, r := range core.GrillRounds(v.Messages, v.Plan.Status.Author.Email) {
+		for _, q := range r {
+			if q.Skipped {
+				skipped = append(skipped, q)
+			}
+		}
+	}
+	if len(skipped) == 0 {
+		return
+	}
+	b.WriteString("\n### Not decided in the Grill\n\nThe author skipped these Questions. Turn each into a stated assumption in Context or a line in Out of scope; do not ask them again.\n\n")
+	for _, q := range skipped {
+		fmt.Fprintf(b, "- %s %s", q.Question.ID, firstLine(q.Question.Body))
+		if q.Answer.Body != core.SkipText {
+			fmt.Fprintf(b, " (the author's reason: %s)", firstLine(q.Answer.Body))
+		}
+		b.WriteString("\n")
+	}
 }

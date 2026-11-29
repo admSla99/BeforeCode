@@ -217,3 +217,40 @@ func TestTUIAdapterDetailOfSkippedGrillQuestions(t *testing.T) {
 		t.Errorf("blocked by a person's Question: %d, %v", d.BlockingQuestions, d.GrillBlocking)
 	}
 }
+
+// bfc-jzrd AC-11: bfc prime plan lists skipped Grill Questions under "Not
+// decided in the Grill"; one answered after its skip is not listed.
+func TestPrimePlanListsSkippedQuestions(t *testing.T) {
+	t.Parallel()
+	p := paymentsPlan(core.StateDraft)
+	p.Plan, p.Status.RequiredApprovals, p.Status.Approvers = nil, 0, nil
+	ask := func(id, body string) core.Message {
+		return core.Message{ID: ulid.MustParseStrict(id), Author: adaP, At: primeAt, Agent: claudeCode, To: []string{"ada@example.com"}, Ref: "intent.md", Body: body}
+	}
+	reply := func(id string, q core.Message, skipped bool, body string) core.Message {
+		return core.Message{ID: ulid.MustParseStrict(id), Author: adaP, At: primeAt, ReplyTo: q.ID.String(), Skipped: skipped, Body: body}
+	}
+	q1, q2 := ask("01JD3K8Q2W5V7X9Y0Z1A2B3C5A", "Which cards fail?"), ask("01JD3K8Q2W5V7X9Y0Z1A2B3C5B", "Who is told?")
+	msgs := []core.Message{q1, q2,
+		reply("01JD3K8Q2W5V7X9Y0Z1A2B3C5C", q1, true, core.SkipText),
+		reply("01JD3K8Q2W5V7X9Y0Z1A2B3C5D", q2, true, "Not decided yet."),
+		reply("01JD3K8Q2W5V7X9Y0Z1A2B3C5E", q2, false, "The customer."),
+	}
+	golden(t, renderPlanTopicString(t, topicView{Skill: testPlanSkill, Template: testPlanTemplate, Plan: p, Current: true, Messages: msgs}))
+}
+
+// bfc-jzrd AC-11, AC-12: the built-in skills say what to do with skipped
+// Questions and how the author skips open ones.
+func TestSkillsTellAboutSkippedQuestions(t *testing.T) {
+	t.Parallel()
+	plan := string(builtInSkill(planSkill))
+	for _, want := range []string{"Not decided in the Grill", "stated assumption", "Out of scope"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("write-plan lacks %q", want)
+		}
+	}
+	grill := string(builtInSkill(grillSkill))
+	if !strings.Contains(grill, "bfc reply --skip <id>") {
+		t.Error("grill-intent lacks bfc reply --skip <id>")
+	}
+}
