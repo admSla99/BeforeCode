@@ -50,7 +50,7 @@ func runMigrate(cmd *cobra.Command, s *store.Store) error {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "The plans ref already has format-version %d: nothing to do.\n", v)
 		return err
 	case v > core.FormatVersion:
-		return fmt.Errorf("the plans ref has format-version %d, newer than this bfc writes (%d); update bfc", v, core.FormatVersion)
+		return fmt.Errorf("the plans ref has format-version %d, newer than this bfc writes (%d); run bfc update", v, core.FormatVersion)
 	case v != core.MigratesFrom:
 		return fmt.Errorf("the plans ref has format-version %d, which this bfc cannot migrate", v)
 	}

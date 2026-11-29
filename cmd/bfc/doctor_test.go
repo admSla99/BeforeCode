@@ -365,8 +365,12 @@ func TestDoctorChecksTheFormatVersion(t *testing.T) {
 	writeRef(t, dir, "from the future", map[string][]byte{"format-version": []byte("99\n")})
 	out, _ := bfcIn(t, dir, "doctor")
 	wantDoctor(t, out, "FAIL", "format-version", "99 is newer than this bfc supports (2)")
-	if !strings.Contains(out, "fix: update bfc") {
-		t.Errorf("output lacks the fix:\n%s", out)
+	// bfc-4a0h AC-13: the fix names bfc update, and go install for a bfc
+	// built from source.
+	for _, want := range []string{"fix: run bfc update", "go install github.com/admSla99/BeforeCode/cmd/bfc@latest"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks the fix %q:\n%s", want, out)
+		}
 	}
 
 	tree := gitIn(t, dir, "mktree") // an empty tree: a plans ref without format-version
@@ -471,7 +475,7 @@ func TestDoctorDoesNotAddAFormatVersionOverUnknownEventTypes(t *testing.T) {
 
 	out, _ := bfcIn(t, dir, "doctor", "--fix")
 	wantDoctor(t, out, "FAIL", "format-version", "has no format-version file")
-	for _, want := range []string{unknown + " (archived)", "fix: update bfc"} {
+	for _, want := range []string{unknown + " (archived)", "fix: run bfc update"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

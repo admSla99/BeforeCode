@@ -130,7 +130,7 @@ func TestBootstrapRefusesANewerFormatVersion(t *testing.T) {
 	ben := plainClone(t, bare)
 
 	out, err := bfcIn(t, ben, "bootstrap")
-	if err == nil || !strings.Contains(out, "format-version 99") || !strings.Contains(out, "update bfc") {
+	if err == nil || !strings.Contains(out, "format-version 99") || !strings.Contains(out, "run bfc update") {
 		t.Errorf("bootstrap: %v\n%s", err, out)
 	}
 	if _, err := gitTry(ben, "rev-parse", "--verify", plansRef); err == nil {

@@ -42,7 +42,7 @@ func TestANewerRefIsReadWithAWarning(t *testing.T) {
 	if !strings.Contains(out, "Future plan") || !strings.Contains(out, "warning: the plans ref has format-version 3") {
 		t.Errorf("bfc list on a v3 ref:\n%s", out)
 	}
-	if out, err := bfcIn(t, dir, "migrate"); err == nil || !strings.Contains(out, "update bfc") {
+	if out, err := bfcIn(t, dir, "migrate"); err == nil || !strings.Contains(out, "run bfc update") {
 		t.Errorf("bfc migrate on a v3 ref: err %v\n%s", err, out)
 	}
 }
@@ -131,7 +131,7 @@ func TestANewerRefRefusesToWrite(t *testing.T) {
 	dir := newLocalRepo(t)
 	setFormatVersion(t, dir, "3")
 	out, err := bfcIn(t, dir, "new", "--no-edit", "Payments")
-	if err == nil || !strings.Contains(out, "format-version 3") || !strings.Contains(out, "update bfc") {
+	if err == nil || !strings.Contains(out, "format-version 3") || !strings.Contains(out, "run bfc update") {
 		t.Errorf("bfc new on a v3 ref: err %v\n%s", err, out)
 	}
 }

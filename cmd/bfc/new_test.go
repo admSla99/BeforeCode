@@ -221,7 +221,7 @@ func TestNewRefusesToWriteAnotherFormatVersion(t *testing.T) {
 	if err == nil {
 		t.Fatalf("bfc new wrote to a format-version 3 ref:\n%s", out)
 	}
-	if !strings.Contains(out, "format-version 3") || !strings.Contains(out, "update bfc") {
+	if !strings.Contains(out, "format-version 3") || !strings.Contains(out, "run bfc update") {
 		t.Errorf("output does not explain:\n%s", out)
 	}
 }

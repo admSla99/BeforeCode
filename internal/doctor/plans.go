@@ -24,7 +24,7 @@ func checkFormatVersion(ctx context.Context, e *env) Result {
 	if tip == "" {
 		return skip("needs " + store.Ref)
 	}
-	const update = "update bfc: go install github.com/admSla99/BeforeCode/cmd/bfc@latest"
+	const update = "run bfc update (a bfc built from source: go install github.com/admSla99/BeforeCode/cmd/bfc@latest)"
 	data, err := e.s.ReadAt(ctx, tip, "format-version")
 	if errors.Is(err, store.ErrNotFound) {
 		return missingFormatVersion(ctx, e)
@@ -59,7 +59,7 @@ func missingFormatVersion(ctx context.Context, e *env) Result {
 		return r
 	}
 	if len(sc.unknownTypes) > 0 {
-		r = fail("update bfc, which may know these types; bfc doctor --fix does not guess the format version",
+		r = fail("run bfc update, which may know these types; bfc doctor --fix does not guess the format version",
 			"%s, and %d event file(s) have a type this bfc does not know", detail, len(sc.unknownTypes))
 		r.Items = sc.unknownTypes
 		return r

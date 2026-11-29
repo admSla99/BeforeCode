@@ -33,7 +33,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 		},
 		"newer version": {
 			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
-			"update bfc",
+			"run bfc update",
 		},
 		"missing version": {
 			"approval:\n  required_approvals: 1\nsync:\n  enabled: false\n",

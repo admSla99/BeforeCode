@@ -269,7 +269,7 @@ func checkConfig(_ context.Context, e *env) Result {
 	}
 	if err != nil {
 		e.cfgErr = err
-		return fail("correct "+config.Path+" (see docs/adr/0003-config-file-v1.md), or update bfc if it is newer", "%v", err)
+		return fail("correct "+config.Path+" (see docs/adr/0003-config-file-v1.md), or run bfc update if it is newer", "%v", err)
 	}
 	e.cfgFound = true
 	if !e.cfg.SyncEnabled {
