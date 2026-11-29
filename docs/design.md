@@ -244,6 +244,20 @@ Details and the rejected alternatives in `docs/adr/0015-plan-check-locally-on-re
 5. After the next sync the plan author sees the Finding in the Inbox. They fix the code (and ask for a new check), update the plan, or acknowledge the difference with `bfc acknowledge <check-ULID> [-m <reason>]` (the reason from stdin without `-m`): a Message with `ref: checks/<ULID>` in the plan that holds the check, found by the ULID alone, which stays in the Discussion. Its Findings no longer wait on anyone; a newer check of the same pull request needs its own Acknowledgement. Like the Gates it refuses inside an agent and `bfc setup claude` denies it (issue #105). `bfc ask --ref checks/<ULID>` asks about a check.
 6. The check warns; it does not block the pull request.
 
+### Updating bfc
+
+Details in `docs/adr/0018-self-update.md`. `bfc --version` prints the same line as `bfc version` (`bfc v0.2.0`, `bfc dev` for a local build), and `bfc version --json` prints `{"version":"v0.2.0"}`.
+
+`bfc update [<version>] [--check] [--json]` (`cmd/bfc/update.go`, `internal/update`) installs the latest release of admSla99/BeforeCode, or the named one, in place of the running binary:
+
+1. A `dev` build (from source or `go install`; GoReleaser is the only build that sets the version) is not replaced: `bfc update` prints `go install github.com/admSla99/BeforeCode/cmd/bfc@latest` and fails, and `--check` exits 2.
+2. Installing refuses inside an agent, like a Gate, before any request; `--check` works for agents and scripts.
+3. The target is `<version>` (with or without `v`; also an older release or a pre-release), else the tag that `<base>/releases/latest` redirects to (`/releases/tag/<tag>`), never a pre-release. `<base>` is `https://github.com/admSla99/BeforeCode`, or the variable `BFC_RELEASES_URL`. No GitHub API.
+4. `--check` prints the installed and the latest version (`--json`: `{"current", "latest", "newer"}`) and exits 0 when this binary is the latest, 1 when a newer release exists, 2 when the lookup fails.
+5. Installing does nothing when the target is the running version (`bfc v0.2.0 is already installed`). Otherwise it downloads `checksums.txt` and `bfc_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) from `<base>/releases/download/<tag>/`, checks the archive's SHA-256, extracts `bfc` or `bfc.exe` and replaces the binary: it moves it aside to `<binary>.old` and renames the new one into its place in the same directory, with the old file mode, and puts the old one back when a step fails. It prints `updated bfc v0.1.0 -> v0.2.0`, and says when the target is older (roll back). `--json` prints `{"current", "latest", "newer", "installed"}`. A failed download or a checksum mismatch leaves the binary unchanged.
+
+No other command looks for a release, the TUI and `bfc doctor` neither. `bfc doctor` reports a plans ref with a newer `format-version` without the network and names `bfc update` as the fix.
+
 ## 4. Storage: Git is the database
 
 The source of truth is plain text files in Git. SQLite is only a local index for search and the Inbox; it can be deleted and rebuilt from Git at any time.
@@ -398,6 +412,7 @@ internal/core/    plan lifecycle, events, approval policy (no I/O)
 internal/store/   hidden-ref storage through git plumbing
 internal/index/   SQLite cache rebuilt from the ref
 internal/doctor/  bfc doctor: setup checks and safe fixes (ADR 0006, 0007)
+internal/update/  bfc update: find, download and install a release (ADR 0018)
 internal/agent/   Agent interface and harness adapters
 internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote
