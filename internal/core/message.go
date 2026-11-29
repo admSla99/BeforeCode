@@ -212,9 +212,14 @@ type DiscussionMessage struct {
 	// Depth is 0 for the first Message of a Thread, 1 for a reply to it,
 	// and so on.
 	Depth int
-	// Answered is set for a Question that is answered (see OpenQuestions).
+	// Answered is set for a Question that is answered (see OpenQuestions),
+	// and Answer is its answer, which may be a skip (ADR 0019).
 	Answered bool
+	Answer   Message
 }
+
+// Skipped reports whether the Message is a Question whose answer is a skip.
+func (p DiscussionMessage) Skipped() bool { return p.Answered && p.Answer.Skipped }
 
 // Discussion returns every Message of msgs, given in ULID order, as the
 // Threads read: each Thread in the order of its first Message, each reply
@@ -241,7 +246,11 @@ func Discussion(msgs []Message) []DiscussionMessage {
 		}
 		seen[m.ID] = true
 		rs := replies[m.ID.String()]
-		out = append(out, DiscussionMessage{Message: m, Depth: depth, Answered: m.IsQuestion() && answered(m, rs)})
+		p := DiscussionMessage{Message: m, Depth: depth}
+		if m.IsQuestion() {
+			p.Answer, p.Answered = firstAnswer(m, rs)
+		}
+		out = append(out, p)
 		for _, r := range rs {
 			walk(r, depth+1)
 		}

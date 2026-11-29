@@ -1,0 +1,146 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/admSla99/BeforeCode/internal/core"
+)
+
+// grillQuestion asks ada a Question as the Grill does: through an agent.
+func grillQuestion(t *testing.T, dir, short, text string) string {
+	t.Helper()
+	setEnv(t, agentEnv, "1")
+	defer setEnv(t, agentEnv, "")
+	return strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ada@example.com", "--ref", "intent.md", "-m", text))
+}
+
+// bfc-jzrd AC-1, AC-2: bfc reply --skip writes a reply by the author with
+// skipped: true and no agent, with the fixed text or the reason, and the
+// skipped Question no longer blocks submit and approve.
+func TestReplySkipUnblocksThePlan(t *testing.T) {
+	t.Parallel()
+	dir, short, id := draftWithPlan(t)
+	q1 := grillQuestion(t, dir, short, "Which cards fail?")
+	q2 := grillQuestion(t, dir, short, "How do we know it worked?")
+
+	s1 := strings.TrimSpace(mustBfc(t, dir, "reply", "--skip", q1))
+	s2 := strings.TrimSpace(mustBfc(t, dir, "reply", "--skip", q2, "-m", "Not decided yet."))
+	for _, c := range []struct{ id, q, body string }{{s1, q1, core.SkipText}, {s2, q2, "Not decided yet."}} {
+		m := message(t, dir, id, c.id)
+		if !m.Skipped || m.Agent != "" || m.Author != adaP || m.ReplyTo != c.q || m.Body != c.body {
+			t.Errorf("skip: %+v", m)
+		}
+	}
+	mustBfc(t, dir, "submit", short)
+	as(t, dir, benP)
+	mustBfc(t, dir, "approve", short)
+	if got := state(t, dir, short); got != "approved" {
+		t.Errorf("state %s", got)
+	}
+}
+
+// bfc-jzrd AC-9: bfc reply --skip refuses a Question that is not a Grill
+// Question, someone the Question is not addressed to, and an agent; each
+// exits with an error and writes nothing.
+func TestReplySkipRefuses(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	grill := grillQuestion(t, dir, short, "Which cards fail?")
+	person := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ada@example.com", "-m", "A note to myself"))
+	before := gitIn(t, dir, "rev-parse", plansRef)
+
+	for _, c := range []struct {
+		name, id, want string
+		setup          func()
+	}{
+		{"not a Grill Question", person, "not a Grill Question", func() {}},
+		{"someone else", grill, "only they can skip it", func() { as(t, dir, benP) }},
+		{"inside an agent", grill, "agent", func() { as(t, dir, adaP); setEnv(t, agentEnv, "1") }},
+	} {
+		c.setup()
+		if out, err := bfcIn(t, dir, "reply", "--skip", c.id); err == nil || !strings.Contains(out, c.want) {
+			t.Errorf("%s: %v\n%s", c.name, err, out)
+		}
+	}
+	if after := gitIn(t, dir, "rev-parse", plansRef); after != before {
+		t.Error("a refused skip wrote to the plans ref")
+	}
+	setEnv(t, agentEnv, "")
+	if out, err := bfcIn(t, dir, "reply", "--skip", grill, "--verbatim"); err == nil || !strings.Contains(out, "--verbatim") {
+		t.Errorf("--skip with --verbatim: %v\n%s", err, out)
+	}
+}
+
+// bfc-jzrd AC-3, AC-10: bfc show and --json mark a skipped Question as
+// skipped by the author, and a later real answer replaces the skip.
+func TestShowMarksSkippedQuestions(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	short, _ := newPlan(t, dir, "Payments")
+	q := grillQuestion(t, dir, short, "Which cards fail?")
+	sid := strings.TrimSpace(mustBfc(t, dir, "reply", "--skip", q))
+
+	out := mustBfc(t, dir, "show", short)
+	if !strings.Contains(out, "Question, skipped by Ada Lovelace") || strings.Contains(out, "Open questions") {
+		t.Errorf("bfc show after a skip:\n%s", out)
+	}
+	type post struct {
+		ID        string       `json:"id"`
+		Answered  *bool        `json:"answered"`
+		Skipped   bool         `json:"skipped"`
+		SkippedBy *core.Person `json:"skipped_by"`
+	}
+	var got struct {
+		Messages []post `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 || got.Messages[0].SkippedBy == nil || got.Messages[0].SkippedBy.Email != adaP.Email ||
+		!*got.Messages[0].Answered || !got.Messages[1].Skipped || got.Messages[1].ID != sid {
+		t.Errorf("bfc show --json: %+v", got.Messages)
+	}
+
+	mustBfc(t, dir, "reply", q, "-m", "Only 3-D Secure cards.")
+	out = mustBfc(t, dir, "show", short)
+	if strings.Contains(out, "Question, skipped") || !strings.Contains(out, "Question, answered") {
+		t.Errorf("bfc show after a real answer:\n%s", out)
+	}
+	got.Messages = nil
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Messages[0].SkippedBy != nil {
+		t.Errorf("still skipped after a real answer: %+v", got.Messages[0])
+	}
+}
+
+// bfc-jzrd AC-7, AC-10: bfc prime grill marks a skipped Question and tells
+// the agent not to ask it again; a later real answer is shown instead.
+func TestPrimeGrillMarksSkippedQuestions(t *testing.T) {
+	t.Parallel()
+	p := paymentsPlan(core.StateDraft)
+	p.Plan, p.Status.RequiredApprovals, p.Status.Approvers = nil, 0, nil
+	asked := core.Message{
+		ID: ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C5A"), Author: adaP, At: primeAt, Agent: claudeCode,
+		To: []string{"ada@example.com"}, Ref: "intent.md", Body: "Which cards fail?",
+	}
+	skipped := core.Message{
+		ID: ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C5B"), Author: adaP, At: primeAt,
+		ReplyTo: asked.ID.String(), Skipped: true, Body: core.SkipText,
+	}
+	golden(t, renderGrillString(t, topicView{Skill: testGrillSkill, Plan: p, Current: true, Messages: []core.Message{asked, skipped}}))
+
+	answer := core.Message{
+		ID: ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C5C"), Author: adaP, At: primeAt,
+		ReplyTo: asked.ID.String(), Body: "Only 3-D Secure cards.",
+	}
+	out := renderGrillString(t, topicView{Skill: testGrillSkill, Plan: p, Current: true, Messages: []core.Message{asked, skipped, answer}})
+	if strings.Contains(out, "(skipped") || !strings.Contains(out, "(answered)") {
+		t.Errorf("after a real answer:\n%s", out)
+	}
+}
