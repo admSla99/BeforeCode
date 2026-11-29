@@ -106,7 +106,7 @@ func Parse(data []byte) (Config, error) {
 	case f.Version == nil:
 		return Config{}, fmt.Errorf("%s: version is missing", Path)
 	case *f.Version > Version:
-		return Config{}, fmt.Errorf("%s: version %d is newer than this bfc understands (%d); update bfc", Path, *f.Version, Version)
+		return Config{}, fmt.Errorf("%s: version %d is newer than this bfc understands (%d); run bfc update", Path, *f.Version, Version)
 	case *f.Version < 1:
 		return Config{}, fmt.Errorf("%s: unsupported version %d", Path, *f.Version)
 	case f.Approval.RequiredApprovals == nil || *f.Approval.RequiredApprovals < 0:

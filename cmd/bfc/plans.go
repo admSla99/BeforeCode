@@ -104,9 +104,9 @@ func checkPlansRef(cmd *cobra.Command, s *store.Store, mode access) error {
 	case v < core.FormatVersion && mode == forReading:
 		// An older format reads the same way; only writing needs a migration.
 	case v > core.FormatVersion && mode == forReading:
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: the plans ref has format-version %d, newer than this bfc (%d); update bfc\n", v, core.FormatVersion)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: the plans ref has format-version %d, newer than this bfc (%d); run bfc update\n", v, core.FormatVersion)
 	case v > core.FormatVersion:
-		return fmt.Errorf("the plans ref has format-version %d, newer than this bfc writes (%d); update bfc", v, core.FormatVersion)
+		return fmt.Errorf("the plans ref has format-version %d, newer than this bfc writes (%d); run bfc update", v, core.FormatVersion)
 	case v == core.MigratesFrom:
 		return fmt.Errorf("the plans ref has format-version %d, which this bfc (%d) does not write; run bfc migrate to upgrade it", v, core.FormatVersion)
 	case v != core.FormatVersion:

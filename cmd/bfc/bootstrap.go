@@ -108,7 +108,7 @@ func checkRemoteFormat(ctx context.Context, out io.Writer, s *store.Store, remot
 	case err != nil:
 		return fmt.Errorf("the plans of %s have an unreadable %w", remote, err)
 	case v > core.FormatVersion:
-		return fmt.Errorf("the plans of %s have format-version %d, newer than this bfc supports (%d); update bfc", remote, v, core.FormatVersion)
+		return fmt.Errorf("the plans of %s have format-version %d, newer than this bfc supports (%d); run bfc update", remote, v, core.FormatVersion)
 	case v < core.FormatVersion:
 		report(out, "note", fmt.Sprintf("the plans of %s have format-version %d: this bfc reads them, and writes once someone runs bfc migrate", remote, v))
 	}
