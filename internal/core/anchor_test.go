@@ -33,7 +33,7 @@ func TestHeadingsGivesGitHubStyleAnchors(t *testing.T) {
 
 func TestHeadingsKeepTheirText(t *testing.T) {
 	hs := core.Headings([]byte("## Affected areas  \n### Out of scope ##\n"))
-	want := []core.Heading{{Text: "Affected areas", Anchor: "affected-areas"}, {Text: "Out of scope", Anchor: "out-of-scope"}}
+	want := []core.Heading{{Level: 2, Text: "Affected areas", Anchor: "affected-areas"}, {Level: 3, Text: "Out of scope", Anchor: "out-of-scope"}}
 	if !reflect.DeepEqual(hs, want) {
 		t.Errorf("Headings = %+v, want %+v", hs, want)
 	}

@@ -262,6 +262,54 @@ func TestTUIAdapterHidesApproveWhileAQuestionIsOpen(t *testing.T) {
 	}
 }
 
+// Issue #115 (bfc-mmst) AC-3: the detail carries the Discussion in
+// core.Discussion order, with stale refs, the open count and the refs a new
+// Message may be about.
+func TestTUIAdapterDetailCarriesTheDiscussion(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	q := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ai", "--ref", "plan.md#AC-1", "-m", "Which card?"))
+	mustBfc(t, dir, "ask", short, "--to", "ben@example.com", "--ref", "plan.md#rollout", "-m", "When?\nSoon?")
+	as(t, dir, janaP)
+	mustBfc(t, dir, "reply", q, "-m", "A Visa one.")
+
+	d, err := reviewAdapter(t, dir).Detail(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Messages) != 3 {
+		t.Fatalf("Messages = %+v", d.Messages)
+	}
+	first, reply, second := d.Messages[0], d.Messages[1], d.Messages[2]
+	if first.ID != q || first.By != "Ada Lovelace" || first.Depth != 0 || !first.Question || first.Answered ||
+		!slices.Equal(first.To, []string{"ai"}) || first.Ref != "plan.md#AC-1" || first.Stale || first.Body != "Which card?" || first.At.IsZero() {
+		t.Errorf("first Message = %+v", first)
+	}
+	if reply.Depth != 1 || reply.By != janaP.Name || reply.Question || reply.Body != "A Visa one." {
+		t.Errorf("reply = %+v", reply)
+	}
+	if second.Ref != "plan.md#rollout" || !second.Stale || second.Body != "When?\nSoon?" {
+		t.Errorf("second Question = %+v", second)
+	}
+	if d.OpenQuestions != 2 {
+		t.Errorf("OpenQuestions = %d, want 2", d.OpenQuestions)
+	}
+	want := []tui.RefChoice{
+		{Label: "the whole plan", Ref: ""},
+		{Label: "intent.md", Ref: "intent.md"},
+		{Label: "## Context", Ref: "plan.md#context"},
+		{Label: "## Approach", Ref: "plan.md#approach"},
+		{Label: "## Affected areas", Ref: "plan.md#affected-areas"},
+		{Label: "## Out of scope", Ref: "plan.md#out-of-scope"},
+		{Label: "## Tasks", Ref: "plan.md#tasks"},
+		{Label: "## Acceptance criteria", Ref: "plan.md#acceptance-criteria"},
+		{Label: "AC-1: An invalid card returns 402.", Ref: "plan.md#AC-1"},
+	}
+	if !slices.Equal(d.Refs, want) {
+		t.Errorf("Refs =\n%+v\nwant\n%+v", d.Refs, want)
+	}
+}
+
 // Issue #106 AC-1: the Inbox gets what bfc inbox lists.
 func TestTUIAdapterInboxIsWhatBfcInboxLists(t *testing.T) {
 	t.Parallel()

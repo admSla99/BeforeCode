@@ -220,6 +220,12 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	if d.Tasks, err = tuiTasks(ctx, s, v, actor); err != nil {
 		return tui.PlanDetail{}, err
 	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return tui.PlanDetail{}, err
+	}
+	open := core.OpenQuestions(msgs)
+	d.Messages, d.OpenQuestions, d.Refs = tuiMessages(msgs, v.Plan), len(open), refChoices(v.Plan)
 	// The review actions are Gates, for people only (ADR 0011).
 	if checkPerson(p.cmd) != nil {
 		return d, nil
@@ -229,11 +235,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	}
 	if core.CheckApprove(v.Status, actor) == nil {
 		// An open Question blocks approval, as in writeReview.
-		msgs, err := readMessages(ctx, s, v.ID)
-		if err != nil {
-			return tui.PlanDetail{}, err
-		}
-		if open := core.OpenQuestions(msgs); core.CheckOpenQuestions(v.Status, open) == nil {
+		if core.CheckOpenQuestions(v.Status, open) == nil {
 			d.Actions = append(d.Actions, tui.ActionApprove)
 		} else {
 			d.BlockingQuestions = len(open)
@@ -252,6 +254,37 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		}
 	}
 	return d, nil
+}
+
+// tuiMessages returns the Discussion for the discussion tab, as
+// writeDiscussion lists it, with the refs plan.md no longer has marked.
+func tuiMessages(msgs []core.Message, plan []byte) []tui.MessageRow {
+	var rows []tui.MessageRow
+	for _, p := range core.Discussion(msgs) {
+		by := p.Author.Name
+		if by == "" {
+			by = p.Author.Email
+		}
+		rows = append(rows, tui.MessageRow{
+			ID: p.ID.String(), Depth: p.Depth, By: throughAgent(orDash(by), p.Agent), At: p.At.Local(),
+			To: p.To, Ref: p.Ref, Stale: core.StaleRef(p.Ref, plan),
+			Question: p.IsQuestion(), Answered: p.Answered, Body: p.Body,
+		})
+	}
+	return rows
+}
+
+// refChoices are what a new Message may be about, for the ref picker: the
+// whole plan, intent.md, each heading of plan.md and each AC.
+func refChoices(plan []byte) []tui.RefChoice {
+	refs := []tui.RefChoice{{Label: "the whole plan"}, {Label: "intent.md", Ref: "intent.md"}}
+	for _, h := range core.Headings(plan) {
+		refs = append(refs, tui.RefChoice{Label: strings.Repeat("#", h.Level) + " " + h.Text, Ref: "plan.md#" + h.Anchor})
+	}
+	for _, c := range core.Criteria(plan) {
+		refs = append(refs, tui.RefChoice{Label: c.ID + ": " + firstLine(c.Text), Ref: "plan.md#" + c.ID})
+	}
+	return refs
 }
 
 // tuiTasks returns the Tasks of the plan v for the tasks tab: state,

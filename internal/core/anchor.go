@@ -10,13 +10,14 @@ import (
 // Heading is a heading of plan.md with its GitHub-style anchor, the part
 // after "plan.md#" in a ref.
 type Heading struct {
+	Level  int // 1 for #, 2 for ##, …
 	Text   string
 	Anchor string
 }
 
 // atxHeading matches a Markdown heading of any level; the closing #s are
 // not part of its text.
-var atxHeading = regexp.MustCompile(`^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)
+var atxHeading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)
 
 // Headings returns the headings of plan.md in order, outside code blocks
 // and HTML comments, each with the anchor GitHub gives it: lower case,
@@ -43,7 +44,7 @@ func Headings(plan []byte) []Heading {
 		if m == nil {
 			continue
 		}
-		text := strings.TrimSpace(m[1])
+		text := strings.TrimSpace(m[2])
 		base := slug(text)
 		anchor := base
 		if n, ok := used[base]; ok {
@@ -52,7 +53,7 @@ func Headings(plan []byte) []Heading {
 		} else {
 			used[base] = 1
 		}
-		out = append(out, Heading{Text: text, Anchor: anchor})
+		out = append(out, Heading{Level: len(m[1]), Text: text, Anchor: anchor})
 	}
 	return out
 }

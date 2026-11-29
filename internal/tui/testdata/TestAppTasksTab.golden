@@ -1,4 +1,4 @@
-bfc-5v7x  Payments via Stripe   plan.md   intent.md   tasks
+bfc-5v7x  Payments via Stripe   plan.md   intent.md   tasks   discussion
 ▶ T-1  completed  Jana Nováková  Add the Stripe client.  · Client in place, test
   T-2  claimed  Ada Lovelace (you)  Wire the feature flag.                      
   T-3  paused  Peter  Remove the old provider  · Half done.                     

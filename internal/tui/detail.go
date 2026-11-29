@@ -48,6 +48,10 @@ type PlanDetailScreen struct {
 	// whether its Handoffs are shown instead of the Tasks.
 	taskAt   int
 	handoffs bool
+	// msgAt is the selected Message of the discussion tab, and msgStart the
+	// first line of each Message there, as last rendered.
+	msgAt    int
+	msgStart []int
 }
 
 // NewPlanDetail returns the detail screen of the plan with this Short ID.
@@ -93,6 +97,7 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr = msg.err
 		if msg.err == nil {
 			first := m.detail.ShortID == ""
+			m.msgAt = keepMessage(m.detail.Messages, msg.detail.Messages, m.msgAt)
 			m.detail = msg.detail
 			if first && m.detail.Plan == nil {
 				m.doc = DocIntent
@@ -142,6 +147,11 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
+	if m.doc == DocDiscussion {
+		if next, cmd, ok := m.pressDiscussion(msg); ok {
+			return next, cmd
+		}
+	}
 	switch {
 	case key.Matches(msg, m.keys.Quit):
 		return m, tea.Quit
@@ -184,9 +194,9 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 		m.handoffs = false
 	case m.handoffs:
 		return m, nil, false
-	case key.Matches(msg, m.keys.TaskUp) && n > 0:
+	case key.Matches(msg, m.keys.Up) && n > 0:
 		m.taskAt = max(m.taskAt-1, 0)
-	case key.Matches(msg, m.keys.TaskDown) && n > 0:
+	case key.Matches(msg, m.keys.Down) && n > 0:
 		m.taskAt = min(m.taskAt+1, n-1)
 	case key.Matches(msg, m.keys.Handoffs) && n > 0:
 		m.handoffs = true
@@ -213,6 +223,58 @@ func (m *PlanDetailScreen) followTask() {
 	case m.taskAt >= off+h:
 		m.view.SetYOffset(m.taskAt - h + 1)
 	}
+}
+
+// pressDiscussion handles the keys of the discussion tab: ↑↓ select a
+// Message. ok is false for a key the rest of the screen handles.
+func (m PlanDetailScreen) pressDiscussion(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cmd, ok bool) {
+	n := len(m.detail.Messages)
+	switch {
+	case key.Matches(msg, m.keys.Up) && n > 0:
+		m.msgAt = max(m.msgAt-1, 0)
+	case key.Matches(msg, m.keys.Down) && n > 0:
+		m.msgAt = min(m.msgAt+1, n-1)
+	default:
+		return m, nil, false
+	}
+	m.rendered = ""
+	m.refresh()
+	m.followMessage()
+	return m, nil, true
+}
+
+// followMessage scrolls the discussion just enough to show the selected
+// Message, from its first line down as far as the view allows.
+func (m *PlanDetailScreen) followMessage() {
+	if m.msgAt >= len(m.msgStart) {
+		return
+	}
+	h := m.view.Height()
+	start, end := m.msgStart[m.msgAt], m.view.TotalLineCount()
+	if m.msgAt+1 < len(m.msgStart) {
+		end = m.msgStart[m.msgAt+1]
+	}
+	end = min(end, start+h) // the line after the part to show
+	switch off := m.view.YOffset(); {
+	case start < off:
+		m.view.SetYOffset(start)
+	case end > off+h:
+		m.view.SetYOffset(end - h)
+	}
+}
+
+// keepMessage returns the index in next of the Message selected at in
+// prev, so that a reload keeps the selection; the same index, kept in
+// range, when that Message is gone.
+func keepMessage(prev, next []MessageRow, at int) int {
+	if at < len(prev) {
+		for i, r := range next {
+			if r.ID == prev[at].ID {
+				return i
+			}
+		}
+	}
+	return min(at, max(len(next)-1, 0))
 }
 
 func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
@@ -256,7 +318,10 @@ func (m PlanDetailScreen) footer() []string {
 func (m PlanDetailScreen) helpKeys() []key.Binding {
 	keys := []key.Binding{m.keys.SwitchDoc}
 	if m.doc == DocTasks && !m.handoffs && len(m.detail.Tasks) > 0 {
-		keys = append(keys, m.keys.TaskUp, m.keys.Handoffs)
+		keys = append(keys, m.keys.Up, m.keys.Handoffs)
+	}
+	if m.doc == DocDiscussion && len(m.detail.Messages) > 0 {
+		keys = append(keys, m.keys.Up)
 	}
 	if m.detail.Editable && m.doc.Editable() {
 		keys = append(keys, m.keys.Edit)
@@ -269,7 +334,7 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 			keys = append(keys, m.keys.Review[a])
 		}
 	}
-	if m.doc != DocTasks || m.handoffs {
+	if m.doc.Editable() || m.handoffs {
 		keys = append(keys, m.keys.Scroll)
 	}
 	return append(keys, m.keys.Back, m.keys.Quit)
@@ -309,16 +374,26 @@ func (m PlanDetailScreen) statusBar() string {
 	return styleSelected.Render(truncate(left+strings.Repeat(" ", gap)+right, m.width))
 }
 
+// header is the Short ID and title, cut so that the tabs fit, and the
+// tabs in the order Tab goes through them.
 func (m PlanDetailScreen) header() string {
-	// In the order Tab goes through them.
-	tabs := make([]string, 3)
-	for i, d := range []Doc{DocPlan, DocIntent, DocTasks} {
-		tabs[i] = styleDim.Render(d.String())
+	tabs := make([]string, len(docTabs))
+	for i, d := range docTabs {
+		name := d.String()
+		if d == DocDiscussion && m.detail.OpenQuestions > 0 {
+			name += fmt.Sprintf(" (%d open)", m.detail.OpenQuestions)
+		}
+		tabs[i] = styleDim.Render(name)
 		if d == m.doc {
-			tabs[i] = styleTab.Render(d.String())
+			tabs[i] = styleTab.Render(name)
 		}
 	}
-	return styleTitle.Render(m.shortID+"  "+m.detail.Title) + "   " + strings.Join(tabs, "   ")
+	right := "   " + strings.Join(tabs, "   ")
+	title := m.shortID + "  " + m.detail.Title
+	if m.width > 0 {
+		title = truncate(title, max(m.width-lipgloss.Width(right), len(m.shortID)))
+	}
+	return styleTitle.Render(title) + right
 }
 
 // bodyHeight is the height of the viewport: what the header and footer
@@ -334,6 +409,10 @@ func (m *PlanDetailScreen) refresh() {
 	m.view.SetWidth(m.width)
 	m.view.SetHeight(m.bodyHeight())
 	content := m.render()
+	m.msgStart = nil
+	if m.doc == DocDiscussion && m.loaded && m.loadErr == nil {
+		_, m.msgStart = m.renderDiscussion()
+	}
 	if content == m.rendered {
 		return
 	}
@@ -350,8 +429,12 @@ func (m PlanDetailScreen) render() string {
 	case m.loadErr != nil:
 		return styleError.Render("  " + m.loadErr.Error())
 	}
-	if m.doc == DocTasks {
+	switch m.doc {
+	case DocTasks:
 		return m.renderTasks()
+	case DocDiscussion:
+		content, _ := m.renderDiscussion()
+		return content
 	}
 	text := m.detail.Plan
 	if m.doc == DocIntent {
@@ -417,6 +500,62 @@ func (m PlanDetailScreen) renderTasks() string {
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// renderDiscussion is the discussion tab: every Message in Discussion
+// order, a line with its author, time, addressees, open or answered and
+// ref, then its text, indented two spaces per depth, with a blank line
+// between Threads. It also returns the first line of each Message.
+func (m PlanDetailScreen) renderDiscussion() (string, []int) {
+	msgs := m.detail.Messages
+	if len(msgs) == 0 {
+		if m.detail.Editable {
+			return "  No Discussion yet. Press n to start one.", nil
+		}
+		return "  No Discussion.", nil
+	}
+	at := min(m.msgAt, len(msgs)-1)
+	var lines []string
+	starts := make([]int, len(msgs))
+	for i, r := range msgs {
+		if i > 0 && r.Depth == 0 {
+			lines = append(lines, "")
+		}
+		starts[i] = len(lines)
+		indent := strings.Repeat("  ", r.Depth)
+		head := indent + messageHead(r)
+		if i == at {
+			head = styleSelected.Render("▶ " + head)
+		} else {
+			head = "  " + styleDim.Render(head)
+		}
+		lines = append(lines, head)
+		body := "    " + indent
+		for _, l := range wrap(r.Body, m.width-len(body)) {
+			lines = append(lines, body+l)
+		}
+	}
+	return strings.Join(lines, "\n"), starts
+}
+
+// messageHead is the first line of a Message on the discussion tab.
+func messageHead(r MessageRow) string {
+	parts := []string{r.By, r.At.Format("01-02 15:04")}
+	if r.Question {
+		status := "open"
+		if r.Answered {
+			status = "answered"
+		}
+		parts = append(parts, "to "+strings.Join(r.To, ", "), status)
+	}
+	if r.Ref != "" {
+		ref := r.Ref
+		if r.Stale {
+			ref += " (stale)"
+		}
+		parts = append(parts, ref)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // firstLine is the first line of a text.
