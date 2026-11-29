@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -143,4 +144,34 @@ func TestPrimeGrillMarksSkippedQuestions(t *testing.T) {
 	if strings.Contains(out, "(skipped") || !strings.Contains(out, "(answered)") {
 		t.Errorf("after a real answer:\n%s", out)
 	}
+}
+
+// bfc-jzrd AC-1, AC-7: the TUI's Grill adapter skips with the code of bfc
+// reply --skip; the snapshot marks the Question skipped and closed, and the
+// plan can be submitted and approved.
+func TestTUIGrillSkipUnblocksThePlan(t *testing.T) {
+	t.Parallel()
+	dir, short, id := draftWithPlan(t)
+	q := grillQuestion(t, dir, short, "Which cards fail?")
+	g := grillIn(t, dir)
+	if err := g.Skip(context.Background(), short, q); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := g.Snapshot(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Questions) != 1 || snap.Questions[0].Open || !snap.Questions[0].Skipped || len(snap.Others) != 0 {
+		t.Errorf("snapshot after a skip: %+v", snap)
+	}
+	if err := g.Skip(context.Background(), short, q); err == nil {
+		t.Error("a skipped Question was skipped again")
+	}
+	msgs := strings.Fields(gitIn(t, dir, "ls-tree", "--name-only", plansRef+":"+core.PlanDir(id)+"/messages"))
+	if len(msgs) != 2 {
+		t.Errorf("messages %q", msgs)
+	}
+	mustBfc(t, dir, "submit", short)
+	as(t, dir, benP)
+	mustBfc(t, dir, "approve", short)
 }

@@ -105,6 +105,9 @@ type grillKeys struct {
 	// Up and Down select an option; BackToOptions leaves the answer line
 	// for the option list.
 	Up, Down, BackToOptions key.Binding
+	// Skip skips the open Question from the answer line; ConfirmSkip and
+	// Back answer the finish confirmation (ADR 0019).
+	Skip, ConfirmSkip, Back key.Binding
 }
 
 func newGrillKeys() grillKeys {
@@ -125,5 +128,8 @@ func newGrillKeys() grillKeys {
 		Up:            key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑↓", "select")),
 		Down:          key.NewBinding(key.WithKeys("down", "j")),
 		BackToOptions: key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "options")),
+		Skip:          key.NewBinding(key.WithKeys("ctrl+x"), key.WithHelp("ctrl+x", "skip")),
+		ConfirmSkip:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "skip them and finish")),
+		Back:          key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
 	}
 }
