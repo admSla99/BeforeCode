@@ -48,21 +48,14 @@ it prints the answer, or after --timeout (default 9m) exits with code 2.`,
 			if len(to) == 0 {
 				return errors.New("say whom the Question is for with --to <email> or --to ai")
 			}
-			for i, a := range to {
-				if to[i] = addressee(a); to[i] == "" {
-					return fmt.Errorf("--to %q is neither an email address nor ai", a)
-				}
-			}
-			if ref != "" {
-				if err := core.CheckRef(ref); err != nil {
-					return err
-				}
+			q, err := newMessage(to, ref)
+			if err != nil {
+				return err
 			}
 			for i := range options {
 				options[i] = strings.TrimSpace(options[i])
 			}
-			recommend = strings.TrimSpace(recommend)
-			q := core.Message{To: to, Ref: ref, Options: options, Recommended: recommend}
+			q.Options, q.Recommended = options, strings.TrimSpace(recommend)
 			if err := core.CheckOptions(q); err != nil {
 				return err
 			}
@@ -135,15 +128,7 @@ from stdin. Prints the ULID of the reply.`,
 			if err != nil {
 				return err
 			}
-			plan, err := findMessage(cmd.Context(), s, id)
-			if err != nil {
-				return err
-			}
-			v, err := loadPlan(cmd.Context(), s, plan)
-			if err != nil {
-				return err
-			}
-			m, err := writeMessage(cmd, s, v, "reply", core.Message{ReplyTo: id.String(), Body: body}, verbatim)
+			v, m, err := writeReply(cmd, s, id, body, verbatim)
 			if err != nil {
 				return err
 			}
@@ -213,6 +198,41 @@ func writeMessage(cmd *cobra.Command, s *store.Store, v index.Plan, command stri
 	}
 	// As stored: whole seconds, trimmed body.
 	return core.ParseMessage(m.ID, core.EncodeMessage(m))
+}
+
+// newMessage returns a Message to the addressees about ref, as bfc ask
+// checks them: each one an email address or ai, ref one of the forms of
+// core.CheckRef or "".
+func newMessage(to []string, ref string) (core.Message, error) {
+	m := core.Message{Ref: ref}
+	for _, a := range to {
+		addr := addressee(a)
+		if addr == "" {
+			return core.Message{}, fmt.Errorf("--to %q is neither an email address nor ai", a)
+		}
+		m.To = append(m.To, addr)
+	}
+	if ref != "" {
+		if err := core.CheckRef(ref); err != nil {
+			return core.Message{}, err
+		}
+	}
+	return m, nil
+}
+
+// writeReply writes a reply to the Message with this ULID, in whichever
+// plan holds it, and returns that plan and the reply, as bfc reply does.
+func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, body string, verbatim bool) (index.Plan, core.Message, error) {
+	plan, err := findMessage(cmd.Context(), s, id)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	v, err := loadPlan(cmd.Context(), s, plan)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	m, err := writeMessage(cmd, s, v, "reply", core.Message{ReplyTo: id.String(), Body: body}, verbatim)
+	return v, m, err
 }
 
 // findMessage returns the plan that holds the Message with this ULID, or

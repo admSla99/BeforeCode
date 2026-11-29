@@ -29,6 +29,14 @@ type Plans interface {
 	// of the same name does. reason is used by ActionRequestChanges,
 	// ActionClose and ActionDone only; for the last two it may be empty.
 	Review(ctx context.Context, shortID string, a ReviewAction, reason string) error
+	// Ask writes a Message on the plan the way bfc ask does: a Question
+	// when to is not empty, else the start of a Thread. ref is "" for the
+	// whole plan. It refuses an addressee that is neither an email address
+	// nor ai.
+	Ask(ctx context.Context, shortID string, to []string, ref, body string) error
+	// Reply writes a reply to the Message with this ULID, the way bfc reply
+	// does.
+	Reply(ctx context.Context, messageID, body string) error
 	// Inbox returns what waits on the current user, as bfc inbox does. It
 	// returns a *NotSetUpError when the repository has no Plans ref.
 	Inbox(ctx context.Context) (core.Waiting, error)
@@ -65,6 +73,34 @@ type PlanDetail struct {
 	DoneWarnings []string
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
+	// Messages are the Discussion in core.Discussion order, and
+	// OpenQuestions the number of its open Questions.
+	Messages      []MessageRow
+	OpenQuestions int
+	// Refs are what a new Message may be about, in the order the picker
+	// lists them: the whole plan, intent.md, each heading and each AC.
+	Refs []RefChoice
+}
+
+// MessageRow is what the discussion tab shows of one Message.
+type MessageRow struct {
+	ID       string
+	Depth    int    // 0 for the first Message of a Thread, 1 for a reply, …
+	By       string // the author, with the harness when an agent wrote it
+	At       time.Time
+	To       []string // the addressees of a Question
+	Ref      string
+	Stale    bool // Ref names a heading or AC plan.md no longer has
+	Question bool
+	Answered bool
+	Body     string
+}
+
+// RefChoice is one entry of the ref picker: Label is shown, Ref is
+// written ("" for the whole plan).
+type RefChoice struct {
+	Label string
+	Ref   string
 }
 
 // TaskRow is what the tasks tab shows of one Task.
@@ -89,29 +125,32 @@ type HandoffRow struct {
 // Doc names one of the two documents of a Plan.
 type Doc int
 
-// The documents of a Plan, and the tasks tab of the detail, which is no
-// document.
+// The documents of a Plan, and the tasks and discussion tabs of the
+// detail, which are no documents.
 const (
 	DocPlan Doc = iota
 	DocIntent
 	DocTasks
+	DocDiscussion
 )
 
+// docTabs are the tabs of the detail in the order Tab goes through them.
+var docTabs = []Doc{DocPlan, DocIntent, DocTasks, DocDiscussion}
+
 // next is the tab the Tab key switches to: from plan.md, where the detail
-// opens, to intent.md, then tasks, then back to plan.md.
+// opens, to intent.md, tasks, discussion, then back to plan.md.
 func (d Doc) next() Doc {
-	switch d {
-	case DocPlan:
-		return DocIntent
-	case DocIntent:
-		return DocTasks
+	for i, t := range docTabs {
+		if t == d {
+			return docTabs[(i+1)%len(docTabs)]
+		}
 	}
 	return DocPlan
 }
 
 // Editable reports whether d is a document the editor opens; the tasks
-// tab is not.
-func (d Doc) Editable() bool { return d != DocTasks }
+// and discussion tabs are not.
+func (d Doc) Editable() bool { return d == DocPlan || d == DocIntent }
 
 func (d Doc) String() string {
 	switch d {
@@ -119,6 +158,8 @@ func (d Doc) String() string {
 		return "intent.md"
 	case DocTasks:
 		return "tasks"
+	case DocDiscussion:
+		return "discussion"
 	}
 	return "plan.md"
 }
@@ -147,6 +188,10 @@ type PlanEditedMsg struct {
 	Err     error
 	Changed bool
 }
+
+// MessageWrittenMsg reports a Message written from the discussion tab; a
+// nil Err is a local change, after which the app syncs.
+type MessageWrittenMsg struct{ Err error }
 
 // NotSetUpError means the repository has no Plans ref. Advice, when set, is
 // the CLI's precise advice, for example that the remote already has plans.

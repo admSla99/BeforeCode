@@ -1,4 +1,4 @@
-bfc-5v7x  Payments via Stripe   plan.md   intent.md   tasks
+bfc-5v7x  Payments via Stripe   plan.md   intent.md   tasks   discussion
   ## Context                                                                    
                                                                                 
   The checkout calls payments.Charge, which wraps the old provider.             

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -259,6 +260,136 @@ func TestTUIAdapterHidesApproveWhileAQuestionIsOpen(t *testing.T) {
 	as(t, dir, adaP)
 	if d, err := reviewAdapter(t, dir).Detail(context.Background(), short); err != nil || d.BlockingQuestions != 0 {
 		t.Errorf("for the author, who may not approve anyway: BlockingQuestions = %d, %v", d.BlockingQuestions, err)
+	}
+}
+
+// Issue #115 (bfc-mmst) AC-3: the detail carries the Discussion in
+// core.Discussion order, with stale refs, the open count and the refs a new
+// Message may be about.
+func TestTUIAdapterDetailCarriesTheDiscussion(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	q := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ai", "--ref", "plan.md#AC-1", "-m", "Which card?"))
+	mustBfc(t, dir, "ask", short, "--to", "ben@example.com", "--ref", "plan.md#rollout", "-m", "When?\nSoon?")
+	as(t, dir, janaP)
+	mustBfc(t, dir, "reply", q, "-m", "A Visa one.")
+
+	d, err := reviewAdapter(t, dir).Detail(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Messages) != 3 {
+		t.Fatalf("Messages = %+v", d.Messages)
+	}
+	first, reply, second := d.Messages[0], d.Messages[1], d.Messages[2]
+	if first.ID != q || first.By != "Ada Lovelace" || first.Depth != 0 || !first.Question || first.Answered ||
+		!slices.Equal(first.To, []string{"ai"}) || first.Ref != "plan.md#AC-1" || first.Stale || first.Body != "Which card?" || first.At.IsZero() {
+		t.Errorf("first Message = %+v", first)
+	}
+	if reply.Depth != 1 || reply.By != janaP.Name || reply.Question || reply.Body != "A Visa one." {
+		t.Errorf("reply = %+v", reply)
+	}
+	if second.Ref != "plan.md#rollout" || !second.Stale || second.Body != "When?\nSoon?" {
+		t.Errorf("second Question = %+v", second)
+	}
+	if d.OpenQuestions != 2 {
+		t.Errorf("OpenQuestions = %d, want 2", d.OpenQuestions)
+	}
+	want := []tui.RefChoice{
+		{Label: "the whole plan", Ref: ""},
+		{Label: "intent.md", Ref: "intent.md"},
+		{Label: "## Context", Ref: "plan.md#context"},
+		{Label: "## Approach", Ref: "plan.md#approach"},
+		{Label: "## Affected areas", Ref: "plan.md#affected-areas"},
+		{Label: "## Out of scope", Ref: "plan.md#out-of-scope"},
+		{Label: "## Tasks", Ref: "plan.md#tasks"},
+		{Label: "## Acceptance criteria", Ref: "plan.md#acceptance-criteria"},
+		{Label: "AC-1: An invalid card returns 402.", Ref: "plan.md#AC-1"},
+	}
+	if !slices.Equal(d.Refs, want) {
+		t.Errorf("Refs =\n%+v\nwant\n%+v", d.Refs, want)
+	}
+}
+
+// showMessages returns the messages of bfc show --json.
+func showMessages(t *testing.T, dir, short string) []postJSON {
+	t.Helper()
+	var got struct {
+		Messages []postJSON `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.Messages
+}
+
+// Issue #115 (bfc-mmst) AC-5: Ask writes a Thread or a Question as bfc ask
+// does, and bfc show --json lists it.
+func TestTUIAdapterAskWritesLikeBfcAsk(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	p, ctx := reviewAdapter(t, dir), context.Background()
+	if err := p.Ask(ctx, short, nil, "plan.md#affected-areas", "Is checkout/ in it?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Ask(ctx, short, []string{"ben@example.com", "AI"}, "", "Ready?"); err != nil {
+		t.Fatal(err)
+	}
+	msgs := showMessages(t, dir, short)
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	thread, q := msgs[0], msgs[1]
+	if thread.Ref != "plan.md#affected-areas" || len(thread.To) != 0 || thread.Body != "Is checkout/ in it?" || thread.Author != adaP || thread.Agent != "" {
+		t.Errorf("Thread = %+v", thread)
+	}
+	if !slices.Equal(q.To, []string{"ben@example.com", "ai"}) || q.Ref != "" || q.Body != "Ready?" || q.Answered == nil || *q.Answered {
+		t.Errorf("Question = %+v", q)
+	}
+}
+
+// Issue #115 (bfc-mmst) AC-7: an invalid to or ref writes nothing, and a
+// closed plan refuses a Message, as bfc ask does.
+func TestTUIAdapterAskRefusesLikeBfcAsk(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	p, ctx := reviewAdapter(t, dir), context.Background()
+	if err := p.Ask(ctx, short, []string{"jana"}, "", "Hi"); err == nil || !strings.Contains(err.Error(), "neither an email address nor ai") {
+		t.Errorf("invalid to: %v", err)
+	}
+	if err := p.Ask(ctx, short, nil, "plan.md#Not An Anchor", "Hi"); err == nil {
+		t.Error("an invalid ref was accepted")
+	}
+	mustBfc(t, dir, "close", short)
+	if err := p.Ask(ctx, short, nil, "", "Hi"); err == nil {
+		t.Error("a closed plan took a Message")
+	}
+	if msgs := showMessages(t, dir, short); len(msgs) != 0 {
+		t.Errorf("written: %+v", msgs)
+	}
+}
+
+// Issue #115 (bfc-mmst) AC-6: Reply writes reply_to as bfc reply does, and
+// a reply of the addressee answers the Question.
+func TestTUIAdapterReplyWritesLikeBfcReply(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	as(t, dir, janaP)
+	q := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", adaP.Email, "-m", "Which card?"))
+	as(t, dir, adaP)
+	p := reviewAdapter(t, dir)
+	if err := p.Reply(context.Background(), q, "A Visa one."); err != nil {
+		t.Fatal(err)
+	}
+	msgs := showMessages(t, dir, short)
+	if len(msgs) != 2 || msgs[1].ReplyTo != q || msgs[1].Body != "A Visa one." || msgs[1].Author != adaP {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	if msgs[0].Answered == nil || !*msgs[0].Answered {
+		t.Errorf("the Question is not answered: %+v", msgs[0])
+	}
+	if err := p.Reply(context.Background(), "nope", "x"); err == nil {
+		t.Error("a reply to no ULID was accepted")
 	}
 }
 

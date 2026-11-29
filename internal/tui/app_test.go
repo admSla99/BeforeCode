@@ -64,7 +64,11 @@ type fakeTeam struct {
 	reviews  []string // "action shortID reason"
 	edits    []string // "shortID doc"
 	reviewFn func(a ReviewAction) error
-	noChange bool // the editor closes without a change
+	// asks are "shortID to=… ref=… body", replies "messageID body"; writeFn,
+	// when set, is the result of Ask and Reply.
+	asks, replies []string
+	writeFn       func() error
+	noChange      bool // the editor closes without a change
 	// editFn, when set, is what the editor does to the plan before it
 	// closes; it runs with mu held.
 	editFn func(shortID string, doc Doc)
@@ -162,6 +166,26 @@ func (f *fakeTeam) Review(_ context.Context, shortID string, a ReviewAction, rea
 	return nil
 }
 
+func (f *fakeTeam) Ask(_ context.Context, shortID string, to []string, ref, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asks = append(f.asks, fmt.Sprintf("%s to=%s ref=%s %s", shortID, strings.Join(to, ","), ref, body))
+	if f.writeFn != nil {
+		return f.writeFn()
+	}
+	return nil
+}
+
+func (f *fakeTeam) Reply(_ context.Context, messageID, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.replies = append(f.replies, messageID+" "+body)
+	if f.writeFn != nil {
+		return f.writeFn()
+	}
+	return nil
+}
+
 func (f *fakeTeam) Sync(context.Context) SyncResult {
 	f.mu.Lock()
 	f.syncs++
@@ -252,6 +276,8 @@ func TestAppDetailOfAPlanWithoutPlanMd(t *testing.T) {
 	waitFor(t, tm, "Problem") // a plan without plan.md opens on intent.md
 	send(tm, "tab")           // the tasks tab (#112)
 	waitFor(t, tm, "No Tasks yet")
+	send(tm, "tab") // the discussion tab (#115)
+	waitFor(t, tm, "No Discussion yet")
 	send(tm, "tab")
 	waitFor(t, tm, "No plan.md yet")
 	out := screen(t, tm)
