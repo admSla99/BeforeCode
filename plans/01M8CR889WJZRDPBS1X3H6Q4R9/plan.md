@@ -12,7 +12,7 @@ Decisions from the Grill:
 - **Answering later**: a later real answer by the author replaces the skip in `bfc show`, the Grill and the agent prompts.
 - **CLI**: `bfc reply --skip <id> [-m <reason>]` is for people and refuses to run inside an agent, like the Gates. It refuses Questions that are not Grill Questions and people the Question was not addressed to.
 - **Showing open Questions**: still one at a time, oldest open first, with a count such as "Question 2 of 4 open".
-- **Plan detail**: when open Grill Questions block approval it says "g opens the Grill to answer or skip them". Other open Questions keep the `bfc show` hint.
+- **Plan detail**: when only Grill Questions block approval it says "Approval waits on n open Questions; g opens the Grill to answer or skip them". When any other Question blocks it, it says "Approval waits on n open Questions; tab to the discussion to answer them", replacing the `bfc show` hint.
 - **Writing plan.md**: `bfc prime plan` lists skipped Questions under "Not decided in the Grill", and the `write-plan` skill tells the agent to turn each one into a stated assumption or an Out of scope line.
 - **Grill in Claude Code**: when the author stops with Questions open, the `grill-intent` skill lists them with the `bfc reply --skip <id>` command for each, for the author to run.
 
@@ -50,7 +50,7 @@ Why this way: a reply keeps one path for Grill Messages (ADR 0012), needs no new
 - T-1: Core: add `Message.Skipped` (`skipped: true`), its encoding and parsing, a later real answer winning over a skip, `CheckSkip`, and skips in `GrillRounds`, test first.
 - T-2: CLI: `bfc reply --skip <id> [-m <reason>]`, refused inside an agent and for non-Grill Questions or other people; `bfc show` and `--json` mark skipped Questions; `bfc prime grill` marks them skipped and tells the agent not to ask them again.
 - T-3: TUI Grill: the "Skip this Question" options item, `ctrl+x` in the answer line, the "Question n of m open" count, and the finish confirmation that lists and skips every open Grill Question (Esc goes back), through the adapter's shared skip function.
-- T-4: TUI plan detail: the "g opens the Grill to answer or skip them" hint when open Grill Questions block approval, and "n Grill Questions skipped".
+- T-4: TUI plan detail: the "g opens the Grill to answer or skip them" hint when only Grill Questions block approval, the "tab to the discussion to answer them" hint when any other Question does, and "n Grill Questions skipped".
 - T-5: Prompts and skills: "Not decided in the Grill" in `bfc prime plan`, the `write-plan` instruction for it, and the `grill-intent` list of `bfc reply --skip` commands when the author stops.
 - T-6: Docs: ADR 0019, the notes in ADR 0002 section 7 and ADR 0012, `docs/design.md` and `CONTEXT.md`.
 
@@ -63,7 +63,7 @@ Why this way: a reply keeps one path for Grill Messages (ADR 0012), needs no new
 - AC-5: In the Grill, "Skip this Question" comes after "Write my own answer" in the options, and `ctrl+x` in the answer line skips a Question without options. Either one goes on to the next open Question or the next round.
 - AC-6: With several open Grill Questions, the Grill shows them one at a time, oldest open first, with "Question n of m open", and asks a new round only after each has been answered or skipped.
 - AC-7: Opening the Grill again after a finish that skipped Questions does not show the skipped Questions. `bfc prime grill` lists them as skipped and tells the agent not to ask them again, and a skip ends a round as an answer does (`core.GrillRounds`).
-- AC-8: A plan blocked by an open Grill Question written before this change shows "g opens the Grill to answer or skip them" in the plan detail. Skipping the Question there unblocks the plan without the CLI.
+- AC-8: A plan blocked only by an open Grill Question written before this change shows "g opens the Grill to answer or skip them" in the plan detail, and skipping the Question there unblocks the plan without the CLI. A plan blocked by any other open Question shows "tab to the discussion to answer them" instead, and no detail hint names `bfc show`.
 - AC-9: A Question that is not a Grill Question still blocks approval. `bfc reply --skip` on it, by someone it was not addressed to, or inside an agent (`CLAUDECODE` set) exits 1 and writes nothing.
 - AC-10: A real answer by the author written after a skip replaces the skip: `bfc show`, the Grill and the prompts show that answer and no longer call the Question skipped.
 - AC-11: `bfc prime plan` lists skipped Questions under "Not decided in the Grill", and the built-in `write-plan` skill tells the agent to turn each into a stated assumption or an Out of scope line.
