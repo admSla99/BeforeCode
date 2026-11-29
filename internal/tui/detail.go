@@ -59,6 +59,24 @@ type PlanDetailScreen struct {
 	refAt            int
 	to, text         string
 	replyID, replyBy string
+	// wrote is set after a Message was written here, so that the reload
+	// that shows it does not announce it as new.
+	wrote bool
+}
+
+// newMessages counts the Messages of next that prev does not have.
+func newMessages(prev, next []MessageRow) int {
+	known := make(map[string]bool, len(prev))
+	for _, r := range prev {
+		known[r.ID] = true
+	}
+	n := 0
+	for _, r := range next {
+		if !known[r.ID] {
+			n++
+		}
+	}
+	return n
 }
 
 // composeStep is a step of writing a Message on the discussion tab.
@@ -117,6 +135,10 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr = msg.err
 		if msg.err == nil {
 			first := m.detail.ShortID == ""
+			if n := newMessages(m.detail.Messages, msg.detail.Messages); n > 0 && !first && !m.wrote {
+				m.status, m.failed = plural(n, "new Message")+" in the discussion.", false
+			}
+			m.wrote = false
 			m.msgAt = keepMessage(m.detail.Messages, msg.detail.Messages, m.msgAt)
 			m.detail = msg.detail
 			if first && m.detail.Plan == nil {
@@ -140,7 +162,7 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.load
 	case MessageWrittenMsg:
-		m.failed = msg.Err != nil
+		m.failed, m.wrote = msg.Err != nil, msg.Err == nil
 		m.status = "Message written."
 		if msg.Err != nil {
 			m.status = msg.Err.Error()
