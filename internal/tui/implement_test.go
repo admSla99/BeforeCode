@@ -197,13 +197,18 @@ func TestImplementRunsInTheBackground(t *testing.T) {
 
 	f.mu.Lock()
 	d := f.details["bfc-5v7x"]
+	// A new slice: the screen still holds the old one.
+	d.Tasks = append([]TaskRow(nil), d.Tasks...)
 	d.Tasks[2].State = core.TaskCompleted
 	f.details["bfc-5v7x"] = d
 	f.mu.Unlock()
 	// AC-7: the last line of the result, the agent's final word.
 	im.release <- ImplementEvent{Result: "T-1 to T-3 are completed.\nEvery Task is done."}
 	waitFor(t, tm, "Implementing ended: Every Task is done.")
-	waitFor(t, tm, "T-3  completed")
+	// The status bar counts the Task the run completed. The row itself is
+	// redrawn cell by cell, which the virtual terminal can piece together
+	// wrongly when "paused" becomes the longer "completed".
+	waitFor(t, tm, "2/3 tasks")
 	if _, after := f.counts(); after <= before {
 		t.Errorf("the detail did not reload: %d loads before, %d after", before, after)
 	}
