@@ -42,6 +42,10 @@ type Task struct {
 	// AllowedTools are the tools the agent may use without asking, in the
 	// harness's own notation (Claude Code: "Read", "Bash(bfc ask:*)").
 	AllowedTools []string
+	// PermissionMode is how the harness handles the permissions of the
+	// tools that AllowedTools leaves out, in its own notation (Claude Code:
+	// "acceptEdits"). Empty keeps the harness's default.
+	PermissionMode string
 	// Dir is the working directory of the agent.
 	Dir string
 }
