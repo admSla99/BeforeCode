@@ -237,6 +237,8 @@ func writeQuestion(b *strings.Builder, n int, q core.Message, msgs, open []core.
 	status := "answered"
 	if slices.ContainsFunc(open, func(o core.Message) bool { return o.ID == q.ID }) {
 		status = "open"
+	} else if a, ok := core.AnswerOf(msgs, q.ID); ok && a.Skipped {
+		status = "skipped by the author; do not ask it again"
 	}
 	fmt.Fprintf(b, "%d. Question %s%s to %s (%s):\n%s", n, q.ID, refSuffix(q.Ref), strings.Join(q.To, ", "), status, indent(q.Body))
 	if options && len(q.Options) > 0 {
@@ -252,7 +254,11 @@ func writeQuestion(b *strings.Builder, n int, q core.Message, msgs, open []core.
 		if r.ReplyTo != q.ID.String() {
 			continue
 		}
-		fmt.Fprintf(b, "   Reply %s by %s:\n%s", r.ID, throughAgent(orDash(r.Author.Name), r.Agent), indent(r.Body))
+		kind := "Reply"
+		if r.Skipped {
+			kind = "Skip"
+		}
+		fmt.Fprintf(b, "   %s %s by %s:\n%s", kind, r.ID, throughAgent(orDash(r.Author.Name), r.Agent), indent(r.Body))
 	}
 }
 

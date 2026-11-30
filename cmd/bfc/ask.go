@@ -104,21 +104,44 @@ it prints the answer, or after --timeout (default 9m) exits with code 2.`,
 
 func newReplyCmd() *cobra.Command {
 	var text string
-	var verbatim, asJSON bool
+	var verbatim, asJSON, skip bool
 	cmd := &cobra.Command{
-		Use:   "reply <message-ULID> [-m <text>]",
+		Use:   "reply <message-ULID> [-m <text>] | reply --skip <question-ULID> [-m <reason>]",
 		Short: "Reply to a Message, such as a Question",
 		Long: `Reply to a Message of any plan, named by its ULID. A reply from someone a
 Question is addressed to answers it. Inside an agent the reply is marked as
 written by the agent; with --verbatim it is not, for an answer the agent
 records word for word for the person running it, so that it answers a
 Question addressed to that person. The text comes from -m or, without it,
-from stdin. Prints the ULID of the reply.`,
+from stdin. Prints the ULID of the reply.
+
+--skip skips an open Grill Question addressed to you instead of answering
+it, so that it no longer blocks approval (ADR 0019). -m gives a reason;
+without it the reply says the Question was skipped. It is for people and
+refuses to run inside an agent. A later answer with bfc reply replaces the
+skip.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := ulid.ParseStrict(args[0])
 			if err != nil {
 				return fmt.Errorf("%q is not the ULID of a Message", args[0])
+			}
+			if skip {
+				if verbatim {
+					return errors.New("--skip is for people; it takes no --verbatim")
+				}
+				if err := checkPerson(cmd); err != nil {
+					return fmt.Errorf("bfc reply --skip: %w", err)
+				}
+				s, err := openPlans(cmd, forWriting)
+				if err != nil {
+					return err
+				}
+				v, m, err := writeSkip(cmd, s, id, text)
+				if err != nil {
+					return err
+				}
+				return printMessage(cmd, v, m, asJSON)
 			}
 			body, err := messageText(cmd, text)
 			if err != nil {
@@ -137,6 +160,7 @@ from stdin. Prints the ULID of the reply.`,
 	}
 	cmd.Flags().StringVarP(&text, "message", "m", "", "the text of the reply (default: read from stdin)")
 	cmd.Flags().BoolVar(&verbatim, "verbatim", false, "inside an agent: the text is the person's own words, not the agent's")
+	cmd.Flags().BoolVar(&skip, "skip", false, "skip an open Grill Question addressed to you instead of answering it")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the Message as JSON for scripts and agents")
 	return cmd
 }
@@ -235,6 +259,40 @@ func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, body string, v
 	return v, m, err
 }
 
+// writeSkip skips the Grill Question with this ULID, in whichever plan
+// holds it, for the current user: a reply with Skipped and no agent whose
+// body is reason, or core.SkipText without one (ADR 0019). core.CheckSkip
+// decides whether it may; the caller has refused an agent. bfc reply --skip
+// and the TUI both use it.
+func writeSkip(cmd *cobra.Command, s *store.Store, id ulid.ULID, reason string) (index.Plan, core.Message, error) {
+	ctx := cmd.Context()
+	plan, err := findMessage(ctx, s, id)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	v, err := loadPlan(ctx, s, plan)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	actor, err := currentUser(ctx, s)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	if err := core.CheckSkip(msgs, id, v.Status.Author.Email, actor.Email); err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	body := strings.TrimSpace(reason)
+	if body == "" {
+		body = core.SkipText
+	}
+	m, err := writeMessage(cmd, s, v, "reply --skip", core.Message{ReplyTo: id.String(), Skipped: true, Body: body}, true)
+	return v, m, err
+}
+
 // findMessage returns the plan that holds the Message with this ULID, or
 // an error when no plan does.
 func findMessage(ctx context.Context, s *store.Store, id ulid.ULID) (ulid.ULID, error) {
@@ -300,7 +358,9 @@ type messageJSON struct {
 	// Options is [] and Recommended null when the Message has none.
 	Options     []string `json:"options"`
 	Recommended *string  `json:"recommended"`
-	Body        string   `json:"body"`
+	// Skipped is set on a reply that skips a Grill Question (ADR 0019).
+	Skipped bool   `json:"skipped,omitempty"`
+	Body    string `json:"body"`
 }
 
 // printMessage prints the ULID of m, or with asJSON the whole Message.
@@ -319,7 +379,7 @@ func toMessageJSON(v index.Plan, m core.Message) messageJSON {
 	j := messageJSON{
 		ID: m.ID.String(), Plan: v.ID.String(), ShortID: v.ShortID, Author: m.Author,
 		At: m.At.UTC().Format(time.RFC3339), Agent: m.Agent, To: m.To, ReplyTo: m.ReplyTo, Ref: m.Ref,
-		Options: append([]string{}, m.Options...), Body: m.Body,
+		Options: append([]string{}, m.Options...), Skipped: m.Skipped, Body: m.Body,
 	}
 	if m.Recommended != "" {
 		rec := m.Recommended

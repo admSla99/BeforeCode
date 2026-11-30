@@ -30,7 +30,11 @@ type Message struct {
 	// option was picked.
 	Options     []string
 	Recommended string
-	Body        string
+	// Skipped marks a reply that skips a Grill Question instead of
+	// answering it (ADR 0019). It still counts as the answer, until a
+	// later real answer replaces it.
+	Skipped bool
+	Body    string
 }
 
 // IsQuestion reports whether m is addressed to someone.
@@ -56,6 +60,7 @@ type messageFile struct {
 	// readers ignore them.
 	Options     []string `yaml:"options,flow,omitempty"`
 	Recommended string   `yaml:"recommended,omitempty"`
+	Skipped     bool     `yaml:"skipped,omitempty"`
 }
 
 // EncodeMessage returns the file content of m, with LF line endings. The ID
@@ -68,7 +73,7 @@ func EncodeMessage(m Message) []byte {
 	err := enc.Encode(messageFile{
 		Author: m.Author, At: m.At.UTC().Truncate(time.Second),
 		Agent: m.Agent, To: m.To, ReplyTo: m.ReplyTo, Ref: m.Ref,
-		Options: m.Options, Recommended: m.Recommended,
+		Options: m.Options, Recommended: m.Recommended, Skipped: m.Skipped,
 	})
 	if err != nil {
 		panic(err) // plain strings always encode
@@ -95,7 +100,7 @@ func ParseMessage(id ulid.ULID, data []byte) (Message, error) {
 	}
 	return Message{
 		ID: id, Author: f.Author, At: f.At, Agent: f.Agent, To: f.To, ReplyTo: f.ReplyTo, Ref: f.Ref,
-		Options: f.Options, Recommended: f.Recommended, Body: strings.TrimSpace(string(body)),
+		Options: f.Options, Recommended: f.Recommended, Skipped: f.Skipped, Body: strings.TrimSpace(string(body)),
 	}, nil
 }
 
@@ -207,9 +212,14 @@ type DiscussionMessage struct {
 	// Depth is 0 for the first Message of a Thread, 1 for a reply to it,
 	// and so on.
 	Depth int
-	// Answered is set for a Question that is answered (see OpenQuestions).
+	// Answered is set for a Question that is answered (see OpenQuestions),
+	// and Answer is its answer, which may be a skip (ADR 0019).
 	Answered bool
+	Answer   Message
 }
+
+// Skipped reports whether the Message is a Question whose answer is a skip.
+func (p DiscussionMessage) Skipped() bool { return p.Answered && p.Answer.Skipped }
 
 // Discussion returns every Message of msgs, given in ULID order, as the
 // Threads read: each Thread in the order of its first Message, each reply
@@ -236,7 +246,11 @@ func Discussion(msgs []Message) []DiscussionMessage {
 		}
 		seen[m.ID] = true
 		rs := replies[m.ID.String()]
-		out = append(out, DiscussionMessage{Message: m, Depth: depth, Answered: m.IsQuestion() && answered(m, rs)})
+		p := DiscussionMessage{Message: m, Depth: depth}
+		if m.IsQuestion() {
+			p.Answer, p.Answered = firstAnswer(m, rs)
+		}
+		out = append(out, p)
 		for _, r := range rs {
 			walk(r, depth+1)
 		}
@@ -257,17 +271,32 @@ func answered(q Message, replies []Message) bool {
 	return ok
 }
 
-// firstAnswer returns the first of replies, direct replies to q, that
-// answers it.
+// firstAnswer returns the answer of q among replies, direct replies to q
+// in ULID order: the first one that answers it and is not a skip, else the
+// first skip (ADR 0019).
 func firstAnswer(q Message, replies []Message) (Message, bool) {
+	var skip Message
+	skipped := false
 	for _, r := range replies {
-		for _, to := range q.To {
-			if to == AI && r.Agent != "" || r.Agent == "" && strings.EqualFold(to, r.Author.Email) {
-				return r, true
-			}
+		switch {
+		case !answers(q, r):
+		case !r.Skipped:
+			return r, true
+		case !skipped:
+			skip, skipped = r, true
 		}
 	}
-	return Message{}, false
+	return skip, skipped
+}
+
+// answers reports whether the direct reply r answers q, as a skip or not.
+func answers(q, r Message) bool {
+	for _, to := range q.To {
+		if to == AI && r.Agent != "" || r.Agent == "" && strings.EqualFold(to, r.Author.Email) {
+			return true
+		}
+	}
+	return false
 }
 
 // AnswerOf returns the Message among msgs, in ULID order, that answers the

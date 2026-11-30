@@ -9,7 +9,7 @@ You turn a plan's Intent and the answers from its Grill into `plan.md`: the docu
 
 ## Steps
 
-1. **Read.** Read the Intent and every answered Question. The author's answers are decisions; an open Question is still undecided. Done when you can say, for each section of the template, what goes in it and which answer it comes from.
+1. **Read.** Read the Intent and every answered Question. The author's answers are decisions; an open Question is still undecided. The Questions under "Not decided in the Grill" were skipped by the author: turn each one into a stated assumption in Context ("Assumed: …") or a line in Out of scope, and do not ask it again. Done when you can say, for each section of the template, what goes in it and which answer it comes from.
 2. **Ask what is missing.** When a section cannot be written from the Intent and the answers, ask the author in the chat, and record the Question and answer like a Grill round (`bfc ask`, then `bfc reply --verbatim`). Done when no section rests on your guess.
 3. **Write.** Fill in every section of the template, keeping its headings:
    - **Context**: what an agent must know before starting, including the decisions from the Grill.

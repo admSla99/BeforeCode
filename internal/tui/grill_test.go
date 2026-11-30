@@ -23,6 +23,7 @@ type fakeGrill struct {
 	snap    GrillSnapshot
 	turns   []GrillTurn
 	answers []string
+	skips   []string
 	// script returns what the agent of a turn writes; ask, when set, is
 	// the Question it records before the turn ends.
 	script func(t GrillTurn) (text string, ask string, err error)
@@ -200,6 +201,15 @@ func (f *fakeGrill) recordedTurns() []GrillTurn {
 func newGrillModel(t *testing.T, g *fakeGrill) *teatest.TestModel {
 	t.Helper()
 	return newTestModel(t, NewGrill(g, "bfc-5v7x"), 80, 24)
+}
+
+// finishSkipping finishes from the answer line and confirms skipping the
+// open Questions (ADR 0019).
+func finishSkipping(t *testing.T, tm *teatest.TestModel) {
+	t.Helper()
+	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	waitFor(t, tm, "skip them and finish")
+	pressKey(tm, tea.KeyEnter)
 }
 
 func typeText(tm *teatest.TestModel, s string) {
@@ -421,7 +431,7 @@ func TestGrillFinishAndWritePlan(t *testing.T) {
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
-	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	finishSkipping(t, tm)
 	waitFor(t, tm, "Grill finished")
 	waitFor(t, tm, "Summary: success")
 	waitFor(t, tm, "w write plan.md")
@@ -453,7 +463,7 @@ func TestGrillAsksBeforeReplacingPlanMd(t *testing.T) {
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
-	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	finishSkipping(t, tm)
 	waitFor(t, tm, "Grill finished")
 	pressKey(tm, 'w')
 	waitFor(t, tm, "plan.md is already written")
@@ -524,7 +534,7 @@ func TestAppGrillSyncsAndReturnsOnPlanMd(t *testing.T) {
 		t.Error("no sync after the answer")
 	}
 	waitFor(t, tm, "send answer")
-	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	finishSkipping(t, tm)
 	waitFor(t, tm, "w write plan.md")
 	send(tm, "w")
 	waitFor(t, tm, "Affected areas") // the detail, on plan.md
@@ -631,10 +641,10 @@ func TestGrillRetriesTheTurnThatFailed(t *testing.T) {
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
-	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	finishSkipping(t, tm)
 	waitFor(t, tm, "rate limited")
-	waitFor(t, tm, "send answer") // the open Question still waits
-	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	waitFor(t, tm, "enter retry") // the open Question was skipped
+	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "Grill finished")
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
@@ -669,7 +679,7 @@ func TestGrillWritePlanWithoutSavingIsAnError(t *testing.T) {
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
-	tm.Send(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	finishSkipping(t, tm)
 	waitFor(t, tm, "w write plan.md")
 	pressKey(tm, 'w')
 	waitFor(t, tm, "without saving plan.md")

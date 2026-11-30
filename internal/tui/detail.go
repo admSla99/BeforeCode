@@ -493,8 +493,13 @@ func (m PlanDetailScreen) footer() []string {
 		}
 		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
 	}
-	if n := m.detail.BlockingQuestions; n > 0 && m.typing == "" && m.compose == composeNone {
-		lines = append(lines, styleWarn.Render("Approval waits on "+plural(n, "open Question")+"; bfc show "+m.shortID+" lists them."))
+	if m.typing == "" && m.compose == composeNone {
+		if hint := m.blockingHint(); hint != "" {
+			lines = append(lines, styleWarn.Render(hint))
+		}
+	}
+	if n := m.detail.SkippedGrillQuestions; n > 0 && m.typing == "" && m.compose == composeNone {
+		lines = append(lines, styleDim.Render(plural(n, "Grill Question")+" skipped"))
 	}
 	if m.status != "" {
 		style := styleDim
@@ -768,7 +773,10 @@ func messageHead(r MessageRow) string {
 	parts := []string{r.By, r.At.Format("01-02 15:04")}
 	if r.Question {
 		status := "open"
-		if r.Answered {
+		switch {
+		case r.SkippedBy != "":
+			status = "skipped by " + r.SkippedBy
+		case r.Answered:
 			status = "answered"
 		}
 		parts = append(parts, "to "+strings.Join(r.To, ", "), status)
@@ -826,4 +834,23 @@ func (m PlanDetailScreen) View() tea.View {
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v
+}
+
+// blockingHint says what open Questions approval waits on and who acts on
+// them: the plan author answers or skips Grill Questions in the Grill; a
+// reviewer waits for the author (ADR 0019). "" when nothing waits.
+func (m PlanDetailScreen) blockingHint() string {
+	d := m.detail
+	if n := d.SkippableGrillQuestions; n > 0 && m.canGrill && d.Editable {
+		return "Approval waits on " + plural(n, "open Question") + "; g opens the Grill to answer or skip them"
+	}
+	n := d.BlockingQuestions
+	switch {
+	case n == 0:
+		return ""
+	case d.GrillBlocking:
+		return "Approval waits on " + plural(n, "open Question") + "; the author answers or skips them in the Grill"
+	default:
+		return "Approval waits on " + plural(n, "open Question") + "; tab to the discussion to answer them"
+	}
 }

@@ -112,6 +112,8 @@ func toTasksJSON(v index.Plan) []taskJSON {
 type postJSON struct {
 	messageJSON
 	Answered *bool `json:"answered,omitempty"`
+	// SkippedBy is set for a Question whose answer is a skip (ADR 0019).
+	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
 func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string) error {
@@ -144,15 +146,19 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks
 	for _, q := range open {
 		out.OpenQuestions = append(out.OpenQuestions, toMessageJSON(v, q))
 	}
-	answered := map[ulid.ULID]bool{}
+	posts := map[ulid.ULID]core.DiscussionMessage{}
 	for _, p := range core.Discussion(msgs) {
-		answered[p.ID] = p.Answered
+		posts[p.ID] = p
 	}
 	for _, m := range msgs {
 		p := postJSON{messageJSON: toMessageJSON(v, m)}
 		if m.IsQuestion() {
-			a := answered[m.ID]
-			p.Answered = &a
+			d := posts[m.ID]
+			p.Answered = &d.Answered
+			if d.Skipped() {
+				by := d.Answer.Author
+				p.SkippedBy = &by
+			}
 		}
 		out.Messages = append(out.Messages, p)
 	}
@@ -310,7 +316,10 @@ func writeDiscussion(b *strings.Builder, msgs []core.Message) {
 		}
 		if p.IsQuestion() {
 			status := "Question, open"
-			if p.Answered {
+			switch {
+			case p.Skipped():
+				status = "Question, skipped by " + orDash(p.Answer.Author.Name)
+			case p.Answered:
 				status = "Question, answered"
 			}
 			fields = append([]string{"to " + strings.Join(p.To, ", ")}, append(fields, status)...)

@@ -28,6 +28,8 @@ type Grill interface {
 	// Answer stores the author's answer to the Question, like bfc reply
 	// --verbatim: the author's own words.
 	Answer(ctx context.Context, shortID, questionID, text string) error
+	// Skip skips the open Grill Question, like bfc reply --skip (ADR 0019).
+	Skip(ctx context.Context, shortID, questionID string) error
 }
 
 // GrillTurnKind is what a turn of the agent is for.
@@ -87,7 +89,10 @@ type GrillQuestion struct {
 	Text   string
 	Answer string // the author's answer, "" while open
 	Open   bool
-	Round  int // the round it was asked in, from 1 (core.GrillRounds)
+	// Skipped is set when the answer is a skip; the Grill does not show
+	// the Question again (ADR 0019).
+	Skipped bool
+	Round   int // the round it was asked in, from 1 (core.GrillRounds)
 	// Options are the likely answers the agent gave, and Recommended the
 	// one it recommends; none when it gave none.
 	Options     []string
@@ -98,19 +103,19 @@ type GrillQuestion struct {
 // the answer.
 const customAnswer = "Write my own answer"
 
+// skipItem comes after customAnswer: the author skips the Question.
+const skipItem = "Skip this Question"
+
+// skippedAnswer is what the next turn is told of a skipped Question.
+const skippedAnswer = "(skipped by the author; do not ask it again)"
+
 // GrillMessage is a Message outside the Grill's Questions and their
 // answers, such as a comment by someone else.
 type GrillMessage struct{ Who, Text string }
 
-// open returns the Question the author answers now: the first open one of
-// the last round, else the oldest open one; nil when none is open.
+// open returns the Question the author answers now: the oldest open one;
+// nil when none is open.
 func (s GrillSnapshot) open() *GrillQuestion {
-	last := s.lastRound()
-	for i := range s.Questions {
-		if s.Questions[i].Open && s.Questions[i].Round == last {
-			return &s.Questions[i]
-		}
-	}
 	for i := range s.Questions {
 		if s.Questions[i].Open {
 			return &s.Questions[i]
@@ -150,22 +155,37 @@ func (s GrillSnapshot) answers(r int) []GrillAnswer {
 	var out []GrillAnswer
 	for _, q := range s.round(r) {
 		if !q.Open {
-			out = append(out, GrillAnswer{Question: q.Text, Answer: q.Answer})
+			a := q.Answer
+			if q.Skipped {
+				a = skippedAnswer
+			}
+			out = append(out, GrillAnswer{Question: q.Text, Answer: a})
 		}
 	}
 	return out
 }
 
-// withAnswer returns s with the Question of this ID answered by text, as
-// stored; the next snapshot confirms it.
-func (s GrillSnapshot) withAnswer(id, text string) GrillSnapshot {
+// withAnswer returns s with the Question of this ID answered by text, or
+// skipped, as stored; the next snapshot confirms it.
+func (s GrillSnapshot) withAnswer(id, text string, skipped bool) GrillSnapshot {
 	s.Questions = slices.Clone(s.Questions)
 	for i, q := range s.Questions {
 		if q.ID == id {
-			s.Questions[i].Open, s.Questions[i].Answer = false, text
+			s.Questions[i].Open, s.Questions[i].Answer, s.Questions[i].Skipped = false, text, skipped
 		}
 	}
 	return s
+}
+
+// openQuestions returns the open Questions, oldest first.
+func (s GrillSnapshot) openQuestions() []GrillQuestion {
+	var out []GrillQuestion
+	for _, q := range s.Questions {
+		if q.Open {
+			out = append(out, q)
+		}
+	}
+	return out
 }
 
 // grillPhase is where the Grill stands (docs/design.md, section 3).
@@ -207,6 +227,12 @@ type GrillScreen struct {
 	notice  string    // one line of news: sync, errors, cancels
 	failed  bool      // notice is an error
 	confirm bool      // asking whether to replace plan.md
+	// finishing is set while the finish confirmation lists the open
+	// Questions it would skip (ADR 0019).
+	finishing bool
+	// handled counts the Questions answered or skipped here since none
+	// was open, for "Question n of m open".
+	handled int
 	// choiceFor is the Question the option list was set up for; cursor is
 	// the selected item, len(Options) for the custom answer, and typing is
 	// set while the answer line is open.
@@ -264,7 +290,15 @@ type grillStartedMsg struct {
 
 type grillAnsweredMsg struct {
 	id, text string // the Question and its answer
+	skipped  bool   // the answer is a skip
 	err      error
+}
+
+// grillSkippedAllMsg reports that the finish confirmation skipped the
+// open Questions; err is the first failure.
+type grillSkippedAllMsg struct {
+	ids []string
+	err error
 }
 
 type grillTickMsg struct{}
@@ -353,6 +387,19 @@ func (m GrillScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.answered(msg)
+	case grillSkippedAllMsg:
+		for _, id := range msg.ids {
+			m.snap = m.snap.withAnswer(id, "", true)
+		}
+		if msg.err != nil {
+			m.phase, m.notice, m.failed = phaseWaiting, "not skipped: "+msg.err.Error(), true
+			m.choiceFor = ""
+			m.setChoice()
+			return m, tea.Batch(m.reload(), grillChanged)
+		}
+		m.handled = 0
+		m, cmd := m.start(GrillTurn{Kind: TurnSummary})
+		return m, tea.Batch(cmd, m.reload(), grillChanged)
 	case grillTickMsg:
 		if m.running() {
 			m.frame++
@@ -367,7 +414,11 @@ func (m GrillScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // answered goes on after an answer was stored: to the next open Question
 // of the round, else to the next round, unless it was the last.
 func (m GrillScreen) answered(msg grillAnsweredMsg) (tea.Model, tea.Cmd) {
-	m.snap, m.input = m.snap.withAnswer(msg.id, msg.text), ""
+	m.snap, m.input = m.snap.withAnswer(msg.id, msg.text, msg.skipped), ""
+	m.handled++
+	if m.snap.open() == nil {
+		m.handled = 0
+	}
 	switch {
 	case m.snap.open() != nil:
 		m.phase = phaseWaiting
@@ -407,7 +458,7 @@ func (m GrillScreen) loadedSnap(msg grillLoadedMsg) (tea.Model, tea.Cmd) {
 	case m.settling != 0 || m.running():
 		// The turn decides once it has ended.
 	case m.phase == phaseWaiting && open == nil:
-		m.phase, m.input = phaseIdle, ""
+		m.phase, m.input, m.finishing, m.handled = phaseIdle, "", false, 0
 		if m.snap.limitReached() {
 			m.phase = phaseLimit
 		}
@@ -537,6 +588,14 @@ func (m GrillScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, tea.Quit
+	case m.finishing:
+		switch {
+		case key.Matches(msg, m.keys.ConfirmSkip):
+			return m.skipAll()
+		case key.Matches(msg, m.keys.Back):
+			m.finishing = false
+		}
+		return m, nil
 	case m.confirm:
 		switch {
 		case key.Matches(msg, m.keys.Yes):
@@ -563,7 +622,9 @@ func (m GrillScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case m.phase == phaseWaiting:
 		switch {
 		case key.Matches(msg, m.keys.FinishTyping):
-			return m.start(GrillTurn{Kind: TurnSummary})
+			return m.finish()
+		case key.Matches(msg, m.keys.Skip):
+			return m.skip()
 		case key.Matches(msg, m.keys.Send):
 			if strings.TrimSpace(m.input) == "" {
 				return m, nil
@@ -579,7 +640,7 @@ func (m GrillScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Send):
 		return m.start(m.nextTurn())
 	case key.Matches(msg, m.keys.Finish) && m.phase != phaseEnded && (len(m.snap.Questions) > 0 || m.phase == phaseNothingLeft):
-		return m.start(GrillTurn{Kind: TurnSummary})
+		return m.finish()
 	case key.Matches(msg, m.keys.Write) && m.phase == phaseEnded:
 		if m.snap.PlanWritten {
 			m.confirm = true
@@ -599,15 +660,58 @@ func (m GrillScreen) pick(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Up):
 		m.cursor = max(m.cursor-1, 0)
 	case key.Matches(msg, m.keys.Down):
-		m.cursor = min(m.cursor+1, len(q.Options))
+		m.cursor = min(m.cursor+1, len(q.Options)+1)
 	case key.Matches(msg, m.keys.Finish):
-		return m.start(GrillTurn{Kind: TurnSummary})
+		return m.finish()
 	case key.Matches(msg, m.keys.Send) && m.cursor == len(q.Options):
 		m.typing = true
+	case key.Matches(msg, m.keys.Send) && m.cursor == len(q.Options)+1:
+		return m.skip()
 	case key.Matches(msg, m.keys.Send):
 		return m.answer(q.Options[m.cursor])
 	}
 	return m, nil
+}
+
+// finish sums the Grill up; while Grill Questions are open it first asks
+// to skip them (ADR 0019).
+func (m GrillScreen) finish() (tea.Model, tea.Cmd) {
+	if m.snap.open() != nil {
+		m.finishing = true
+		return m, nil
+	}
+	return m.start(GrillTurn{Kind: TurnSummary})
+}
+
+// skip skips the open Question.
+func (m GrillScreen) skip() (tea.Model, tea.Cmd) {
+	q, g, short := m.snap.open(), m.grill, m.shortID
+	m.input, m.phase = "", phaseSaving
+	id := q.ID
+	return m, func() tea.Msg {
+		return grillAnsweredMsg{id: id, skipped: true, err: g.Skip(context.Background(), short, id)}
+	}
+}
+
+// skipAll skips every open Question, oldest first, then the summary
+// follows.
+func (m GrillScreen) skipAll() (tea.Model, tea.Cmd) {
+	var ids []string
+	for _, q := range m.snap.openQuestions() {
+		ids = append(ids, q.ID)
+	}
+	g, short := m.grill, m.shortID
+	m.finishing, m.phase = false, phaseSaving
+	return m, func() tea.Msg {
+		var done []string
+		for _, id := range ids {
+			if err := g.Skip(context.Background(), short, id); err != nil {
+				return grillSkippedAllMsg{ids: done, err: err}
+			}
+			done = append(done, id)
+		}
+		return grillSkippedAllMsg{ids: done}
+	}
 }
 
 // answer stores text as the author's answer to the open Question.
@@ -638,7 +742,7 @@ func (m GrillScreen) View() tea.View {
 	body := append(m.focus(w), "")
 	answered := 0
 	for _, q := range m.snap.Questions {
-		if !q.Open {
+		if !q.Open && !q.Skipped {
 			answered++
 		}
 	}
@@ -677,6 +781,17 @@ func (m GrillScreen) header() string {
 func (m GrillScreen) focus(w int) []string {
 	q := m.snap.open()
 	switch {
+	case m.finishing:
+		open := m.snap.openQuestions()
+		text := fmt.Sprintf("%d Questions are open. Finishing skips them, so they no longer block approval:", len(open))
+		if len(open) == 1 {
+			text = "1 Question is open. Finishing skips it, so it no longer blocks approval:"
+		}
+		lines := []string{styleTitle.Render("Finish the Grill?"), text, ""}
+		for _, o := range open {
+			lines = append(lines, "  "+oneLine(o.Text))
+		}
+		return lines
 	case m.running():
 		head := "Claude is asking…"
 		switch m.turn.Kind {
@@ -704,12 +819,14 @@ func (m GrillScreen) focus(w int) []string {
 			fmt.Sprintf("All %d rounds are asked and answered. f finishes the Grill with a summary.", core.MaxGrillRounds),
 		}
 	case q != nil:
-		lines := append([]string{styleTitle.Render("Question")}, wrap(q.Text, w)...)
+		n := m.handled + len(m.snap.openQuestions())
+		title := fmt.Sprintf("Question %d of %d open", min(m.handled+1, n), n)
+		lines := append([]string{styleTitle.Render(title)}, wrap(q.Text, w)...)
 		if len(q.Options) == 0 {
 			return lines
 		}
 		lines = append(lines, "")
-		for i, o := range append(slices.Clone(q.Options), customAnswer) {
+		for i, o := range append(slices.Clone(q.Options), customAnswer, skipItem) {
 			// The option is cut, not the mark after it.
 			if i < len(q.Options) && q.Options[i] == q.Recommended {
 				const rec = " (recommended)"
@@ -737,7 +854,7 @@ func (m GrillScreen) history(w int) []string {
 	var out []string
 	n := 0
 	for _, q := range m.snap.Questions {
-		if q.Open {
+		if q.Open || q.Skipped {
 			continue
 		}
 		n++
@@ -763,6 +880,7 @@ func (m GrillScreen) footer() []string {
 		lines = append(lines, "plan.md is already written. Replace it with the agent's version? "+styleDim.Render("(y: yes, n: no)"))
 	}
 	switch {
+	case m.finishing:
 	case m.phase == phaseWaiting && m.typing:
 		lines = append(lines, styleAccent.Render("› ")+m.input+"▌")
 	case m.phase == phaseSaving:
@@ -804,6 +922,8 @@ func (m GrillScreen) statusBar() string {
 func (m GrillScreen) helpKeys() []key.Binding {
 	k := m.keys
 	switch {
+	case m.finishing:
+		return []key.Binding{k.ConfirmSkip, k.Back, k.Quit}
 	case m.confirm:
 		return []key.Binding{k.Yes, k.No}
 	case m.running():
@@ -813,9 +933,9 @@ func (m GrillScreen) helpKeys() []key.Binding {
 	case m.choosing():
 		return []key.Binding{k.Up, k.SendAnswer, k.Finish, k.Cancel, k.Quit}
 	case m.phase == phaseWaiting && m.hasOptions():
-		return []key.Binding{k.SendAnswer, k.FinishTyping, k.BackToOptions, k.Quit}
+		return []key.Binding{k.SendAnswer, k.Skip, k.FinishTyping, k.BackToOptions, k.Quit}
 	case m.phase == phaseWaiting:
-		return []key.Binding{k.SendAnswer, k.FinishTyping, k.Cancel, k.Quit}
+		return []key.Binding{k.SendAnswer, k.Skip, k.FinishTyping, k.Cancel, k.Quit}
 	case m.phase == phaseEnded:
 		return []key.Binding{k.Write, k.Continue, k.Cancel, k.Quit}
 	case m.phase == phaseNothingLeft:

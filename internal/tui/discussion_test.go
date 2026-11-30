@@ -111,3 +111,14 @@ func TestAppDiscussionEmpty(t *testing.T) {
 		t.Errorf("no hint how to start the Discussion:\n%s", out)
 	}
 }
+
+// bfc-jzrd AC-3: a skipped Question is marked skipped by its author.
+func TestAppDiscussionMarksSkippedQuestions(t *testing.T) {
+	f := discussionTeam()
+	d := f.details["bfc-5v7x"]
+	d.Messages[3].SkippedBy = "Jana Nováková"
+	f.details["bfc-5v7x"] = d
+	tm := startAppWith(t, f, AppOptions{Interval: time.Hour, Local: true})
+	send(tm, "tab", "tab", "tab")
+	waitFor(t, tm, "skipped by Jana Nováková")
+}

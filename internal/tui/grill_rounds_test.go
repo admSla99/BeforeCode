@@ -104,7 +104,7 @@ func TestGrillStopsAfterTheLastRound(t *testing.T) {
 	tm = newGrillModel(t, g)
 	waitFor(t, tm, "Round limit reached")
 	pressKey(tm, 'f')
-	waitFor(t, tm, "Summary: success")
+	waitFor(t, tm, "w write plan.md") // the summary turn has ended; "Summary: success" shows while it streams
 	pressKey(tm, 'w')
 	waitFor(t, tm, "writing plan.md")
 	if err := tm.Quit(); err != nil {

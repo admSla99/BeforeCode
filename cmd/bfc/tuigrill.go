@@ -61,7 +61,7 @@ func (g *tuiGrill) Snapshot(ctx context.Context, shortID string) (tui.GrillSnaps
 			grill[id] = true
 			snap.Questions = append(snap.Questions, tui.GrillQuestion{
 				ID: id, Text: m.Body, Open: slices.ContainsFunc(open, func(o core.Message) bool { return o.ID == m.ID }),
-				Round: i + 1, Options: m.Options, Recommended: m.Recommended, Answer: gq.Answer.Body,
+				Round: i + 1, Options: m.Options, Recommended: m.Recommended, Answer: gq.Answer.Body, Skipped: gq.Skipped,
 			})
 		}
 	}
@@ -97,6 +97,23 @@ func (g *tuiGrill) Answer(ctx context.Context, shortID, questionID, text string)
 		return err
 	}
 	_, err = writeMessage(g.cmd, s, v, "reply", core.Message{ReplyTo: questionID, Body: text}, true)
+	return err
+}
+
+// Skip skips the open Grill Question with the code of bfc reply --skip.
+func (g *tuiGrill) Skip(_ context.Context, _, questionID string) error {
+	id, err := ulid.ParseStrict(questionID)
+	if err != nil {
+		return fmt.Errorf("not the ULID of a Question: %q: %w", questionID, err)
+	}
+	if err := checkPerson(g.cmd); err != nil {
+		return err
+	}
+	s, err := openPlans(g.cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	_, _, err = writeSkip(g.cmd, s, id, "")
 	return err
 }
 
