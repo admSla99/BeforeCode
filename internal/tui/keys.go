@@ -64,7 +64,10 @@ type detailKeys struct {
 	// Reply and NewMessage write on the discussion tab; Choose and Cancel
 	// work the ref picker and the lines typed there.
 	Reply, NewMessage, Choose, Cancel key.Binding
-	Review                            map[ReviewAction]key.Binding
+	// CopyPrompt and Implement start an agent on the Tasks from the tasks
+	// tab; Start confirms the run (ADR 0020).
+	CopyPrompt, Implement, Start key.Binding
+	Review                       map[ReviewAction]key.Binding
 }
 
 func newDetailKeys() detailKeys {
@@ -79,6 +82,9 @@ func newDetailKeys() detailKeys {
 		NewMessage: key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new")),
 		Choose:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose")),
 		Cancel:     key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		CopyPrompt: key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "copy prompt")),
+		Implement:  key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "implement")),
+		Start:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "start")),
 		Edit:       key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		Grill:      key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "grill")),
 		// The viewport handles scrolling; this binding only shows in help.

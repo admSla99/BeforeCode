@@ -59,6 +59,7 @@ func runTUI(cmd *cobra.Command) error {
 	}()
 	opts := tuiOptions(cmd)
 	opts.Grill = &tuiGrill{cmd: cmd}
+	opts.Implement = &tuiImplement{cmd: cmd}
 	opts.Watcher = &tuiWatcher{cmd: cmd}
 	app := tui.NewApp(&tuiPlans{cmd: cmd}, &tuiSyncer{cmd: cmd}, opts)
 	_, err := tea.NewProgram(app, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout())).Run()
@@ -240,6 +241,14 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	// skipping a Grill Question.
 	if checkPerson(p.cmd) != nil {
 		return d, nil
+	}
+	// An agent may be started on the Current plan only (ADR 0020).
+	cur, curErr := currentPlan(ctx, s)
+	switch implErr := core.CheckImplement(v.Status, v.Plan, curErr == nil && cur.ID == v.ID, false); {
+	case implErr == nil:
+		d.CanImplement = true
+	case errors.Is(implErr, core.ErrNotCurrentPlan):
+		d.ImplementHint = implErr.Error()
 	}
 	for _, q := range open {
 		if core.CheckSkip(msgs, q.ID, author, actor.Email) == nil {

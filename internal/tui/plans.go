@@ -82,6 +82,12 @@ type PlanDetail struct {
 	DoneWarnings []string
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
+	// CanImplement is set when an agent may be started on the Tasks now
+	// (core.CheckImplement, ADR 0020). ImplementHint says what the person
+	// must do first when only that is missing, such as running bfc start;
+	// "" otherwise.
+	CanImplement  bool
+	ImplementHint string
 	// Messages are the Discussion in core.Discussion order, and
 	// OpenQuestions the number of its open Questions.
 	Messages      []MessageRow

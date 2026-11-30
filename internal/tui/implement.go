@@ -1,6 +1,9 @@
 package tui
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Implementer starts an agent on the Tasks of a plan from the tasks tab
 // (ADR 0020). cmd/bfc implements it with Claude Code; tests use a fake.
@@ -33,3 +36,21 @@ type ImplementEvent struct {
 	Result string
 	Err    error
 }
+
+// implementStatus is the app's run, as the detail shows it: running, or
+// ended with its result or error. shortID is "" before the first run.
+type implementStatus struct {
+	shortID string
+	running bool
+	since   time.Time
+	log     string
+	result  string
+	err     error
+}
+
+// implementDoneMsg is the end of the app's run.
+type implementDoneMsg struct{ event ImplementEvent }
+
+// quitAskedMsg stands for a screen's quit: the app asks first while a run
+// goes (ADR 0020).
+type quitAskedMsg struct{}

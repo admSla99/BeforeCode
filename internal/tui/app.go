@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,6 +32,13 @@ type App struct {
 	watch  watchState
 	width  int
 	height int
+
+	// run is the non-interactive run on a plan, at most one at a time
+	// (ADR 0020); stopRun cancels it while it goes, and askQuit is set
+	// while the app asks whether to stop it and quit.
+	run     implementStatus
+	stopRun context.CancelFunc
+	askQuit bool
 }
 
 // AppOptions configures the app.
@@ -40,6 +49,9 @@ type AppOptions struct {
 	Local bool
 	// Grill runs the Grill screen; nil leaves the Grill out.
 	Grill Grill
+	// Implement starts an agent on the Tasks of a plan; nil leaves the
+	// actions of the tasks tab out (ADR 0020).
+	Implement Implementer
 	// Watcher reads the tip of the local Plans ref; nil leaves watching
 	// out.
 	Watcher Watcher
@@ -169,9 +181,36 @@ func (m App) Init() tea.Cmd {
 
 // Update handles a message.
 func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyPressMsg); ok && m.askQuit {
+		return m.answerQuit(k)
+	}
 	var cmds []tea.Cmd
 	start := false
 	switch msg := msg.(type) {
+	case quitAskedMsg:
+		if !m.run.running {
+			return m, tea.Quit
+		}
+		m.askQuit = true
+		return m, nil
+	case startImplementMsg:
+		return m, m.startRun(msg.run)
+	case implementDoneMsg:
+		m.run.running, m.run.result, m.run.err = false, msg.event.Result, msg.event.Err
+		if m.stopRun != nil {
+			m.stopRun()
+			m.stopRun = nil
+		}
+		m.showRun()
+		// The agent wrote Claims and Handoffs: show them and sync.
+		m.sync, start = m.sync.localChange()
+		if start {
+			cmds = append(cmds, m.runSync)
+		}
+		if m.detail != nil {
+			cmds = append(cmds, m.detail.load)
+		}
+		return m, tea.Batch(cmds...)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case syncTickMsg:
@@ -219,6 +258,7 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case openPlanMsg:
 		d := NewPlanDetail(m.plans, msg.shortID)
 		d.canGrill = m.opts.Grill != nil
+		d.implement, d.run = m.opts.Implement, m.run
 		next, _ := d.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		d = next.(PlanDetailScreen)
 		m.detail = &d
@@ -252,6 +292,72 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
+// startRun starts the confirmed run, unless one goes already.
+func (m *App) startRun(r ImplementRun) tea.Cmd {
+	im := m.opts.Implement
+	if im == nil || m.run.running {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.run = implementStatus{shortID: r.ShortID, running: true, since: m.now(), log: r.Log}
+	m.stopRun = cancel
+	m.showRun()
+	return func() tea.Msg {
+		ch, err := im.Run(ctx, r)
+		if err != nil {
+			return implementDoneMsg{ImplementEvent{Err: err}}
+		}
+		ev, ok := <-ch
+		if !ok {
+			ev.Err = errors.New("the run ended without a result")
+		}
+		// Let the agent's goroutines end.
+		go func() {
+			for range ch {
+			}
+		}()
+		return implementDoneMsg{ev}
+	}
+}
+
+// showRun hands the run to the detail.
+func (m *App) showRun() {
+	if m.detail != nil {
+		m.detail.run = m.run
+		m.detail.refresh()
+	}
+}
+
+// answerQuit handles a key while the app asks whether to stop the run and
+// quit: enter or y stops it and quits, esc or n keeps it going.
+func (m App) answerQuit(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch k.String() {
+	case "enter", "y", "ctrl+c":
+		if m.stopRun != nil {
+			m.stopRun()
+		}
+		return m, tea.Quit
+	case "esc", "n":
+		m.askQuit = false
+	}
+	return m, nil
+}
+
+// guardQuit turns a screen's quit into quitAskedMsg, so that the app asks
+// first while a run goes.
+func guardQuit(cmd tea.Cmd) tea.Cmd {
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := cmd()
+		if _, ok := msg.(tea.QuitMsg); ok {
+			return quitAskedMsg{}
+		}
+		return msg
+	}
+}
+
 // forward hands a message to the screens: input to the one shown, size and
 // results to the ones they belong to.
 func (m *App) forward(msg tea.Msg) []tea.Cmd {
@@ -275,30 +381,43 @@ func (m *App) forward(msg tea.Msg) []tea.Cmd {
 	if toInbox {
 		next, cmd := m.inbox.Update(msg)
 		m.inbox = next.(Inbox)
-		cmds = append(cmds, cmd)
+		cmds = append(cmds, guardQuit(cmd))
 	}
 	if toList {
 		next, cmd := m.list.Update(msg)
 		m.list = next.(PlanList)
-		cmds = append(cmds, cmd)
+		cmds = append(cmds, guardQuit(cmd))
 	}
 	if toDetail {
 		next, cmd := m.detail.Update(msg)
 		d := next.(PlanDetailScreen)
 		m.detail = &d
-		cmds = append(cmds, cmd)
+		cmds = append(cmds, guardQuit(cmd))
 	}
 	if toGrill {
 		next, cmd := m.grill.Update(msg)
 		g := next.(GrillScreen)
 		m.grill = &g
-		cmds = append(cmds, cmd)
+		cmds = append(cmds, guardQuit(cmd))
 	}
 	return cmds
 }
 
-// View draws the screen shown.
+// View draws the screen shown; while the app asks whether to quit, the
+// question takes the help line.
 func (m App) View() tea.View {
+	v := m.screenView()
+	if m.askQuit {
+		lines := strings.Split(v.Content, "\n")
+		lines[len(lines)-1] = truncate(styleWarn.Render("A run of "+m.run.shortID+" is going; quit and stop it?")+"  "+
+			styleDim.Render("(enter: quit, esc: keep it running)"), m.width)
+		v.Content = strings.Join(lines, "\n")
+	}
+	return v
+}
+
+// screenView draws the screen shown.
+func (m App) screenView() tea.View {
 	if m.grill != nil {
 		g := *m.grill
 		g.syncText = m.sync.label(m.now())
@@ -306,7 +425,7 @@ func (m App) View() tea.View {
 	}
 	if m.detail != nil {
 		d := *m.detail
-		d.syncText, d.syncHint = m.sync.label(m.now()), m.sync.hint()
+		d.syncText, d.syncHint, d.run = m.sync.label(m.now()), m.sync.hint(), m.run
 		return d.View()
 	}
 	if !m.onList {

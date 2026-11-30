@@ -198,3 +198,28 @@ func sameDir(t *testing.T, a, b string) bool {
 	}
 	return os.SameFile(fa, fb)
 }
+
+// AC-1, AC-2: the detail offers the run on the Current plan only, names
+// bfc start for another plan and offers nothing inside an agent.
+func TestDetailOffersImplementOnTheCurrentPlan(t *testing.T) {
+	t.Parallel()
+	dir, short, _, _ := implementRepo(t)
+	ctx := context.Background()
+	d, err := reviewAdapter(t, dir).Detail(ctx, short)
+	if err != nil || !d.CanImplement || d.ImplementHint != "" {
+		t.Errorf("Current plan: CanImplement %v, hint %q, %v", d.CanImplement, d.ImplementHint, err)
+	}
+
+	mustBfc(t, dir, "use", "--clear")
+	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
+	if d.CanImplement || !strings.Contains(d.ImplementHint, "run bfc start "+short+" first") {
+		t.Errorf("not the Current plan: CanImplement %v, hint %q", d.CanImplement, d.ImplementHint)
+	}
+
+	mustBfc(t, dir, "use", short)
+	setEnv(t, agentEnv, "1")
+	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
+	if d.CanImplement || d.ImplementHint != "" {
+		t.Errorf("inside an agent: CanImplement %v, hint %q", d.CanImplement, d.ImplementHint)
+	}
+}
