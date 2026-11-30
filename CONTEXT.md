@@ -42,5 +42,6 @@ Use these terms exactly. If a new concept appears, add it here in the same pull 
 | **Index** | The local SQLite cache of the Plans ref in `.git/beforecode/index.db`, used to list and search plans. Never a source of truth: deleting it loses nothing. |
 | **Current plan** | The plan the work in a clone belongs to: the one whose Short ID is in the current branch name, otherwise the one set with `bfc use`. |
 | **Prime** | The instructions `bfc prime` prints for an agent at the start of a session: how to work with `bfc`, then the Current plan. |
+| **Implementation prompt** | The prompt that starts an agent on the Tasks of the Current plan: it names the plan and tells the agent to follow `bfc prime implement <id>` through every open or Paused Task. The tasks tab of the TUI copies it (`p`) or runs it non-interactively with `claude -p` (`i`), a **non-interactive run** whose output goes to a log in the clone's git directory (ADR 0020). |
 | **Harness** | An agent runtime such as Claude Code or Codex. |
 | **Agent adapter** | The Go implementation of the `Agent` interface for one harness. |
