@@ -179,8 +179,9 @@ func TestTUIGrillSkipUnblocksThePlan(t *testing.T) {
 }
 
 // bfc-jzrd AC-3, AC-8, AC-13: a reviewer blocked only by a Grill Question
-// is told to open the Grill; once it is skipped, approve is offered, the
-// detail counts the skipped Grill Question and the Discussion marks it.
+// learns it is a Grill block but may not skip it; the author may. Once it
+// is skipped, approve is offered, the detail counts the skipped Grill
+// Question and the Discussion marks it.
 // A plan blocked by another Question is not a Grill-only block.
 func TestTUIAdapterDetailOfSkippedGrillQuestions(t *testing.T) {
 	t.Parallel()
@@ -195,8 +196,17 @@ func TestTUIAdapterDetailOfSkippedGrillQuestions(t *testing.T) {
 	if d.BlockingQuestions != 1 || !d.GrillBlocking || d.SkippedGrillQuestions != 0 {
 		t.Errorf("blocked by a Grill Question: %d, %v, %d", d.BlockingQuestions, d.GrillBlocking, d.SkippedGrillQuestions)
 	}
+	if d.SkippableGrillQuestions != 0 {
+		t.Errorf("the reviewer may skip %d Grill Questions", d.SkippableGrillQuestions)
+	}
 
 	as(t, dir, adaP)
+	if d, err = reviewAdapter(t, dir).Detail(context.Background(), short); err != nil {
+		t.Fatal(err)
+	}
+	if d.SkippableGrillQuestions != 1 {
+		t.Errorf("the author may skip %d Grill Questions, want 1", d.SkippableGrillQuestions)
+	}
 	mustBfc(t, dir, "reply", "--skip", q)
 	as(t, dir, janaP)
 	if d, err = reviewAdapter(t, dir).Detail(context.Background(), short); err != nil {

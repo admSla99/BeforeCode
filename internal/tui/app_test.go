@@ -676,19 +676,45 @@ func TestPlanListGroupsDonePlansWithClosed(t *testing.T) {
 	}
 }
 
-// bfc-jzrd AC-8, AC-13: when only Grill Questions keep the reviewer from
-// approving, the detail points to the Grill; it counts skipped Grill
+// bfc-jzrd AC-8, AC-13: the plan author, who may skip the open Grill
+// Questions, is pointed to the Grill; the detail counts skipped Grill
 // Questions; no hint names bfc show.
 func TestAppDetailPointsToTheGrill(t *testing.T) {
 	f := newFakeTeam()
 	d := f.details["bfc-5v7x"]
-	d.BlockingQuestions, d.GrillBlocking, d.SkippedGrillQuestions = 1, true, 2
+	d.SkippableGrillQuestions, d.SkippedGrillQuestions = 1, 2
 	f.details["bfc-5v7x"] = d
-	tm := openDetailWith(t, f, ActionRequestChanges)
+	tm := openDetailWithGrill(t, f)
 	waitFor(t, tm, "g opens the Grill to answer or skip them")
 	out := screen(t, tm)
-	if !strings.Contains(out, "2 Grill Questions skipped") || strings.Contains(out, "bfc show") {
+	if !strings.Contains(out, "Approval waits on 1 open Question;") || !strings.Contains(out, "2 Grill Questions skipped") || strings.Contains(out, "bfc show") {
 		t.Errorf("detail:\n%s", out)
 	}
 	golden(t, out)
+}
+
+// A reviewer kept from approving only by Grill Questions is told that the
+// author answers or skips them, not to open the Grill: only the author may
+// skip (ADR 0019).
+func TestAppDetailTellsAReviewerTheAuthorSkips(t *testing.T) {
+	f := newFakeTeam()
+	d := f.details["bfc-5v7x"]
+	d.BlockingQuestions, d.GrillBlocking = 1, true
+	f.details["bfc-5v7x"] = d
+	tm := openDetailWithGrill(t, f, ActionRequestChanges)
+	waitFor(t, tm, "the author answers or skips them in the Grill")
+	out := screen(t, tm)
+	if !strings.Contains(out, "Approval waits on 1 open Question; the author answers") || strings.Contains(out, "g opens the Grill") {
+		t.Errorf("detail:\n%s", out)
+	}
+}
+
+// openDetailWithGrill opens the detail of bfc-5v7x like openDetailWith, in
+// an app that has a Grill.
+func openDetailWithGrill(t *testing.T, f *fakeTeam, actions ...ReviewAction) *teatest.TestModel {
+	t.Helper()
+	d := f.details["bfc-5v7x"]
+	d.Actions = actions
+	f.details["bfc-5v7x"] = d
+	return startAppWith(t, f, AppOptions{Interval: time.Hour, Local: true, Grill: newFakeGrill()})
 }

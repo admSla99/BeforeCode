@@ -66,8 +66,11 @@ type PlanDetail struct {
 	// current user from approving; 0 when they could not approve anyway.
 	BlockingQuestions int
 	// GrillBlocking is set when every one of the BlockingQuestions is a
-	// Grill Question, which the Grill answers or skips (ADR 0019).
+	// Grill Question, which only the plan author answers or skips (ADR 0019).
 	GrillBlocking bool
+	// SkippableGrillQuestions is the number of open Grill Questions the
+	// current user may answer or skip in the Grill: the plan author's.
+	SkippableGrillQuestions int
 	// SkippedGrillQuestions is the number of Grill Questions skipped and
 	// not answered later.
 	SkippedGrillQuestions int

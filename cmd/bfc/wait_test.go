@@ -137,3 +137,22 @@ func TestWaitInLocalMode(t *testing.T) {
 		t.Errorf("wait with a short timeout:\n%s", out)
 	}
 }
+
+// ADR 0019: bfc wait tells the agent that a skipped Question is not
+// decided, and does not pass the reason off as an answer.
+func TestWaitMarksASkip(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	q := grillQuestion(t, dir, short, "Which cards fail?")
+	mustBfc(t, dir, "reply", "--skip", q, "-m", "Probably Visa only, not sure")
+	out := mustBfc(t, dir, "wait", q)
+	if !strings.Contains(out, "Skipped ") || !strings.Contains(out, "not decided") || strings.Contains(out, "Answer ") {
+		t.Errorf("wait on a skipped Question:%s", "\n"+out)
+	}
+	var got struct {
+		Skipped bool `json:"skipped"`
+	}
+	if js := mustBfc(t, dir, "wait", q, "--json"); json.Unmarshal([]byte(js), &got) != nil || !got.Skipped {
+		t.Errorf("wait --json on a skipped Question:%s", "\n"+js)
+	}
+}

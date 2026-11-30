@@ -236,9 +236,15 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 			}
 		}
 	}
-	// The review actions are Gates, for people only (ADR 0011).
+	// The review actions are Gates, for people only (ADR 0011), and so is
+	// skipping a Grill Question.
 	if checkPerson(p.cmd) != nil {
 		return d, nil
+	}
+	for _, q := range open {
+		if core.CheckSkip(msgs, q.ID, author, actor.Email) == nil {
+			d.SkippableGrillQuestions++
+		}
 	}
 	if core.CheckSubmit(v.Status, actor, v.Plan) == nil {
 		d.Actions = append(d.Actions, tui.ActionSubmit)

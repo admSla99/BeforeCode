@@ -122,6 +122,12 @@ func printAnswer(cmd *cobra.Command, v index.Plan, m core.Message, asJSON bool) 
 	if asJSON {
 		return printMessage(cmd, v, m, true)
 	}
+	if m.Skipped {
+		// A skip is no decision; its body is at most the author's reason
+		// (ADR 0019).
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Skipped %s by %s: not decided; do not ask it again and do not treat the reason as a decision.\nReason: %s\n", m.ID, m.Author.Email, m.Body)
+		return err
+	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Answer %s from %s:\n%s\n", m.ID, throughAgent(m.Author.Email, m.Agent), m.Body)
 	return err
 }

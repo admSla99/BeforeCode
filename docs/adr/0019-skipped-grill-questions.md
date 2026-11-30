@@ -15,7 +15,7 @@ In the TUI Grill, finishing (`f`, or `ctrl+f` in the answer line) while a Questi
 5. **Who may skip.** Only a Grill Question (by an agent, to the plan author), only while it is open, and only by a person it is addressed to (`core.CheckSkip`). `bfc reply --skip <id> [-m <reason>]` is for people and refuses to run inside an agent, like the Gates. A Question from a reviewer or from an agent during implementation cannot be skipped and still blocks approval until it is answered.
 6. **The TUI Grill.** A Question with options lists "Skip this Question" after "Write my own answer"; in the answer line `ctrl+x` skips. Open Questions are shown one at a time, oldest first, with "Question n of m open". Finishing while Grill Questions are open first lists them all; Enter skips every one, then the summary turn runs; Esc goes back to the Question without writing anything. The Grill never shows a skipped Question again.
 7. **Prompts.** `bfc prime grill` marks a skipped Question "skipped by the author; do not ask it again", and the next round's turn prompt says the same. `bfc prime plan` lists the skipped Questions under "Not decided in the Grill", and the `write-plan` skill turns each into a stated assumption or an Out of scope line. When the author stops a Grill in Claude Code with Questions open, the `grill-intent` skill lists each with its `bfc reply --skip <id>` command, for the author to run.
-8. **The plan detail** says "Approval waits on n open Questions; g opens the Grill to answer or skip them" when only Grill Questions block approval, and "…; tab to the discussion to answer them" when any other Question does. It shows "n Grill Questions skipped" when there are any, and the Discussion marks a skipped Question "skipped by <name>".
+8. **The plan detail** says "Approval waits on n open Questions; g opens the Grill to answer or skip them" to the plan author while Grill Questions are open and the Grill is available. A reviewer kept from approving only by Grill Questions reads "…; the author answers or skips them in the Grill", since only the author may skip; when any other Question blocks, "…; tab to the discussion to answer them". It shows "n Grill Questions skipped" when there are any, and the Discussion marks a skipped Question "skipped by <name>".
 
 ## Considered options
 
@@ -26,6 +26,7 @@ In the TUI Grill, finishing (`f`, or `ctrl+f` in the answer line) while a Questi
 
 ## Consequences
 
+- `bfc wait` (and `bfc ask --wait`) prints a skip as "Skipped <id> by <email>: not decided; …", never as an answer, so an agent grilling outside the TUI does not take the reason for a decision.
 - A skipped Question is answered later with `bfc reply` or in the Discussion tab of the plan detail, not in the Grill, which shows only open Questions.
 - `bfc show --json` gives the skip reply `"skipped": true` and the skipped Question `"skipped_by"`, the author of the skip.
 - `writeSkip` in `cmd/bfc` is the one write path; the CLI and the TUI adapter both use it.
