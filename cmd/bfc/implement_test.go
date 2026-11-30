@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
@@ -221,5 +222,50 @@ func TestDetailOffersImplementOnTheCurrentPlan(t *testing.T) {
 	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
 	if d.CanImplement || d.ImplementHint != "" {
 		t.Errorf("inside an agent: CanImplement %v, hint %q", d.CanImplement, d.ImplementHint)
+	}
+}
+
+// AC-9: cancelling a run stops the claude process, and the run's channel
+// closes only once the process has ended, which is what the TUI waits for
+// before it quits.
+func TestImplementRunEndsOnlyAfterTheProcessStopped(t *testing.T) {
+	t.Parallel()
+	dir, short, _, argsFile := implementRepo(t)
+	setEnv(t, "FAKECLAUDE_HANG", "1")
+	im := implementIn(t, dir)
+	r, err := im.Prepare(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := im.Run(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake writes its arguments first: then it runs, and hangs.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(argsFile); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("claude did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		for range ch {
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the run did not end after the cancel")
+	}
+	if log := readFile(t, r.Log); !strings.Contains(log, "stopped") {
+		t.Errorf("the log does not say the run was stopped:\n%s", log)
 	}
 }

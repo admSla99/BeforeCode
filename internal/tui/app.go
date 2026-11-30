@@ -34,11 +34,14 @@ type App struct {
 	height int
 
 	// run is the non-interactive run on a plan, at most one at a time
-	// (ADR 0020); stopRun cancels it while it goes, and askQuit is set
-	// while the app asks whether to stop it and quit.
-	run     implementStatus
-	stopRun context.CancelFunc
-	askQuit bool
+	// (ADR 0020); stopRun cancels it while it goes, askQuit is set while
+	// the app asks whether to stop it and quit, and stopping once the
+	// person said yes: the app quits when the run has ended, so that the
+	// agent's process never outlives bfc.
+	run      implementStatus
+	stopRun  context.CancelFunc
+	askQuit  bool
+	stopping bool
 }
 
 // AppOptions configures the app.
@@ -181,7 +184,7 @@ func (m App) Init() tea.Cmd {
 
 // Update handles a message.
 func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyPressMsg); ok && m.askQuit {
+	if k, ok := msg.(tea.KeyPressMsg); ok && (m.askQuit || m.stopping) {
 		return m.answerQuit(k)
 	}
 	var cmds []tea.Cmd
@@ -200,6 +203,9 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.stopRun != nil {
 			m.stopRun()
 			m.stopRun = nil
+		}
+		if m.stopping {
+			return m, tea.Quit
 		}
 		m.showRun()
 		// The agent wrote Claims and Handoffs: show them and sync.
@@ -329,14 +335,22 @@ func (m *App) showRun() {
 }
 
 // answerQuit handles a key while the app asks whether to stop the run and
-// quit: enter or y stops it and quits, esc or n keeps it going.
+// quit: enter or y stops it, and the app quits when it has ended
+// (implementDoneMsg); esc or n keeps it going. While the run stops, ctrl+c
+// quits at once, for a process that does not end; every other key waits.
 func (m App) answerQuit(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.stopping {
+		if k.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
 	switch k.String() {
 	case "enter", "y", "ctrl+c":
 		if m.stopRun != nil {
 			m.stopRun()
 		}
-		return m, tea.Quit
+		m.askQuit, m.stopping = false, true
 	case "esc", "n":
 		m.askQuit = false
 	}
@@ -403,14 +417,22 @@ func (m *App) forward(msg tea.Msg) []tea.Cmd {
 	return cmds
 }
 
-// View draws the screen shown; while the app asks whether to quit, the
-// question takes the help line.
+// View draws the screen shown; while the app asks whether to quit, and
+// while the run stops before it quits, that takes the help line.
 func (m App) View() tea.View {
 	v := m.screenView()
-	if m.askQuit {
+	line := ""
+	switch {
+	case m.askQuit:
+		line = styleWarn.Render("A run of "+m.run.shortID+" is going; quit and stop it?") + "  " +
+			styleDim.Render("(enter: quit, esc: keep it running)")
+	case m.stopping:
+		line = styleWarn.Render("Stopping the run of "+m.run.shortID+"; bfc quits when it has ended") + "  " +
+			styleDim.Render("(ctrl+c: quit now)")
+	}
+	if line != "" {
 		lines := strings.Split(v.Content, "\n")
-		lines[len(lines)-1] = truncate(styleWarn.Render("A run of "+m.run.shortID+" is going; quit and stop it?")+"  "+
-			styleDim.Render("(enter: quit, esc: keep it running)"), m.width)
+		lines[len(lines)-1] = truncate(line, m.width)
 		v.Content = strings.Join(lines, "\n")
 	}
 	return v

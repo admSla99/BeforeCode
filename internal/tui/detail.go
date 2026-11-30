@@ -347,7 +347,7 @@ func (m PlanDetailScreen) implementLines() []string {
 		case r.err != nil:
 			lines = append(lines, styleError.Render("Implementing failed: "+firstLine(r.err.Error())))
 		default:
-			lines = append(lines, styleDim.Render("Implementing ended: "+firstLine(r.result)))
+			lines = append(lines, styleDim.Render("Implementing ended: "+lastLine(r.result)))
 		}
 	}
 	return lines
@@ -892,6 +892,13 @@ func messageHead(r MessageRow) string {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	return line
+}
+
+// lastLine is the last line of a text that is not blank: an agent ends its
+// result with its final word, such as that every Task is done.
+func lastLine(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.TrimSpace(s[strings.LastIndex(s, "\n")+1:])
 }
 
 // withoutFrontMatter drops the YAML front matter of intent.md; its title

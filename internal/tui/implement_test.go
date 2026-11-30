@@ -16,17 +16,22 @@ import (
 )
 
 // fakeImplementer is the test adapter of Implementer. A run waits for its
-// end on release, or for its cancel, which closes stopped.
+// end on release, or for its cancel, which closes stopped; after a cancel
+// the run ends only once exited is closed, like a process that takes time
+// to die.
 type fakeImplementer struct {
 	mu         sync.Mutex
 	prepareErr error
 	runs       []ImplementRun
 	release    chan ImplementEvent
 	stopped    chan struct{}
+	exited     chan struct{}
 }
 
 func newFakeImplementer() *fakeImplementer {
-	return &fakeImplementer{release: make(chan ImplementEvent, 1), stopped: make(chan struct{})}
+	exited := make(chan struct{})
+	close(exited)
+	return &fakeImplementer{release: make(chan ImplementEvent, 1), stopped: make(chan struct{}), exited: exited}
 }
 
 const fakeCommandLine = "claude -p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools 'Bash(bfc:*)' 'Bash(git:*)' -- <implementation prompt>"
@@ -52,6 +57,7 @@ func (f *fakeImplementer) Run(ctx context.Context, r ImplementRun) (<-chan Imple
 			ch <- ev
 		case <-ctx.Done():
 			close(f.stopped)
+			<-f.exited
 		}
 	}()
 	return ch, nil
@@ -194,7 +200,8 @@ func TestImplementRunsInTheBackground(t *testing.T) {
 	d.Tasks[2].State = core.TaskCompleted
 	f.details["bfc-5v7x"] = d
 	f.mu.Unlock()
-	im.release <- ImplementEvent{Result: "Every Task is done.\nOpen the pull request."}
+	// AC-7: the last line of the result, the agent's final word.
+	im.release <- ImplementEvent{Result: "T-1 to T-3 are completed.\nEvery Task is done."}
 	waitFor(t, tm, "Implementing ended: Every Task is done.")
 	waitFor(t, tm, "T-3  completed")
 	if _, after := f.counts(); after <= before {
@@ -222,9 +229,10 @@ func TestImplementRunFailure(t *testing.T) {
 }
 
 // AC-9: q during a run asks; esc keeps the run going, enter stops it and
-// quits.
+// quits once the run has ended, so the claude process never outlives bfc.
 func TestImplementQuitDuringARunAsks(t *testing.T) {
 	im := newFakeImplementer()
+	im.exited = make(chan struct{}) // the process takes time to die
 	tm := openTasks(t, implementTeam(), im)
 	send(tm, "i")
 	waitFor(t, tm, "enter: start")
@@ -242,12 +250,15 @@ func TestImplementQuitDuringARunAsks(t *testing.T) {
 	send(tm, "q")
 	waitFor(t, tm, "quit and stop it?")
 	send(tm, "enter")
-	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
 	select {
 	case <-im.stopped:
 	case <-time.After(3 * time.Second):
-		t.Error("quitting did not stop the run")
+		t.Fatal("quitting did not stop the run")
 	}
+	// bfc is still up while the run ends: the screen says so.
+	waitFor(t, tm, "Stopping the run of bfc-5v7x")
+	close(im.exited)
+	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
 }
 
 // q without a run quits at once.
