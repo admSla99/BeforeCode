@@ -40,6 +40,12 @@ func New(opts Options) Agent { return Agent{opts: opts} }
 // Name implements agent.Agent.
 func (Agent) Name() string { return Name }
 
+// CommandLine returns the command and the arguments that Run starts for t,
+// so that a person can see them before the run.
+func (a Agent) CommandLine(t agent.Task) []string {
+	return append([]string{a.opts.Command}, args(t)...)
+}
+
 // Capabilities implements agent.Agent.
 func (Agent) Capabilities() agent.Caps {
 	return agent.Caps{Hooks: true, Resume: true, Headless: true}

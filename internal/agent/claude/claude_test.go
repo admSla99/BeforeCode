@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,6 +302,16 @@ func TestAPermissionModeIsPassedBeforeTheTools(t *testing.T) {
 		"--\ngo\n"
 	if gotArgs != want {
 		t.Errorf("claude was started with\n%s\nwant\n%s", gotArgs, want)
+	}
+}
+
+func TestTheCommandLineIsWhatRunStarts(t *testing.T) {
+	t.Parallel()
+	a := claude.New(claude.Options{Command: "claude"})
+	got := a.CommandLine(agent.Task{Prompt: "go", PermissionMode: "acceptEdits", AllowedTools: []string{"Bash(bfc:*)"}})
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(bfc:*)", "--", "go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandLine = %q, want %q", got, want)
 	}
 }
 

@@ -1,0 +1,35 @@
+package tui
+
+import "context"
+
+// Implementer starts an agent on the Tasks of a plan from the tasks tab
+// (ADR 0020). cmd/bfc implements it with Claude Code; tests use a fake.
+type Implementer interface {
+	// Prompt returns the implementation prompt of the plan: what a person
+	// pastes into Claude Code and what Run passes to it.
+	Prompt(shortID string) string
+	// Prepare returns the run that Run would start for the plan, for the
+	// confirmation. It refuses a plan that may not be implemented now.
+	Prepare(ctx context.Context, shortID string) (ImplementRun, error)
+	// Run starts the run. The channel sends the agent's result and any
+	// error, and closes when the agent has exited; cancelling ctx stops
+	// the agent.
+	Run(ctx context.Context, r ImplementRun) (<-chan ImplementEvent, error)
+}
+
+// ImplementRun is one non-interactive run on a plan, as the confirmation
+// shows it.
+type ImplementRun struct {
+	ShortID string
+	// CommandLine is the command that starts the agent, ready to show.
+	CommandLine string
+	// Log is the file that keeps the whole output of the run.
+	Log string
+}
+
+// ImplementEvent is what the TUI learns of a run: the agent's result text,
+// or an error. The run's whole output is in its log only.
+type ImplementEvent struct {
+	Result string
+	Err    error
+}
