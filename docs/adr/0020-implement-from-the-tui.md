@@ -1,6 +1,6 @@
 # ADR 0020: Start implementing a plan from the TUI: a ready-to-paste prompt, or a background run of `claude -p`
 
-Date: 2026-11-30. Status: accepted. Decided by the maintainer in plan bfc-k11a.
+Date: 2026-11-30. Status: accepted; the pull request part of decision 2 is superseded and decision 3 extended by ADR 0021 (the non-interactive run opens the pull request with `gh`). Decided by the maintainer in plan bfc-k11a.
 
 ## Context
 
