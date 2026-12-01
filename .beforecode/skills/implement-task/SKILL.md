@@ -61,4 +61,4 @@ Implement `plan.md` as approved. When the work must depart from it, record the d
 
 ## After the last Task
 
-When every Task of the plan is completed, tell the user so and offer one pull request for the plan. Only when the user says yes, run `gh pr create` with a line `Plan: <Short ID>` in the body, so `bfc check find` and `bfc prime check` find the plan. Follow the repository's rules for pull requests. Never merge it and never take a Gate (`done` or any other): those are for people in the `bfc` TUI.
+When every Task of the plan is completed and the user's request already asked for the pull request, as the prompt of a non-interactive run does, open it without asking again: push the code branch, run `gh pr view` to find the branch's pull request, and open one only when there is none. Otherwise, tell the user every Task is done and offer one pull request for the plan. Only when the user says yes, run `gh pr create` with a line `Plan: <Short ID>` in the body, so `bfc check find` and `bfc prime check` find the plan. Follow the repository's rules for pull requests. Never merge it and never take a Gate (`done` or any other): those are for people in the `bfc` TUI.

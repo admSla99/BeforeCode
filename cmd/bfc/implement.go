@@ -21,18 +21,38 @@ import (
 
 // implementTools are the tools a non-interactive run may use without
 // asking, on top of the edits that acceptEdits allows and the permissions
-// of the repository's .claude/settings.json (ADR 0020).
-var implementTools = []string{"Bash(bfc:*)", "Bash(git:*)"}
+// of the repository's .claude/settings.json (ADR 0020). The gh patterns let
+// the run find or open the plan's pull request (ADR 0021).
+var implementTools = []string{"Bash(bfc:*)", "Bash(git:*)", "Bash(gh pr create:*)", "Bash(gh pr view:*)"}
 
 // implementMode is the permission mode of a non-interactive run: edits
 // pass, other tools need AllowedTools or the repository's permissions.
 const implementMode = "acceptEdits"
 
-// implementPrompt is the implementation prompt of the plan: a person pastes
-// it into Claude Code, and a non-interactive run passes it to claude -p. It
-// points to bfc prime implement, which holds the steps, and adds only what
-// a run of the whole plan needs.
+// implementPrompt is the implementation prompt of the plan that a person
+// pastes into Claude Code (p): an interactive session leaves the pull
+// request to the person, whom the agent can ask.
 func implementPrompt(shortID string) string {
+	return promptBody(shortID) +
+		"Do not open a pull request after the last Task: end by saying that every Task is done, and the person opens it."
+}
+
+// runPrompt is the prompt of a non-interactive run (i). The person's
+// confirmation of the run is their yes to the pull request, so the run
+// opens one when every Task is done (ADR 0021).
+func runPrompt(shortID string) string {
+	return promptBody(shortID) +
+		"The person who started this run asked for the pull request already, so do not ask. " +
+		"When every Task of " + shortID + " is completed, push the code branch, then run `gh pr view` to find the branch's pull request. " +
+		"When there is none, open one with `gh pr create`, following the repository's rules for pull requests, with a line `Plan: " + shortID + "` in its body, so that `bfc check find` finds the plan. " +
+		"When a Task ended Paused, open no pull request. " +
+		"Never merge the pull request. " +
+		"End your answer with one last line that is the pull request's URL, or says why no pull request was opened."
+}
+
+// promptBody is what both prompts say: it points to bfc prime implement,
+// which holds the steps, and adds only what a run of the whole plan needs.
+func promptBody(shortID string) string {
 	return "Implement the plan " + shortID + " with BeforeCode. Run `bfc prime implement " + shortID + "` and follow it.\n\n" +
 		"Work every open or Paused Task of " + shortID + ", one at a time, in the order bfc offers them: " +
 		"claim the Task with `bfc claim " + shortID + " <T-n> --json` before you work on it; when it is finished, " +
@@ -40,8 +60,7 @@ func implementPrompt(shortID string) string {
 		"Do not ask the person whether to go on between Tasks.\n\n" +
 		"When the work must depart from plan.md or a decision is missing, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
 		"When a check fails or a decision is missing, hand the Task off without `--done`, so that it is Paused, run `bfc push` and stop there.\n\n" +
-		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. " +
-		"Do not open a pull request after the last Task: end by saying that every Task is done, and the person opens it."
+		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. "
 }
 
 // tuiImplement is the Implementer of the TUI (ADR 0020): it runs Claude
@@ -98,7 +117,7 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	return implementSetup{
 		agent: claude.New(claude.Options{Command: command, Env: extraEnv(im.cmd)}),
 		task: agent.Task{
-			Prompt: implementPrompt(v.ShortID), AllowedTools: implementTools,
+			Prompt: runPrompt(v.ShortID), AllowedTools: implementTools,
 			PermissionMode: implementMode, Dir: loc.Root,
 		},
 		plan:   v.ID,

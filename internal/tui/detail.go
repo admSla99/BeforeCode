@@ -334,6 +334,8 @@ func (m PlanDetailScreen) implementLines() []string {
 		for _, l := range wrap("log: "+r.Log, m.width-2) {
 			lines = append(lines, "  "+styleDim.Render(l))
 		}
+		// The confirmation is the person's yes to the pull request (ADR 0021).
+		lines = append(lines, "When every Task is done, it opens a pull request.")
 		return append(lines, styleDim.Render("(enter: start, esc: cancel)"))
 	}
 	var lines []string

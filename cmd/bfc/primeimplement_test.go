@@ -253,3 +253,22 @@ func TestImplementIsInTheInstructions(t *testing.T) {
 		}
 	}
 }
+
+// bfc-k4m7 AC-7: after the last Task the skill opens the pull request
+// without a second yes when the request already asked for it, and asks
+// otherwise.
+func TestPrimeImplementOpensAPullRequestAlreadyAskedFor(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := claimedPlan(t)
+	out := mustBfc(t, dir, "prime", "implement", short)
+	_, after, ok := strings.Cut(out, "## After the last Task")
+	if !ok {
+		t.Fatalf("no After the last Task:\n%s", out)
+	}
+	after, _, _ = strings.Cut(after, "\n## Plan:")
+	for _, want := range []string{"already asked for the pull request", "without asking again", "Otherwise", "offer one pull request", "Only when the user says yes", "`Plan: <Short ID>`", "Never merge"} {
+		if !strings.Contains(after, want) {
+			t.Errorf("After the last Task lacks %q:\n%s", want, after)
+		}
+	}
+}
