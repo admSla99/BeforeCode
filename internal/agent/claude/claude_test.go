@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -279,6 +280,38 @@ func TestAPromptThatLooksLikeAFlagIsPassedAsThePrompt(t *testing.T) {
 	}
 	if !strings.HasSuffix(string(data), "\n--\n--help\n") {
 		t.Errorf("the prompt does not follow --:\n%s", data)
+	}
+}
+
+func TestAPermissionModeIsPassedBeforeTheTools(t *testing.T) {
+	t.Parallel()
+	record := filepath.Join(t.TempDir(), "args")
+	a := claude.New(claude.Options{Command: fakeClaude, Env: []string{"FAKECLAUDE_ARGS=" + record}})
+	collect(t.Context(), t, a, agent.Task{
+		Prompt: "go", PermissionMode: "acceptEdits",
+		AllowedTools: []string{"Bash(bfc:*)", "Bash(git:*)"}, Dir: t.TempDir(),
+	})
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, gotArgs, _ := strings.Cut(string(data), "\n")
+	want := "-p\n--output-format\nstream-json\n--verbose\n" +
+		"--permission-mode\nacceptEdits\n" +
+		"--allowedTools\nBash(bfc:*)\nBash(git:*)\n" +
+		"--\ngo\n"
+	if gotArgs != want {
+		t.Errorf("claude was started with\n%s\nwant\n%s", gotArgs, want)
+	}
+}
+
+func TestTheCommandLineIsWhatRunStarts(t *testing.T) {
+	t.Parallel()
+	a := claude.New(claude.Options{Command: "claude"})
+	got := a.CommandLine(agent.Task{Prompt: "go", PermissionMode: "acceptEdits", AllowedTools: []string{"Bash(bfc:*)"}})
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(bfc:*)", "--", "go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandLine = %q, want %q", got, want)
 	}
 }
 

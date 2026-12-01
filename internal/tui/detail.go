@@ -62,6 +62,12 @@ type PlanDetailScreen struct {
 	// wrote is set after a Message was written here, so that the reload
 	// that shows it does not announce it as new.
 	wrote bool
+	// implement starts an agent on the Tasks, set by the app (nil leaves
+	// it out); confirm is the run that waits for confirmation, and run the
+	// app's run, set by the app (ADR 0020).
+	implement Implementer
+	confirm   *ImplementRun
+	run       implementStatus
 }
 
 // newMessages counts the Messages of next that prev does not have.
@@ -103,6 +109,16 @@ type backMsg struct{}
 
 // openGrillMsg asks the app to open the Grill of the plan.
 type openGrillMsg struct{ shortID string }
+
+// implementPreparedMsg is the run Implementer.Prepare returned, for the
+// confirmation.
+type implementPreparedMsg struct {
+	run ImplementRun
+	err error
+}
+
+// startImplementMsg asks the app to start the confirmed run.
+type startImplementMsg struct{ run ImplementRun }
 
 type detailLoadedMsg struct {
 	detail PlanDetail
@@ -147,6 +163,14 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.taskAt = min(m.taskAt, max(len(m.detail.Tasks)-1, 0))
 		}
 		m.refresh()
+	case implementPreparedMsg:
+		m.failed = msg.err != nil
+		if msg.err != nil {
+			m.status = "implement: " + msg.err.Error()
+		} else {
+			m.confirm = &msg.run
+		}
+		m.refresh()
 	case reviewDoneMsg:
 		m.failed = msg.err != nil
 		m.status = string(msg.action) + ": done"
@@ -180,6 +204,19 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.compose != composeNone {
 		return m.pressCompose(msg)
+	}
+	if m.confirm != nil {
+		r := *m.confirm
+		switch {
+		case key.Matches(msg, m.keys.Start):
+			m.confirm = nil
+			m.refresh()
+			return m, func() tea.Msg { return startImplementMsg{r} }
+		case key.Matches(msg, m.keys.Cancel):
+			m.confirm = nil
+			m.refresh()
+		}
+		return m, nil
 	}
 	if m.typing != "" {
 		done, cancelled := editLine(&m.reason, msg)
@@ -252,6 +289,16 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 		m.taskAt = min(m.taskAt+1, n-1)
 	case key.Matches(msg, m.keys.Handoffs) && n > 0:
 		m.handoffs = true
+	case key.Matches(msg, m.keys.CopyPrompt) && m.canCopyPrompt():
+		m.status, m.failed = "implementation prompt copied", false
+		return m, tea.SetClipboard(m.implement.Prompt(m.shortID)), true
+	case key.Matches(msg, m.keys.Implement) && m.canStartRun():
+		m.status = ""
+		im, short := m.implement, m.shortID
+		return m, func() tea.Msg {
+			r, err := im.Prepare(context.Background(), short)
+			return implementPreparedMsg{r, err}
+		}, true
 	default:
 		return m, nil, false
 	}
@@ -263,6 +310,47 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 		m.followTask()
 	}
 	return m, nil, true
+}
+
+// canCopyPrompt reports whether the implementation prompt is offered: an
+// agent may be started on the plan now (ADR 0020).
+func (m PlanDetailScreen) canCopyPrompt() bool {
+	return m.implement != nil && m.loaded && m.loadErr == nil && m.detail.CanImplement
+}
+
+// canStartRun reports whether a non-interactive run is offered: as the
+// prompt, while no run goes.
+func (m PlanDetailScreen) canStartRun() bool { return m.canCopyPrompt() && !m.run.running }
+
+// implementLines are the lines of the run above the status bar: the
+// confirmation, or the run of this plan, and on the tasks tab what the
+// person must do before an agent may start.
+func (m PlanDetailScreen) implementLines() []string {
+	if r := m.confirm; r != nil {
+		lines := []string{"Start Claude Code on " + r.ShortID + " in the background?"}
+		for _, l := range wrap(r.CommandLine, m.width-2) {
+			lines = append(lines, "  "+styleDim.Render(l))
+		}
+		for _, l := range wrap("log: "+r.Log, m.width-2) {
+			lines = append(lines, "  "+styleDim.Render(l))
+		}
+		return append(lines, styleDim.Render("(enter: start, esc: cancel)"))
+	}
+	var lines []string
+	if m.doc == DocTasks && m.implement != nil && m.detail.ImplementHint != "" {
+		lines = append(lines, styleWarn.Render(m.detail.ImplementHint))
+	}
+	if r := m.run; r.shortID == m.shortID {
+		switch {
+		case r.running:
+			lines = append(lines, styleDim.Render("Implementing: running since "+r.since.Format("15:04")+" · log: "+r.log))
+		case r.err != nil:
+			lines = append(lines, styleError.Render("Implementing failed: "+firstLine(r.err.Error())))
+		default:
+			lines = append(lines, styleDim.Render("Implementing ended: "+lastLine(r.result)))
+		}
+	}
+	return lines
 }
 
 // followTask scrolls the list of Tasks just enough to show the selected
@@ -481,7 +569,7 @@ func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
 
 // footer returns the lines below the document.
 func (m PlanDetailScreen) footer() []string {
-	lines := m.composeLines()
+	lines := append(m.composeLines(), m.implementLines()...)
 	switch m.typing {
 	case ActionRequestChanges:
 		lines = append(lines, "Reason: "+m.reason+"▌  "+styleDim.Render("(enter: request changes, esc: cancel)"))
@@ -538,9 +626,18 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 	case composeTo, composeText:
 		return []key.Binding{m.keys.Cancel}
 	}
+	if m.confirm != nil {
+		return []key.Binding{m.keys.Start, m.keys.Cancel}
+	}
 	keys := []key.Binding{m.keys.SwitchDoc}
 	if m.doc == DocTasks && !m.handoffs && len(m.detail.Tasks) > 0 {
 		keys = append(keys, m.keys.Up, m.keys.Handoffs)
+		if m.canCopyPrompt() {
+			keys = append(keys, m.keys.CopyPrompt)
+		}
+		if m.canStartRun() {
+			keys = append(keys, m.keys.Implement)
+		}
 	}
 	if m.doc == DocDiscussion {
 		if len(m.detail.Messages) > 0 {
@@ -795,6 +892,13 @@ func messageHead(r MessageRow) string {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	return line
+}
+
+// lastLine is the last line of a text that is not blank: an agent ends its
+// result with its final word, such as that every Task is done.
+func lastLine(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.TrimSpace(s[strings.LastIndex(s, "\n")+1:])
 }
 
 // withoutFrontMatter drops the YAML front matter of intent.md; its title

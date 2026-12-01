@@ -40,6 +40,12 @@ func New(opts Options) Agent { return Agent{opts: opts} }
 // Name implements agent.Agent.
 func (Agent) Name() string { return Name }
 
+// CommandLine returns the command and the arguments that Run starts for t,
+// so that a person can see them before the run.
+func (a Agent) CommandLine(t agent.Task) []string {
+	return append([]string{a.opts.Command}, args(t)...)
+}
+
 // Capabilities implements agent.Agent.
 func (Agent) Capabilities() agent.Caps {
 	return agent.Caps{Hooks: true, Resume: true, Headless: true}
@@ -47,7 +53,7 @@ func (Agent) Capabilities() agent.Caps {
 
 // Run implements agent.Agent. It starts
 //
-//	<command> -p --output-format stream-json --verbose [--resume <session>] [--allowedTools <tool>...] -- <prompt>
+//	<command> -p --output-format stream-json --verbose [--resume <session>] [--permission-mode <mode>] [--allowedTools <tool>...] -- <prompt>
 //
 // in t.Dir and sends one event for each assistant text, tool call and
 // result; lines of other types are ignored. A result that reports an
@@ -171,6 +177,9 @@ func args(t agent.Task) []string {
 	a := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if t.Session != "" {
 		a = append(a, "--resume", t.Session)
+	}
+	if t.PermissionMode != "" {
+		a = append(a, "--permission-mode", t.PermissionMode)
 	}
 	if len(t.AllowedTools) > 0 {
 		a = append(a, "--allowedTools")
