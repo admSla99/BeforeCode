@@ -1,2 +1,5 @@
 # Go tooling (gofmt) expects LF. Keep LF on every platform, including Windows.
 * text=auto eol=lf
+# install.sh runs as `curl | sh`, so a CR would break it; install.ps1 works with LF too.
+install.sh text eol=lf
+install.ps1 text eol=lf
