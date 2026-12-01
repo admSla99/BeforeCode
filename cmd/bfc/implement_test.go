@@ -82,6 +82,52 @@ func TestImplementPromptNamesThePlanAndTheRules(t *testing.T) {
 	}
 }
 
+// bfc-k4m7 AC-3, AC-4: the prompt of the non-interactive run opens one
+// pull request after the last completed Task, none after a Paused one.
+func TestRunPromptOpensThePullRequest(t *testing.T) {
+	t.Parallel()
+	p := runPrompt("bfc-k4m7")
+	for _, want := range []string{
+		"`bfc prime implement bfc-k4m7`",
+		"every open or Paused Task",
+		"push the code branch",
+		"`gh pr view`",
+		"`gh pr create`",
+		"`Plan: bfc-k4m7`",
+		"last line",
+		"URL",
+		"Paused",
+		"open no pull request",
+		"Never merge",
+		"Gate",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the run prompt lacks %q:\n%s", want, p)
+		}
+	}
+	for _, unwanted := range []string{"Do not open a pull request", "bfc start"} {
+		if strings.Contains(p, unwanted) {
+			t.Errorf("the run prompt must not say %q:\n%s", unwanted, p)
+		}
+	}
+}
+
+// bfc-k4m7 AC-5: the prompt copied with p still leaves the pull request to
+// the person, and Prompt returns it.
+func TestImplementPromptLeavesThePullRequestToThePerson(t *testing.T) {
+	t.Parallel()
+	p := implementPrompt("bfc-k4m7")
+	if !strings.Contains(p, "Do not open a pull request after the last Task") {
+		t.Errorf("the p prompt lost the pull request rule:\n%s", p)
+	}
+	if strings.Contains(p, "gh pr create") {
+		t.Errorf("the p prompt must not open a pull request:\n%s", p)
+	}
+	if got := (&tuiImplement{}).Prompt("bfc-k4m7"); got != p {
+		t.Errorf("Prompt = %q, want the p prompt", got)
+	}
+}
+
 // AC-6: the confirmation shows the whole command line and the log.
 func TestImplementPrepareShowsTheCommandAndTheLog(t *testing.T) {
 	t.Parallel()
@@ -142,10 +188,10 @@ func TestImplementRunStartsClaudeAndKeepsTheLog(t *testing.T) {
 		t.Errorf("events = %+v, want the result hi", got)
 	}
 	opts, prompt := claudeArgs(t, argsFile)
-	if prompt != implementPrompt(short) {
+	if prompt != runPrompt(short) {
 		t.Errorf("prompt = %q", prompt)
 	}
-	for _, want := range [][]string{{"--permission-mode", "acceptEdits"}, {"--allowedTools", "Bash(bfc:*)", "Bash(git:*)"}} {
+	for _, want := range [][]string{{"--permission-mode", "acceptEdits"}, {"--allowedTools", "Bash(bfc:*)", "Bash(git:*)", "Bash(gh pr create:*)", "Bash(gh pr view:*)"}} {
 		if i := slices.Index(opts, want[0]); i < 0 || !slices.Equal(opts[i:i+len(want)], want) {
 			t.Errorf("options lack %q: %q", want, opts)
 		}
