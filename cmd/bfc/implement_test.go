@@ -147,6 +147,42 @@ func TestImplementPrepareShowsTheCommandAndTheLog(t *testing.T) {
 	}
 }
 
+// bfc-rw5r AC-1, AC-2, AC-4: Prepare names the repository's
+// .claude/settings.json by its absolute path and says whether it exists,
+// and writes nothing.
+func TestImplementPrepareNamesTheSettings(t *testing.T) {
+	t.Parallel()
+	dir, short, _, _ := implementRepo(t)
+	want := filepath.Join(filepath.FromSlash(gitIn(t, dir, "rev-parse", "--show-toplevel")), ".claude", "settings.json")
+	logs := filepath.Join(gitIn(t, dir, "rev-parse", "--absolute-git-dir"), "beforecode", "implement")
+
+	r, err := implementIn(t, dir).Prepare(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Settings != want || !filepath.IsAbs(r.Settings) {
+		t.Errorf("Settings = %q, want %q", r.Settings, want)
+	}
+	if r.SettingsFound {
+		t.Errorf("SettingsFound with no %s", want)
+	}
+	if _, err := os.Stat(want); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Prepare created %s: %v", want, err)
+	}
+	if _, err := os.Stat(logs); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Prepare created %s: %v", logs, err)
+	}
+
+	writeFile(t, want, "{}\n")
+	r, err = implementIn(t, dir).Prepare(context.Background(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Settings != want || !r.SettingsFound {
+		t.Errorf("with the file: Settings = %q, SettingsFound = %v", r.Settings, r.SettingsFound)
+	}
+}
+
 // AC-2: Prepare refuses a plan that is not the Current plan, naming
 // bfc start, and a plan inside an agent.
 func TestImplementPrepareRefuses(t *testing.T) {
