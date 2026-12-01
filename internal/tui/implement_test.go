@@ -163,6 +163,9 @@ func TestImplementConfirmation(t *testing.T) {
 	if n := im.started(); n != 0 {
 		t.Errorf("%d runs started before enter", n)
 	}
+	if !strings.Contains(out, "When every Task is done, it opens a pull request.") { // bfc-k4m7 AC-1
+		t.Errorf("the confirmation does not say that the run opens a pull request:\n%s", out)
+	}
 	golden(t, out)
 }
 
