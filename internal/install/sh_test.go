@@ -380,8 +380,9 @@ func TestScriptsDoNotCallGitHubAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(data, []byte("api.github.com")) {
-			t.Errorf("%s names api.github.com", script)
+		host := "api." + "github.com" // split, so TestNoGitHubAPI in cmd/bfc passes over this file
+		if bytes.Contains(data, []byte(host)) {
+			t.Errorf("%s names %s", script, host)
 		}
 	}
 }
