@@ -375,7 +375,7 @@ func TestShRefusesPreReleaseAsLatest(t *testing.T) {
 
 func TestScriptsDoNotCallGitHubAPI(t *testing.T) {
 	t.Parallel()
-	for _, script := range []string{installSh} {
+	for _, script := range []string{installSh, installPs1} {
 		data, err := os.ReadFile(script)
 		if err != nil {
 			t.Fatal(err)
