@@ -27,4 +27,5 @@ A plan with an Intent, a `plan.md` and Tasks did not lead to an agent that imple
 
 - The run's progress is in the log, not on the screen; a live view, several agents and a harness picker stay with the `Build` screen of phase 4.
 - A run that hits a command the repository does not allow stops on a permission error, which it reports as its result or error; the team adds the command to `.claude/settings.json`.
+- The confirmation says so before the run: it names the repository's `.claude/settings.json` by its full path and marks it `(not found)` when it is missing (plan bfc-rw5r). It does not read the permissions, and Claude Code also applies the user's and the local settings, so a user hook that rewrites a command (as `rtk` rewrites `git add`) can still be refused.
 - There is no CLI command for the prompt or the run yet. `implementPrompt` is the place a later `bfc implement` would reuse.

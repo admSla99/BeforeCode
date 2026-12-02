@@ -22,6 +22,8 @@ import (
 type fakeImplementer struct {
 	mu         sync.Mutex
 	prepareErr error
+	// noSettings makes Prepare report a missing .claude/settings.json.
+	noSettings bool
 	runs       []ImplementRun
 	release    chan ImplementEvent
 	stopped    chan struct{}
@@ -42,7 +44,10 @@ func (f *fakeImplementer) Prepare(_ context.Context, shortID string) (ImplementR
 	if f.prepareErr != nil {
 		return ImplementRun{}, f.prepareErr
 	}
-	return ImplementRun{ShortID: shortID, CommandLine: fakeCommandLine, Log: "/repo/.git/beforecode/implement/run.log"}, nil
+	return ImplementRun{
+		ShortID: shortID, CommandLine: fakeCommandLine, Log: "/repo/.git/beforecode/implement/run.log",
+		Settings: "/repo/.claude/settings.json", SettingsFound: !f.noSettings,
+	}, nil
 }
 
 func (f *fakeImplementer) Run(ctx context.Context, r ImplementRun) (<-chan ImplementEvent, error) {
@@ -165,6 +170,29 @@ func TestImplementConfirmation(t *testing.T) {
 	}
 	if !strings.Contains(out, "When every Task is done, it opens a pull request.") { // bfc-k4m7 AC-1
 		t.Errorf("the confirmation does not say that the run opens a pull request:\n%s", out)
+	}
+	// bfc-rw5r AC-1, AC-3: the settings warning shows before enter, in 80x24.
+	if !strings.Contains(out, "Besides the tools above, it may run only the commands allowed in") ||
+		!strings.Contains(out, "/repo/.claude/settings.json") {
+		t.Errorf("the confirmation does not name the settings:\n%s", out)
+	}
+	if strings.Contains(out, "(not found)") {
+		t.Errorf("an existing settings file is shown as not found:\n%s", out)
+	}
+	golden(t, out)
+}
+
+// bfc-rw5r AC-2, AC-3: a missing .claude/settings.json is named with
+// "(not found)", and the whole confirmation still fits 80x24.
+func TestImplementConfirmationWithoutSettings(t *testing.T) {
+	im := newFakeImplementer()
+	im.noSettings = true
+	tm := openTasks(t, implementTeam(), im)
+	send(tm, "i")
+	waitFor(t, tm, "enter: start")
+	out := screen(t, tm)
+	if !strings.Contains(out, "/repo/.claude/settings.json (not found)") {
+		t.Errorf("the confirmation does not say the settings are missing:\n%s", out)
 	}
 	golden(t, out)
 }

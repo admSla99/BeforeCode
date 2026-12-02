@@ -28,6 +28,11 @@ type ImplementRun struct {
 	CommandLine string
 	// Log is the file that keeps the whole output of the run.
 	Log string
+	// Settings is the absolute path of the repository's Claude Code
+	// settings, where the commands the run may use besides those on the
+	// command line are allowed; SettingsFound says whether it exists.
+	Settings      string
+	SettingsFound bool
 }
 
 // ImplementEvent is what the TUI learns of a run: the agent's result text,

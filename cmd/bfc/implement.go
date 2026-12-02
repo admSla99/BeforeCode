@@ -137,10 +137,17 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 		shown = append(shown, shellQuote(a))
 	}
 	shown = append(shown, "<implementation prompt>")
+	// The run may use other commands only when the settings allow them; a
+	// headless run cannot ask (bfc-rw5r). Only whether the file exists is
+	// checked, not what it allows.
+	settings := filepath.Join(filepath.FromSlash(su.task.Dir), filepath.FromSlash(claude.SettingsPath))
+	_, statErr := os.Stat(settings)
 	return tui.ImplementRun{
-		ShortID:     shortID,
-		CommandLine: strings.Join(shown, " "),
-		Log:         filepath.Join(su.gitDir, "beforecode", "implement", su.plan.String()+"-"+ulid.Make().String()+".log"),
+		ShortID:       shortID,
+		CommandLine:   strings.Join(shown, " "),
+		Log:           filepath.Join(su.gitDir, "beforecode", "implement", su.plan.String()+"-"+ulid.Make().String()+".log"),
+		Settings:      settings,
+		SettingsFound: statErr == nil,
 	}, nil
 }
 
