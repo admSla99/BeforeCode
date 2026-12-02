@@ -160,7 +160,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		http.Redirect(w, r, s.URL+"/releases/tag/"+s.latest, http.StatusFound)
+		// The absolute URL comes from the request, not s.URL: New writes
+		// s.URL after the server starts, which races with a client in
+		// another process, such as curl in the install script tests.
+		http.Redirect(w, r, "http://"+r.Host+"/releases/tag/"+s.latest, http.StatusFound)
 	case strings.HasPrefix(r.URL.Path, "/releases/download/"):
 		data, ok := s.assets[strings.TrimPrefix(r.URL.Path, "/releases/download/")]
 		if !ok {

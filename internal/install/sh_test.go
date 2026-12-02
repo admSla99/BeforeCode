@@ -81,11 +81,12 @@ func (r *shRun) run(args ...string) result {
 		if err := os.WriteFile(filepath.Join(bin, "uname"), []byte(script), 0o755); err != nil {
 			r.t.Fatal(err)
 		}
-		path := env["PATH"]
-		if path == "" {
-			path = os.Getenv("PATH")
-		}
-		env["PATH"] = bin + string(os.PathListSeparator) + path
+		// The directory goes first on PATH inside sh itself: Git for
+		// Windows' bin\sh.exe launcher puts /usr/bin, with the real uname,
+		// before the PATH it was given. cygpath turns C:\… into /c/… there.
+		env["BFC_TEST_FAKE_BIN"] = bin
+		wrapper := `d=$(cygpath -u "$BFC_TEST_FAKE_BIN" 2>/dev/null || printf '%s' "$BFC_TEST_FAKE_BIN"); PATH="$d:$PATH"; export PATH; exec ` + r.shell + ` "$@"`
+		return run(r.t, env, r.shell, append([]string{"-c", wrapper, r.shell, installSh}, args...)...)
 	}
 	return run(r.t, env, r.shell, append([]string{installSh}, args...)...)
 }

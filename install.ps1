@@ -106,7 +106,16 @@
             if ($fields.Count -ge 2 -and $fields[1] -eq $archive) { $expected = $fields[0].ToLowerInvariant(); break }
         }
         if (-not $expected) { throw "install.ps1: checksums.txt of $tag has no line for $archive; nothing was installed" }
-        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+        # .NET, not Get-FileHash: Windows PowerShell 5.1 started from
+        # PowerShell 7 inherits its PSModulePath and cannot load Get-FileHash.
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($zip)
+        try {
+            $actual = ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+            $sha.Dispose()
+        }
         if ($actual -ne $expected) {
             throw "install.ps1: checksum mismatch for $archive`: checksums.txt says $expected, the download has $actual; nothing was installed"
         }
