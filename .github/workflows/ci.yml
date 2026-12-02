@@ -61,3 +61,6 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+      # install.sh runs as `curl | sh` under any POSIX sh (plan bfc-7eck).
+      # ShellCheck is preinstalled on the Ubuntu runner.
+      - run: shellcheck --shell=sh install.sh

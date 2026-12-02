@@ -12,7 +12,23 @@ Status: early development; phase 2 of [docs/design.md](docs/design.md) is done. 
 
 You need Git 2.38 or newer.
 
-**Install.** Download the archive for your system from the [latest release](https://github.com/admSla99/BeforeCode/releases/latest) (Linux, macOS and Windows, amd64 and arm64), unpack it and put `bfc` on your `PATH`. `checksums.txt` in the release lets you verify the download. `bfc --version` (or `bfc version`) prints the installed version.
+**Install.** One command installs the latest release into your user directory, with no sudo or admin rights. It checks the download against the release's `checksums.txt`.
+
+Linux and macOS (into `~/.local/bin`; it prints the `export PATH=...` line to add when that directory is not on your `PATH`):
+
+```
+curl -fsSL https://raw.githubusercontent.com/admSla99/BeforeCode/main/install.sh | sh
+```
+
+Windows, in PowerShell (into `%LOCALAPPDATA%\Programs\bfc`, which it adds to your user `Path`):
+
+```
+irm https://raw.githubusercontent.com/admSla99/BeforeCode/main/install.ps1 | iex
+```
+
+Both scripts take environment variables: `BFC_VERSION` installs a given release (`v0.1.5`) instead of the latest, and `BFC_INSTALL_DIR` puts `bfc` into another directory. For example `curl -fsSL …/install.sh | BFC_VERSION=v0.1.5 sh`, or `$env:BFC_INSTALL_DIR = 'C:\tools'` before `irm … | iex`. On Windows, `BFC_SKIP_PATH=1` leaves the user `Path` as it is. Running a script again replaces the installed `bfc`. `bfc --version` (or `bfc version`) prints the installed version.
+
+You can also download the archive for your system from the [latest release](https://github.com/admSla99/BeforeCode/releases/latest) (Linux, macOS and Windows, amd64 and arm64), unpack it and put `bfc` on your `PATH`; `checksums.txt` lets you verify the download.
 
 With Go 1.27 or newer you can instead build it yourself:
 
