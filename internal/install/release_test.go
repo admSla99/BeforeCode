@@ -127,6 +127,9 @@ func run(t *testing.T, env map[string]string, name string, args ...string) resul
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = mergeEnv(os.Environ(), env)
+	// A child of the script that keeps the output open must not hang the
+	// test after the script is killed.
+	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	switch {
