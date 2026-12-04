@@ -23,6 +23,7 @@ var primeTopics = map[string]func(cmd *cobra.Command, args []string) error{
 	"plan":      runPrimePlan,
 	"check":     runPrimeCheck,
 	"implement": runPrimeImplement,
+	"thread":    runPrimeThread,
 }
 
 func newPrimeCmd() *cobra.Command {
@@ -36,7 +37,7 @@ The output is capped at 8 kB. bfc prime reads only this clone and never
 fails over plans: what it cannot show it says.
 
 A topic as the first argument prints the instructions for one task instead:
-check, grill, implement or plan.`,
+check, grill, implement, plan, or thread <message-ULID>.`,
 		Args: cobra.MaximumNArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {

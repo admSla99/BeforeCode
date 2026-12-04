@@ -24,10 +24,38 @@ var atxHeading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)
 // spaces to "-", everything but letters, digits, "-" and "_" dropped; a
 // repeated anchor gets "-1", "-2", … (the alphabet of refAnchor).
 func Headings(plan []byte) []Heading {
-	var out []Heading
+	hs, _, _ := scanHeadings(plan)
+	return hs
+}
+
+// Section returns the text of plan.md that plan.md#<anchor> points to: the
+// heading and the lines up to the next heading of the same or a higher
+// level, trimmed. ok is false when no heading has this anchor.
+func Section(plan []byte, anchor string) (text string, ok bool) {
+	hs, at, lines := scanHeadings(plan)
+	for i, h := range hs {
+		if h.Anchor != anchor {
+			continue
+		}
+		end := len(lines)
+		for j := i + 1; j < len(hs); j++ {
+			if hs[j].Level <= h.Level {
+				end = at[j]
+				break
+			}
+		}
+		return strings.TrimSpace(strings.Join(lines[at[i]:end], "\n")), true
+	}
+	return "", false
+}
+
+// scanHeadings returns the headings of plan.md (Headings), the index in
+// lines of each, and the lines of plan.md.
+func scanHeadings(plan []byte) (hs []Heading, at []int, lines []string) {
 	used := map[string]int{}
 	inComment, inFence := false, false
-	for _, line := range strings.Split(strings.ReplaceAll(string(plan), "\r\n", "\n"), "\n") {
+	lines = strings.Split(strings.ReplaceAll(string(plan), "\r\n", "\n"), "\n")
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if !inComment && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")) {
 			inFence = !inFence
@@ -53,9 +81,10 @@ func Headings(plan []byte) []Heading {
 		} else {
 			used[base] = 1
 		}
-		out = append(out, Heading{Level: len(m[1]), Text: text, Anchor: anchor})
+		hs = append(hs, Heading{Level: len(m[1]), Text: text, Anchor: anchor})
+		at = append(at, i)
 	}
-	return out
+	return hs, at, lines
 }
 
 // slug is the GitHub anchor of a heading text, before duplicates are

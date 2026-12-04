@@ -281,3 +281,33 @@ func TestCheckOptions(t *testing.T) {
 		}
 	}
 }
+
+// bfc-mraj AC-2: the Thread of a Message is every Message that replies to
+// its first Message, directly or not, oldest first, and nothing of other
+// Threads.
+func TestThreadHoldsTheWholeThreadOldestFirst(t *testing.T) {
+	id := func(n int) ulid.ULID { return ulid.MustNew(uint64(n), strings.NewReader(strings.Repeat("\x01", 16))) }
+	msg := func(n int, replyTo int, to ...string) Message {
+		m := Message{ID: id(n), Author: Person{Email: "ada@example.com"}, To: to, Body: fmt.Sprint(n)}
+		if replyTo > 0 {
+			m.ReplyTo = id(replyTo).String()
+		}
+		return m
+	}
+	msgs := []Message{
+		msg(1, 0, AI), msg(2, 0), msg(3, 1), msg(4, 2), msg(5, 3, AI), msg(6, 1),
+	}
+	var got []string
+	for _, p := range Thread(msgs, id(5)) {
+		got = append(got, p.Body)
+	}
+	if strings.Join(got, ",") != "1,3,5,6" {
+		t.Errorf("Thread of 5: %v", got)
+	}
+	if th := Thread(msgs, id(2)); len(th) != 2 || th[1].Body != "4" {
+		t.Errorf("Thread of 2: %+v", th)
+	}
+	if Thread(msgs, id(9)) != nil {
+		t.Error("a Thread for a missing Message")
+	}
+}
