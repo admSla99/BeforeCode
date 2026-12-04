@@ -104,9 +104,10 @@ it prints the answer, or after --timeout (default 9m) exits with code 2.`,
 
 func newReplyCmd() *cobra.Command {
 	var text string
+	var to []string
 	var verbatim, asJSON, skip bool
 	cmd := &cobra.Command{
-		Use:   "reply <message-ULID> [-m <text>] | reply --skip <question-ULID> [-m <reason>]",
+		Use:   "reply <message-ULID> [--to <email|ai>...] [-m <text>] | reply --skip <question-ULID> [-m <reason>]",
 		Short: "Reply to a Message, such as a Question",
 		Long: `Reply to a Message of any plan, named by its ULID. A reply from someone a
 Question is addressed to answers it. Inside an agent the reply is marked as
@@ -114,6 +115,10 @@ written by the agent; with --verbatim it is not, for an answer the agent
 records word for word for the person running it, so that it answers a
 Question addressed to that person. The text comes from -m or, without it,
 from stdin. Prints the ULID of the reply.
+
+--to makes the reply also a Question in the same Thread, addressed like
+bfc ask --to: an email address or ai. It stays open until one of them
+answers it, as a Question from bfc ask does.
 
 --skip skips an open Grill Question addressed to you instead of answering
 it, so that it no longer blocks approval (ADR 0019). -m gives a reason;
@@ -127,6 +132,9 @@ skip.`,
 				return fmt.Errorf("%q is not the ULID of a Message", args[0])
 			}
 			if skip {
+				if len(to) > 0 {
+					return errors.New("--skip answers no one; it takes no --to")
+				}
 				if verbatim {
 					return errors.New("--skip is for people; it takes no --verbatim")
 				}
@@ -143,6 +151,10 @@ skip.`,
 				}
 				return printMessage(cmd, v, m, asJSON)
 			}
+			r, err := newMessage(to, "")
+			if err != nil {
+				return err
+			}
 			body, err := messageText(cmd, text)
 			if err != nil {
 				return err
@@ -151,7 +163,7 @@ skip.`,
 			if err != nil {
 				return err
 			}
-			v, m, err := writeReply(cmd, s, id, body, verbatim)
+			v, m, err := writeReply(cmd, s, id, r.To, body, verbatim)
 			if err != nil {
 				return err
 			}
@@ -159,6 +171,7 @@ skip.`,
 		},
 	}
 	cmd.Flags().StringVarP(&text, "message", "m", "", "the text of the reply (default: read from stdin)")
+	cmd.Flags().StringSliceVar(&to, "to", nil, "also ask in the Thread: an email address or ai (repeat or separate with commas)")
 	cmd.Flags().BoolVar(&verbatim, "verbatim", false, "inside an agent: the text is the person's own words, not the agent's")
 	cmd.Flags().BoolVar(&skip, "skip", false, "skip an open Grill Question addressed to you instead of answering it")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the Message as JSON for scripts and agents")
@@ -246,7 +259,9 @@ func newMessage(to []string, ref string) (core.Message, error) {
 
 // writeReply writes a reply to the Message with this ULID, in whichever
 // plan holds it, and returns that plan and the reply, as bfc reply does.
-func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, body string, verbatim bool) (index.Plan, core.Message, error) {
+// With addressees in to, checked as newMessage does, the reply is also a
+// Question in the same Thread.
+func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, to []string, body string, verbatim bool) (index.Plan, core.Message, error) {
 	plan, err := findMessage(cmd.Context(), s, id)
 	if err != nil {
 		return index.Plan{}, core.Message{}, err
@@ -255,7 +270,7 @@ func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, body string, v
 	if err != nil {
 		return index.Plan{}, core.Message{}, err
 	}
-	m, err := writeMessage(cmd, s, v, "reply", core.Message{ReplyTo: id.String(), Body: body}, verbatim)
+	m, err := writeMessage(cmd, s, v, "reply", core.Message{ReplyTo: id.String(), To: to, Body: body}, verbatim)
 	return v, m, err
 }
 

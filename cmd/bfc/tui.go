@@ -392,7 +392,7 @@ func (p *tuiPlans) Reply(_ context.Context, messageID, body string) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = writeReply(p.cmd, s, id, body, false)
+	_, _, err = writeReply(p.cmd, s, id, nil, body, false)
 	return err
 }
 
