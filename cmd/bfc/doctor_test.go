@@ -672,3 +672,26 @@ func TestDoctorWarnsAboutALeftOverPlanCheckWorkflow(t *testing.T) {
 	writeFile(t, filepath.Join(dir, ".github", "workflows", "bfc-plan-check.yml"), "name: Plan check\n")
 	wantDoctor(t, mustBfc(t, dir, "doctor"), "warn", "old plan check workflow", "ADR 0015", "delete")
 }
+
+// Plan bfc-6ds2 AC-15: bfc doctor warns when the plan check is required
+// or automatic and gh is missing or logged out, and skips gh otherwise.
+func TestDoctorChecksGhForThePlanCheck(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	out, _ := bfcIn(t, dir, "doctor")
+	wantDoctor(t, out, "skip", "gh", "neither required nor automatic")
+
+	configCheck(t, dir, "  run: auto\n")
+	setEnv(t, ghEnv, filepath.Join(t.TempDir(), "no-gh-here"))
+	out, _ = bfcIn(t, dir, "doctor")
+	wantDoctor(t, out, "warn", "gh", "gh not found")
+
+	useFakeGh(t)
+	setEnv(t, "FAKEGH_AUTH", "fail")
+	out, _ = bfcIn(t, dir, "doctor")
+	wantDoctor(t, out, "warn", "gh", "gh auth login")
+
+	setEnv(t, "FAKEGH_AUTH", "")
+	out, _ = bfcIn(t, dir, "doctor")
+	wantDoctor(t, out, "ok", "gh", "logged in")
+}
