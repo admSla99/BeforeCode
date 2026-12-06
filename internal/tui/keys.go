@@ -71,7 +71,10 @@ type detailKeys struct {
 	// discussion; StopTurn stops it, and after a turn without an answer
 	// AskAgain starts it again and Dismiss forgets it.
 	AskAI, StopTurn, AskAgain, Dismiss key.Binding
-	Review                             map[ReviewAction]key.Binding
+	// Check starts the plan check of the pull requests that lack a valid
+	// one (ADR 0023).
+	Check  key.Binding
+	Review map[ReviewAction]key.Binding
 }
 
 func newDetailKeys() detailKeys {
@@ -93,8 +96,10 @@ func newDetailKeys() detailKeys {
 		StopTurn:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "stop ai")),
 		AskAgain:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "ask ai again")),
 		Dismiss:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "dismiss")),
-		Edit:       key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
-		Grill:      key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "grill")),
+		// k is up on the tasks and discussion tabs, so the check is v.
+		Check: key.NewBinding(key.WithKeys("v"), key.WithHelp("v", "check PR")),
+		Edit:  key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
+		Grill: key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "grill")),
 		// The viewport handles scrolling; this binding only shows in help.
 		Scroll: key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑↓", "scroll")),
 		Back:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),

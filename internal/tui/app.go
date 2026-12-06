@@ -42,6 +42,10 @@ type App struct {
 	stopRun  context.CancelFunc
 	askQuit  bool
 	stopping bool
+	// check is the app's plan checks, one at a time and never while a run
+	// goes (ADR 0023); stopCheck cancels the one running.
+	check     checkStatus
+	stopCheck context.CancelFunc
 }
 
 // AppOptions configures the app.
@@ -58,6 +62,9 @@ type AppOptions struct {
 	// Thread answers Questions to ai in the Discussion; nil leaves the
 	// AI's turns out.
 	Thread ThreadTurns
+	// Checker runs plan checks after a run and from the plan detail; nil
+	// leaves them out (ADR 0023).
+	Checker Checker
 	// Watcher reads the tip of the local Plans ref; nil leaves watching
 	// out.
 	Watcher Watcher
@@ -194,7 +201,7 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	start := false
 	switch msg := msg.(type) {
 	case quitAskedMsg:
-		if !m.run.running {
+		if !m.run.running && !m.check.running {
 			return m, tea.Quit
 		}
 		m.askQuit = true
@@ -218,6 +225,49 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.detail != nil {
 			cmds = append(cmds, m.detail.load)
+		}
+		// Under check.run: auto, the plan's pull requests are checked next
+		// (ADR 0023).
+		if msg.event.Err == nil && m.opts.Checker != nil && m.run.shortID != "" {
+			ch, short := m.opts.Checker, m.run.shortID
+			cmds = append(cmds, func() tea.Msg {
+				prs, err := ch.Pending(context.Background(), short)
+				return checksPendingMsg{short, prs, err}
+			})
+		}
+		return m, tea.Batch(cmds...)
+	case checksPendingMsg:
+		if msg.err != nil {
+			m.check = checkStatus{shortID: msg.shortID, last: &CheckOutcome{Err: msg.err}}
+			m.showCheck()
+			return m, nil
+		}
+		return m, m.startChecks(msg.shortID, msg.prs)
+	case startChecksMsg:
+		return m, m.startChecks(msg.shortID, msg.prs)
+	case checkDoneMsg:
+		if m.stopCheck != nil {
+			m.stopCheck()
+			m.stopCheck = nil
+		}
+		m.check.running, m.check.last = false, &msg.outcome
+		if m.stopping {
+			return m, tea.Quit
+		}
+		// The check wrote its result: show it and sync.
+		m.sync, start = m.sync.localChange()
+		if start {
+			cmds = append(cmds, m.runSync)
+		}
+		if m.detail != nil {
+			cmds = append(cmds, m.detail.load)
+		}
+		if len(m.check.queue) > 0 {
+			next := m.check.queue
+			m.check.queue = nil
+			cmds = append(cmds, m.startChecks(m.check.shortID, next))
+		} else {
+			m.showCheck()
 		}
 		return m, tea.Batch(cmds...)
 	case tea.WindowSizeMsg:
@@ -272,6 +322,7 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		d := NewPlanDetail(m.plans, msg.shortID)
 		d.canGrill = m.opts.Grill != nil
 		d.implement, d.run, d.thread = m.opts.Implement, m.run, m.opts.Thread
+		d.canCheck, d.check = m.opts.Checker != nil, m.check
 		next, _ := d.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		d = next.(PlanDetailScreen)
 		m.detail = &d
@@ -333,6 +384,33 @@ func (m *App) startRun(r ImplementRun) tea.Cmd {
 	}
 }
 
+// startChecks starts the plan check of the first of prs and queues the
+// others, unless a run or a check goes already.
+func (m *App) startChecks(shortID string, prs []int) tea.Cmd {
+	ch := m.opts.Checker
+	if ch == nil || len(prs) == 0 || m.run.running || m.check.running {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	pr := prs[0]
+	m.check = checkStatus{shortID: shortID, running: true, pr: pr, queue: prs[1:]}
+	m.stopCheck = cancel
+	m.showCheck()
+	return func() tea.Msg {
+		out := ch.Check(ctx, shortID, pr)
+		out.PR = pr
+		return checkDoneMsg{out}
+	}
+}
+
+// showCheck hands the checks to the detail.
+func (m *App) showCheck() {
+	if m.detail != nil {
+		m.detail.check = m.check
+		m.detail.refresh()
+	}
+}
+
 // showRun hands the run to the detail.
 func (m *App) showRun() {
 	if m.detail != nil {
@@ -356,6 +434,9 @@ func (m App) answerQuit(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter", "y", "ctrl+c":
 		if m.stopRun != nil {
 			m.stopRun()
+		}
+		if m.stopCheck != nil {
+			m.stopCheck()
 		}
 		m.askQuit, m.stopping = false, true
 	case "esc", "n":

@@ -81,6 +81,12 @@ type PlanDetail struct {
 	// DoneWarnings are what is unfinished when the plan is marked done:
 	// Tasks not completed, Findings nobody acknowledged.
 	DoneWarnings []string
+	// CheckProblems keep the plan from done under a required plan check
+	// (ADR 0023): then done asks for the reason to skip the check instead.
+	CheckProblems []string
+	// CheckablePRs are the pull requests a new plan check would bring up
+	// to date, filled only when check.run is auto.
+	CheckablePRs []int
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
 	// CanImplement is set when an agent may be started on the Tasks now
@@ -194,6 +200,10 @@ const (
 	ActionRequestChanges ReviewAction = "request-changes"
 	ActionClose          ReviewAction = "close"
 	ActionDone           ReviewAction = "done"
+	// ActionDoneSkipCheck marks the plan done without a passing plan
+	// check, for the reason given (bfc done --skip-check, ADR 0023). No key
+	// starts it: done does when the check keeps the plan from done.
+	ActionDoneSkipCheck ReviewAction = "done --skip-check"
 )
 
 var reviewActionOrder = []ReviewAction{ActionSubmit, ActionApprove, ActionRequestChanges, ActionClose, ActionDone}
