@@ -25,6 +25,9 @@ type Status struct {
 	// 4): a Task that is not here is open. They are derived without reading
 	// plan.md, so a Task removed from plan.md keeps its state.
 	Tasks map[string]TaskStatus
+	// SkippedCheck is the ULID of the Message with the reason when the
+	// plan was marked done with --skip-check (ADR 0023), else "".
+	SkippedCheck string
 }
 
 // TaskStatus is the state of a Task that was claimed.
@@ -170,6 +173,9 @@ func derive(plan ulid.ULID, events []Event, planBlob string) (Status, []ulid.ULI
 				inProgress := inRound && len(st.Tasks) > 0 && len(validApprovers(round, e.PlanBlob)) >= st.RequiredApprovals
 				if valid = e.Agent == "" && inProgress; valid {
 					st.State, st.RequiredApprovals, st.SelfApproval, st.Approvers = StateDone, 0, false, nil
+					if e.SkipCheck {
+						st.SkippedCheck = e.Message
+					}
 					skip(events[start+2+i:]...)
 					return st, skipped
 				}

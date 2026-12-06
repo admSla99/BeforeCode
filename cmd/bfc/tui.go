@@ -62,6 +62,7 @@ func runTUI(cmd *cobra.Command) error {
 	opts.Implement = &tuiImplement{cmd: cmd}
 	opts.Thread = &tuiThread{cmd: cmd}
 	opts.Watcher = &tuiWatcher{cmd: cmd}
+	opts.Checker = &tuiChecker{cmd: cmd}
 	app := tui.NewApp(&tuiPlans{cmd: cmd}, &tuiSyncer{cmd: cmd}, opts)
 	_, err := tea.NewProgram(app, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout())).Run()
 	return err
@@ -84,6 +85,8 @@ func tuiOptions(cmd *cobra.Command) tui.AppOptions {
 // bfc edit for anything that needs the editor.
 type tuiPlans struct {
 	cmd *cobra.Command
+	// checks keeps what gh said about the plans' pull requests (ADR 0023).
+	checks checkCache
 }
 
 // open opens the plans for reading, with a missing Plans ref as a
@@ -279,6 +282,11 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		if d.DoneWarnings, err = doneWarnings(ctx, s, v); err != nil {
 			return tui.PlanDetail{}, err
 		}
+		cfg, _, err := readConfig(s)
+		if err != nil {
+			return tui.PlanDetail{}, err
+		}
+		detailCheck(ctx, &p.checks, extraEnv(p.cmd), s, v, cfg, &d)
 	}
 	return d, nil
 }
@@ -358,6 +366,16 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 	s, err := openPlans(p.cmd, forWriting)
 	if err != nil {
 		return err
+	}
+	switch a {
+	case tui.ActionDoneSkipCheck:
+		_, err = writeDone(ctx, s, shortID, reason, true)
+		return err
+	case tui.ActionDone:
+		// bfc done's rule, read again rather than from the detail's cache.
+		if err := tuiRequireCheck(ctx, extraEnv(p.cmd), s, shortID); err != nil {
+			return err
+		}
 	}
 	_, err = writeReview(ctx, s, shortID, reviewEvents[a], reason)
 	return err

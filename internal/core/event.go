@@ -52,6 +52,10 @@ type Event struct {
 	// SelfApproval marks a submitted written with an explicit
 	// required_approvals: 0: the plan author's own Approval counts (ADR 0016).
 	SelfApproval bool
+	// SkipCheck marks a done written with bfc done --skip-check: the plan
+	// was marked done without a passing plan check, for the reason in its
+	// Message (ADR 0023). Older bfc ignore the field.
+	SkipCheck bool
 }
 
 // eventFile is the YAML layout: common fields first, then the fields of the
@@ -68,6 +72,7 @@ type eventFile struct {
 	Message           string    `yaml:"message,omitempty"`
 	Task              string    `yaml:"task,omitempty"`
 	Handoff           string    `yaml:"handoff,omitempty"`
+	SkipCheck         bool      `yaml:"skip_check,omitempty"`
 }
 
 // EncodeEvent returns the file content of e.
@@ -94,6 +99,7 @@ func EncodeEvent(e Event) []byte {
 		Message:           e.Message,
 		Task:              e.Task,
 		Handoff:           e.Handoff,
+		SkipCheck:         e.SkipCheck && e.Type == Done,
 	})
 	if err != nil {
 		panic(err) // plain strings and ints always encode
@@ -124,7 +130,7 @@ func ParseEvent(id ulid.ULID, data []byte) (Event, error) {
 	e := Event{
 		ID: id, Type: f.Type, Plan: plan, Author: f.Author, At: f.At.UTC(), Agent: f.Agent,
 		ShortID: f.ShortID, PlanBlob: f.PlanBlob, Message: f.Message,
-		Task: f.Task, Handoff: f.Handoff,
+		Task: f.Task, Handoff: f.Handoff, SkipCheck: f.SkipCheck && f.Type == Done,
 	}
 	if f.RequiredApprovals != nil {
 		e.RequiredApprovals = *f.RequiredApprovals

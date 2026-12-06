@@ -87,6 +87,7 @@ var checks = []check{
 	{name: "short IDs", run: checkShortIDs},
 	{name: "skills", run: checkSkills},
 	{name: "claude", run: checkClaude},
+	{name: "gh", run: checkGh},
 	{name: "claude hook", run: checkClaudeHook},
 	{name: "claude skill", run: checkClaudeSkill},
 	{name: "old plan check workflow", run: checkOldWorkflow},
@@ -291,6 +292,42 @@ func checkClaude(_ context.Context, e *env) Result {
 		return warn("%s not found; install Claude Code, or set claude.command in %s, to use it with bfc", command, config.Path)
 	}
 	return pass("%s is %s", command, path)
+}
+
+// ghEnv names the gh binary bfc runs instead of the gh on PATH, as in
+// cmd/bfc.
+const ghEnv = "BFC_GH"
+
+// checkGh looks for the GitHub CLI when the plan check is required or
+// automatic (ADR 0023): bfc reads the plan's pull requests with it. bfc
+// works without it otherwise, and bfc done --skip-check works without it,
+// so a missing or logged-out gh is only a warning.
+func checkGh(ctx context.Context, e *env) Result {
+	switch {
+	case e.cfgErr != nil:
+		return skip("needs a valid " + config.Path)
+	case !e.cfg.CheckRequired && !e.cfg.AutoCheck():
+		return skip("the plan check is neither required nor automatic (check in " + config.Path + ")")
+	}
+	name := "gh"
+	for _, v := range e.vars {
+		if p, ok := strings.CutPrefix(v, ghEnv+"="); ok && p != "" {
+			name = p
+		}
+	}
+	path, err := lookPath(name, e.vars)
+	if err != nil {
+		return warn("gh not found; install the GitHub CLI (https://cli.github.com): bfc reads the plan's pull requests with it for the check section of %s", config.Path)
+	}
+	c := exec.CommandContext(ctx, path, "auth", "status")
+	c.Env = append(os.Environ(), e.vars...)
+	if e.s != nil {
+		c.Dir = e.s.Root()
+	}
+	if err := c.Run(); err != nil {
+		return warn("gh is not logged in to GitHub; run gh auth login, so that bfc can read the plan's pull requests")
+	}
+	return pass("%s is logged in", path)
 }
 
 // oldWorkflowPath is where bfc setup github wrote the plan check workflow

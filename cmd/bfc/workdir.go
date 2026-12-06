@@ -22,6 +22,9 @@ type place struct {
 	// executable is the binary bfc update replaces, instead of the running
 	// one, so that tests do not replace the test binary.
 	executable string
+	// terminal makes bfc treat its stdin as a terminal, so that tests
+	// can answer the questions bfc asks only on one.
+	terminal bool
 }
 
 type placeKey struct{}

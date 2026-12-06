@@ -74,6 +74,10 @@ type PlanDetailScreen struct {
 	// out); turn is its turn on this plan.
 	thread ThreadTurns
 	turn   aiTurn
+	// canCheck is set by the app when plan checks can run, and check is
+	// the app's checks (ADR 0023).
+	canCheck bool
+	check    checkStatus
 }
 
 // newMessages counts the Messages of next that prev does not have.
@@ -242,9 +246,15 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		a, reason := m.typing, strings.TrimSpace(m.reason)
 		m.typing, m.reason = "", ""
-		// Request changes needs a reason; for close it is optional.
-		if cancelled || reason == "" && a == ActionRequestChanges {
+		// Request changes needs a reason; for close it is optional. Done
+		// that a required plan check keeps back needs the reason to skip
+		// it (ADR 0023).
+		skip := a == ActionDone && len(m.detail.CheckProblems) > 0
+		if cancelled || reason == "" && (a == ActionRequestChanges || skip) {
 			return m, nil
+		}
+		if skip {
+			a = ActionDoneSkipCheck
 		}
 		return m, m.review(a, reason)
 	}
@@ -274,6 +284,10 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		m.view.GotoTop()
 		return m, nil
+	case key.Matches(msg, m.keys.Check) && m.canStartCheck():
+		m.status = ""
+		short, prs := m.shortID, slices.Clone(m.detail.CheckablePRs)
+		return m, func() tea.Msg { return startChecksMsg{short, prs} }
 	case key.Matches(msg, m.keys.Grill) && m.canGrill && m.detail.Editable && m.loadErr == nil:
 		return m, func() tea.Msg { return openGrillMsg{m.shortID} }
 	case key.Matches(msg, m.keys.Edit) && m.detail.Editable && m.loadErr == nil && m.doc.Editable():
@@ -342,7 +356,34 @@ func (m PlanDetailScreen) canCopyPrompt() bool {
 
 // canStartRun reports whether a non-interactive run is offered: as the
 // prompt, while no run goes.
-func (m PlanDetailScreen) canStartRun() bool { return m.canCopyPrompt() && !m.run.running }
+func (m PlanDetailScreen) canStartRun() bool {
+	return m.canCopyPrompt() && !m.run.running && !m.check.running
+}
+
+// canStartCheck reports whether v starts the plan check of the pull
+// requests that lack a valid one: only under check.run: auto, which fills
+// CheckablePRs, and while no run or check goes.
+func (m PlanDetailScreen) canStartCheck() bool {
+	return m.canCheck && m.loadErr == nil && len(m.detail.CheckablePRs) > 0 && !m.run.running && !m.check.running
+}
+
+// checkLines are the lines of the app's plan checks of this plan.
+func (m PlanDetailScreen) checkLines() []string {
+	c := m.check
+	switch {
+	case c.shortID != m.shortID:
+		return nil
+	case c.running:
+		return []string{styleDim.Render(fmt.Sprintf("Checking pull request #%d with Claude Code…", c.pr))}
+	case c.last == nil:
+		return nil
+	case c.last.Err != nil && c.last.PR == 0:
+		return []string{styleError.Render("Plan check not started: " + firstLine(c.last.Err.Error()))}
+	case c.last.Err != nil:
+		return []string{styleError.Render(fmt.Sprintf("Plan check of pull request #%d failed: %s", c.last.PR, firstLine(c.last.Err.Error())))}
+	}
+	return []string{styleDim.Render(fmt.Sprintf("Plan check of pull request #%d: %s", c.last.PR, lastLine(c.last.Result)))}
+}
 
 // implementLines are the lines of the run above the status bar: the
 // confirmation, or the run of this plan, and on the tasks tab what the
@@ -623,6 +664,7 @@ func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
 func (m PlanDetailScreen) footer() []string {
 	lines := append(m.composeLines(), m.turnLines()...)
 	lines = append(lines, m.implementLines()...)
+	lines = append(lines, m.checkLines()...)
 	switch m.typing {
 	case ActionRequestChanges:
 		lines = append(lines, "Reason: "+m.reason+"▌  "+styleDim.Render("(enter: request changes, esc: cancel)"))
@@ -631,6 +673,13 @@ func (m PlanDetailScreen) footer() []string {
 	case ActionDone:
 		for _, w := range m.detail.DoneWarnings {
 			lines = append(lines, styleWarn.Render("warning: "+w))
+		}
+		if len(m.detail.CheckProblems) > 0 {
+			for _, p := range m.detail.CheckProblems {
+				lines = append(lines, styleWarn.Render(p))
+			}
+			lines = append(lines, "Mark "+m.shortID+" done without a plan check? Reason: "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
+			break
 		}
 		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
 	}
@@ -716,6 +765,9 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 		if slices.Contains(m.detail.Actions, a) {
 			keys = append(keys, m.keys.Review[a])
 		}
+	}
+	if m.canStartCheck() {
+		keys = append(keys, m.keys.Check)
 	}
 	if m.doc.Editable() || m.handoffs {
 		keys = append(keys, m.keys.Scroll)
