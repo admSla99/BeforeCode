@@ -81,6 +81,8 @@ type showJSON struct {
 	Findings           []findingJSON       `json:"findings"`
 	OpenQuestions      []messageJSON       `json:"open_questions"`
 	Messages           []postJSON          `json:"messages"`
+	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
+	SkippedCheck *string `json:"skipped_check,omitempty"`
 }
 
 // taskJSON is a Task of plan.md in bfc show --json and bfc list --json,
@@ -133,6 +135,9 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks
 	if v.Plan != nil {
 		plan := string(v.Plan)
 		out.Plan = &plan
+	}
+	if reason, ok := skippedCheck(v, msgs); ok {
+		out.SkippedCheck = &reason
 	}
 	for _, h := range hs {
 		out.Handoffs = append(out.Handoffs, toHandoffJSON(v, h, hevents[h.ID]))
@@ -252,6 +257,9 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 	fmt.Fprintf(&b, "Author:     %s\n", author)
 	fmt.Fprintf(&b, "Approvals:  %s\n", approvals)
 	fmt.Fprintf(&b, "Activity:   %s\n", formatTime(v.LastActivity))
+	if reason, ok := skippedCheck(v, msgs); ok {
+		fmt.Fprintf(&b, "Check:      done without a plan check: %s\n", firstLine(reason))
+	}
 	if len(v.Labels) > 0 {
 		fmt.Fprintf(&b, "Labels:     %s\n", strings.Join(v.Labels, ", "))
 	}
@@ -282,6 +290,21 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 	writeDiscussion(&b, msgs)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// skippedCheck returns the reason the plan v was marked done without a
+// passing plan check (bfc done --skip-check, ADR 0023); ok is false when it
+// was not.
+func skippedCheck(v index.Plan, msgs []core.Message) (reason string, ok bool) {
+	if v.Status.SkippedCheck == "" {
+		return "", false
+	}
+	for _, m := range msgs {
+		if m.ID.String() == v.Status.SkippedCheck {
+			return m.Body, true
+		}
+	}
+	return "(the reason is missing)", true
 }
 
 // throughAgent is the author by, with the harness when an AI wrote the

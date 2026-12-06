@@ -115,12 +115,12 @@ func TestCheckRequirement(t *testing.T) {
 		}
 		got := core.CheckRequirement(c.prs, core.PullRequestChecks(c.checks, "cur", msgs))
 		if len(got) != len(c.want) {
-			t.Errorf("%s: problems = %q, want %d matching %q", name, got, len(c.want), c.want)
+			t.Errorf("%s: problems = %+v, want %d matching %q", name, got, len(c.want), c.want)
 			continue
 		}
 		for i, w := range c.want {
-			if !strings.Contains(got[i], w) {
-				t.Errorf("%s: problem %d = %q, want it to contain %q", name, i, got[i], w)
+			if !strings.Contains(got[i].Text, w) {
+				t.Errorf("%s: problem %d = %q, want it to contain %q", name, i, got[i].Text, w)
 			}
 		}
 	}
@@ -148,5 +148,18 @@ func TestADoneEventCarriesSkipCheck(t *testing.T) {
 	}
 	if got, err := core.ParseEvent(id, data); err != nil || got.SkipCheck {
 		t.Errorf("ParseEvent = %+v, %v; want no SkipCheck", got, err)
+	}
+}
+
+// A problem that a new check solves says so, so that bfc can offer one.
+func TestCheckRequirementSaysWhichProblemsANewCheckSolves(t *testing.T) {
+	t.Parallel()
+	prs := []core.PullRequest{{Number: 7, Head: headA, State: core.PullRequestOpen}, {Number: 8, Head: headB, State: core.PullRequestOpen}}
+	checks := core.PullRequestChecks([]core.Check{
+		checkAt("01JD3K8Q2W5V7X9Y0Z1A2B3C40", 7, "cur", headA, map[string]core.CriterionStatus{"AC-1": core.NotMet}),
+	}, "cur", nil)
+	got := core.CheckRequirement(prs, checks)
+	if len(got) != 2 || got[0].PR != 7 || got[0].NeedsCheck || got[1].PR != 8 || !got[1].NeedsCheck {
+		t.Errorf("problems = %+v; want #7 without and #8 with NeedsCheck", got)
 	}
 }

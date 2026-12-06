@@ -25,32 +25,45 @@ type PullRequest struct {
 	State  PullRequestState
 }
 
+// RequirementProblem is one thing that keeps a plan from done when its
+// plan check is required.
+type RequirementProblem struct {
+	PR   int
+	Text string
+	// NeedsCheck is set when a new plan check of the pull request would
+	// solve it: it has none, or its newest is stale or of another head.
+	NeedsCheck bool
+}
+
 // CheckRequirement says what keeps a plan from done when its plan check is
 // required (ADR 0023): for each open or merged pull request of prs, a
 // missing check, a newest check that is stale or of another head commit,
 // and a newest check with Findings or cannot-verify criteria that nobody
 // acknowledged. checks are the plan's checks from PullRequestChecks. No
 // problem, or no pull request that counts, means the check is passed.
-func CheckRequirement(prs []PullRequest, checks []PullRequestCheck) []string {
+func CheckRequirement(prs []PullRequest, checks []PullRequestCheck) []RequirementProblem {
 	newest := map[int]PullRequestCheck{}
 	for _, c := range checks {
 		newest[c.Check.PR] = c
 	}
-	var out []string
+	var out []RequirementProblem
+	add := func(pr int, needsCheck bool, format string, args ...any) {
+		out = append(out, RequirementProblem{PR: pr, Text: fmt.Sprintf(format, args...), NeedsCheck: needsCheck})
+	}
 	for _, pr := range prs {
 		if pr.State == PullRequestClosed {
 			continue
 		}
 		c, ok := newest[pr.Number]
 		if !ok {
-			out = append(out, fmt.Sprintf("pull request #%d has no plan check", pr.Number))
+			add(pr.Number, true, "pull request #%d has no plan check", pr.Number)
 			continue
 		}
 		if c.Stale {
-			out = append(out, fmt.Sprintf("the plan check of pull request #%d checked an older plan.md", pr.Number))
+			add(pr.Number, true, "the plan check of pull request #%d checked an older plan.md", pr.Number)
 		}
 		if !sameCommit(c.Check.HeadSHA, pr.Head) {
-			out = append(out, fmt.Sprintf("the plan check of pull request #%d checked commit %s, not its head %s", pr.Number, shortSHA(c.Check.HeadSHA), shortSHA(pr.Head)))
+			add(pr.Number, true, "the plan check of pull request #%d checked commit %s, not its head %s", pr.Number, shortSHA(c.Check.HeadSHA), shortSHA(pr.Head))
 		}
 		if c.Acknowledgement != nil {
 			continue
@@ -63,7 +76,7 @@ func CheckRequirement(prs []PullRequest, checks []PullRequestCheck) []string {
 			waiting = append(waiting, fmt.Sprintf("%s it could not verify (%s)", plural(n, "criterion", "criteria"), strings.Join(c.Unverified, ", ")))
 		}
 		if len(waiting) > 0 {
-			out = append(out, fmt.Sprintf("the plan check of pull request #%d has %s that nobody acknowledged", pr.Number, strings.Join(waiting, " and ")))
+			add(pr.Number, false, "the plan check of pull request #%d has %s that nobody acknowledged", pr.Number, strings.Join(waiting, " and "))
 		}
 	}
 	return out

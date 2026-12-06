@@ -177,6 +177,17 @@ func runReview(cmd *cobra.Command, query string, typ core.EventType, reason stri
 // closed when one is given) as one commit, and returns the plan afterwards. It prints nothing, so the CLI
 // and the TUI share it.
 func writeReview(ctx context.Context, s *store.Store, query string, typ core.EventType, reason string) (index.Plan, error) {
+	return writeEvent(ctx, s, query, typ, reason, false)
+}
+
+// writeDone is writeReview of a done Event, with skip_check set when the
+// plan is done without a passing plan check (ADR 0023).
+func writeDone(ctx context.Context, s *store.Store, query, reason string, skipCheck bool) (index.Plan, error) {
+	return writeEvent(ctx, s, query, core.Done, reason, skipCheck)
+}
+
+// writeEvent is writeReview with the skip_check of a done Event.
+func writeEvent(ctx context.Context, s *store.Store, query string, typ core.EventType, reason string, skipCheck bool) (index.Plan, error) {
 	action := reviewActions[typ]
 	v, err := resolvePlan(ctx, s, query)
 	if err != nil {
@@ -206,7 +217,7 @@ func writeReview(ctx context.Context, s *store.Store, query string, typ core.Eve
 	}
 
 	now := time.Now()
-	e := core.Event{Type: typ, Plan: v.ID, Author: actor, At: now}
+	e := core.Event{Type: typ, Plan: v.ID, Author: actor, At: now, SkipCheck: skipCheck && typ == core.Done}
 	if typ == core.Submitted {
 		if e.RequiredApprovals, err = requiredApprovals(s); err != nil {
 			return index.Plan{}, err
