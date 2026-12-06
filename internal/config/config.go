@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 4). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 5). It works on bytes only.
 package config
 
 import (
@@ -17,7 +17,16 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 4
+const Version = 5
+
+// The values of check.run (version 5, ADR 0023).
+const (
+	// CheckManual: a plan check runs only when someone asks for it.
+	CheckManual = "manual"
+	// CheckAuto: bfc starts a plan check after a non-interactive run and
+	// offers one when bfc done finds it missing.
+	CheckAuto = "auto"
+)
 
 // DefaultClaudeCommand is the command that starts Claude Code when
 // claude.command is not set.
@@ -53,7 +62,17 @@ type Config struct {
 	// EnforceOff is claude.enforce: false. The PreToolUse hook then allows
 	// edits without an approved plan (ADR 0011).
 	EnforceOff bool
+	// CheckRequired is check.required: bfc done refuses a plan whose pull
+	// requests have no passing plan check (ADR 0023).
+	CheckRequired bool
+	// CheckRun is check.run: CheckManual or CheckAuto. Empty means not
+	// set, which is CheckManual.
+	CheckRun string
 }
+
+// AutoCheck reports whether bfc starts plan checks on its own: check.run
+// is auto.
+func (c Config) AutoCheck() bool { return c.CheckRun == CheckAuto }
 
 // Command returns the command that starts Claude Code: ClaudeCommand, or
 // DefaultClaudeCommand when it is not set.
@@ -92,6 +111,10 @@ type file struct {
 		Command *string `yaml:"command"`
 		Enforce *bool   `yaml:"enforce"`
 	} `yaml:"claude"`
+	Check *struct {
+		Required yaml.Node `yaml:"required"`
+		Run      *string   `yaml:"run"`
+	} `yaml:"check"`
 }
 
 // Parse reads and validates a config file. Unknown keys are errors.
@@ -130,6 +153,10 @@ func Parse(data []byte) (Config, error) {
 	case f.Claude != nil && f.Claude.Command != nil && *f.Claude.Command == "":
 		return Config{}, fmt.Errorf("%s: claude.command must not be empty", Path)
 	}
+	required, err := checkRequired(f)
+	if err != nil {
+		return Config{}, err
+	}
 	c := Config{RequiredApprovals: *f.Approval.RequiredApprovals, SyncEnabled: *f.Sync.Enabled}
 	if f.Sync.Remote != nil {
 		c.Remote = *f.Sync.Remote
@@ -143,7 +170,35 @@ func Parse(data []byte) (Config, error) {
 		}
 		c.EnforceOff = f.Claude.Enforce != nil && !*f.Claude.Enforce
 	}
+	c.CheckRequired = required
+	if f.Check != nil && f.Check.Run != nil {
+		c.CheckRun = *f.Check.Run
+	}
 	return c, nil
+}
+
+// checkRequired validates the check section of f and returns
+// check.required. check.required is read from a node so that a value that
+// is not a boolean gets an error naming the key and its values.
+func checkRequired(f file) (bool, error) {
+	if f.Check == nil {
+		return false, nil
+	}
+	if *f.Version < 5 {
+		return false, fmt.Errorf("%s: the check section needs version 5", Path)
+	}
+	if r := f.Check.Run; r != nil && *r != CheckManual && *r != CheckAuto {
+		return false, fmt.Errorf("%s: check.run must be manual or auto, not %q", Path, *r)
+	}
+	n := f.Check.Required
+	if n.Kind == 0 {
+		return false, nil
+	}
+	var required bool
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!bool" || n.Decode(&required) != nil {
+		return false, fmt.Errorf("%s: check.required must be true or false, not %q", Path, n.Value)
+	}
+	return required, nil
 }
 
 // Render writes c as a commented config file.
@@ -174,6 +229,16 @@ claude:
   # false: the PreToolUse hook allows edits without an approved plan.
   enforce: %t
 `, quote(c.Command()), c.Enforce())
+	if c.CheckRequired || c.CheckRun != "" {
+		fmt.Fprintf(&b, `
+check:
+  # true: bfc done refuses a plan whose pull requests have no passing plan check.
+  required: %t
+`, c.CheckRequired)
+		if c.CheckRun != "" {
+			fmt.Fprintf(&b, "  # manual: a plan check runs when someone asks for it. auto: bfc also starts one.\n  run: %s\n", c.CheckRun)
+		}
+	}
 	return b.Bytes()
 }
 

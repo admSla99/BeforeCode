@@ -32,7 +32,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -95,6 +95,22 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"version: 3\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  model: opus\n",
 			"model",
 		},
+		"check in version 4": {
+			"version: 4\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  required: true\n",
+			"version 5",
+		},
+		"check.run unknown": {
+			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  run: always\n",
+			"check.run must be manual or auto",
+		},
+		"check.required not a boolean": {
+			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  required: maybe\n",
+			"check.required must be true or false",
+		},
+		"unknown check key": {
+			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  when: push\n",
+			"when",
+		},
 		"not yaml": {"version: [", "config"},
 		"empty":    {"", "version"},
 	}
@@ -117,6 +133,9 @@ func TestRenderedFileParsesBackAndExplainsItself(t *testing.T) {
 		{RequiredApprovals: 3, SyncEnabled: false, ClaudeCommand: "claude"},
 		{RequiredApprovals: 0, SyncEnabled: false, ClaudeCommand: "claude"},
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "/opt/claude code/bin/claude", EnforceOff: true},
+		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRequired: true},
+		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRun: config.CheckAuto},
+		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRequired: true, CheckRun: config.CheckAuto},
 	} {
 		data := config.Render(c)
 		got, err := config.Parse(data)
@@ -141,8 +160,8 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 4\n") {
-		t.Errorf("Render does not write version 4:\n%s", data)
+	if data := config.Render(got); !strings.Contains(string(data), "version: 5\n") {
+		t.Errorf("Render does not write version 5:\n%s", data)
 	}
 }
 
@@ -170,7 +189,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 4\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 5\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}
@@ -201,6 +220,53 @@ func TestTheClaudeSectionDefaultsToClaudeAndEnforce(t *testing.T) {
 		}
 		if got.Command() != "claude" || !got.Enforce() {
 			t.Errorf("Command() = %q, Enforce() = %t; want claude, true\n%s", got.Command(), got.Enforce(), src)
+		}
+	}
+}
+
+// The check section (version 5, plan bfc-6ds2): missing means a check that
+// is neither required nor started on its own, as before.
+func TestTheCheckSectionDefaultsToNotRequiredAndManual(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"version: 4\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+		"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+		"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck: {}\n",
+		"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  required: false\n  run: manual\n",
+	} {
+		got, err := config.Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.CheckRequired || got.AutoCheck() {
+			t.Errorf("CheckRequired = %t, AutoCheck() = %t; want false, false\n%s", got.CheckRequired, got.AutoCheck(), src)
+		}
+	}
+}
+
+func TestParseReadsARequiredAutomaticCheck(t *testing.T) {
+	t.Parallel()
+	got, err := config.Parse([]byte("version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  required: true\n  run: auto\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.CheckRequired || !got.AutoCheck() {
+		t.Errorf("CheckRequired = %t, AutoCheck() = %t; want true, true", got.CheckRequired, got.AutoCheck())
+	}
+}
+
+// A config without a check renders without the section, so bfc init writes
+// nothing new.
+func TestRenderWritesTheCheckSectionOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+	plain := string(config.Render(config.Config{RequiredApprovals: 1}))
+	if strings.Contains(plain, "check:") {
+		t.Errorf("rendered file without a check has a check section:\n%s", plain)
+	}
+	set := string(config.Render(config.Config{RequiredApprovals: 1, CheckRequired: true, CheckRun: config.CheckAuto}))
+	for _, want := range []string{"check:\n", "  required: true\n", "  run: auto\n"} {
+		if !strings.Contains(set, want) {
+			t.Errorf("rendered file has no %q:\n%s", want, set)
 		}
 	}
 }

@@ -104,3 +104,16 @@ claude:
 - No key is added; the version changes because an older binary must stop with "update bfc" instead of rejecting the value.
 - `bfc init` writes version 4 with the default `required_approvals: 1` and a comment that explains `0`.
 - A version 3 binary stops on a version 4 file with "update bfc".
+
+## Version 5 (2026-12-06, plan bfc-6ds2)
+
+An optional `check` section configures the plan check (ADR 0023).
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `check.required` | boolean, optional | Default `false`. `true`: `bfc done` refuses a plan whose open or merged pull requests have no passing plan check, unless `--skip-check "<reason>"` is given. Any other value is an error that says `true or false`. |
+| `check.run` | `manual` or `auto`, optional | Default `manual`: a plan check runs only when someone asks Claude Code for it. `auto`: `bfc` also starts one after a non-interactive run and offers one in `bfc done` and the TUI. Any other value is an error that names both. |
+
+- The section is allowed only in version 5; in an older file it is an error that names version 5.
+- `bfc init` writes version 5 and no `check` section, so a new repository behaves as before; the section is added by hand through a pull request.
+- A version 4 binary stops on a version 5 file with "update bfc".
