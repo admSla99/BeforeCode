@@ -60,6 +60,7 @@ func runTUI(cmd *cobra.Command) error {
 	opts := tuiOptions(cmd)
 	opts.Grill = &tuiGrill{cmd: cmd}
 	opts.Implement = &tuiImplement{cmd: cmd}
+	opts.Thread = &tuiThread{cmd: cmd}
 	opts.Watcher = &tuiWatcher{cmd: cmd}
 	app := tui.NewApp(&tuiPlans{cmd: cmd}, &tuiSyncer{cmd: cmd}, opts)
 	_, err := tea.NewProgram(app, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout())).Run()

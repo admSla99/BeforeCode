@@ -55,6 +55,9 @@ type AppOptions struct {
 	// Implement starts an agent on the Tasks of a plan; nil leaves the
 	// actions of the tasks tab out (ADR 0020).
 	Implement Implementer
+	// Thread answers Questions to ai in the Discussion; nil leaves the
+	// AI's turns out.
+	Thread ThreadTurns
 	// Watcher reads the tip of the local Plans ref; nil leaves watching
 	// out.
 	Watcher Watcher
