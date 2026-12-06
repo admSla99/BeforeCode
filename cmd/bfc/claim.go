@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -105,14 +104,19 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 		return err
 	}
 	now := time.Now()
+	ids, err := eventIDs(ctx, s, v.ID, now)
+	if err != nil {
+		return err
+	}
 	e := core.Event{
-		ID: ulid.MustNew(ulid.Timestamp(now), rand.Reader), Type: core.Claimed, Plan: v.ID,
+		ID: ids.Next(), Type: core.Claimed, Plan: v.ID,
 		Author: actor, At: now, Agent: insideAgent(cmd), Task: task,
 	}
 	path := core.PlanDir(v.ID) + "/events/" + e.ID.String() + ".yaml"
 	if _, err := s.Write(ctx, "bfc claim "+v.ShortID+" "+task, map[string][]byte{path: core.EncodeEvent(e)}); err != nil {
 		return err
 	}
+	afterWrite(ctx)
 	if !set.local {
 		if _, err := s.Push(ctx, set.remote); err != nil {
 			return fmt.Errorf("%s of %s is claimed in this clone but not shared; run bfc push to share it: %w", task, v.ShortID, syncError(cmd, s, err))
@@ -121,6 +125,13 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 	after, err := loadPlan(ctx, s, v.ID)
 	if err != nil {
 		return err
+	}
+	// A Claim that lost the race to an earlier one is skipped too; it keeps
+	// the message of claimOutcome.
+	if ts, ok := after.Status.Tasks[task]; !ok || ts.Claim.Event == e.ID {
+		if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
+			return err
+		}
 	}
 	if err := claimOutcome(after.Status, task, e.ID); err != nil {
 		return err

@@ -100,6 +100,8 @@ Input: the plan's Events sorted by ULID, and the object ID of the current `plan.
    - Editing `plan.md` after approval therefore returns the plan to `in-review` without any new event. The author does not submit again; reviewers approve the new version.
 5. Skipped events stay in the ref. `bfc doctor` lists them.
 
+A writer takes the ULID of a new Event after the plan's newest Event, even when its clock runs behind, and fails when its own Event is skipped after writing ([ADR 0023](0023-event-ids-after-the-newest-event.md)).
+
 ## 5. `intent.md`
 
 ```markdown

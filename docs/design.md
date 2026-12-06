@@ -304,6 +304,7 @@ plans/
 
 - **No merge conflicts in discussion.** Every message, question and event is a new file named by ULID. Two people writing at once produce two new files and Git merges them.
 - **State is derived, not stored.** Plan state is computed from `events/` (append-only), so concurrent edits cannot corrupt it and the approval history is auditable.
+- **A new Event sorts last.** Its ULID comes after the plan's newest Event even when the writer's clock runs behind, and a command whose own Event does not count fails with `run bfc doctor` instead of reporting success (ADR 0023).
 - **Conflicts can only happen in `intent.md` and `plan.md`.** Those are resolved with a normal three-way merge, shown in the TUI as a diff.
 - **Agents need no integration.** `bfc prime`, `bfc show --json` and `bfc export` hand a plan to any harness that can run a shell command.
 
