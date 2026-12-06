@@ -139,8 +139,16 @@ func TestThreadTurnFailsAndStops(t *testing.T) {
 	setEnv(t, "FAKECLAUDE_HANG", "1")
 	before := gitIn(t, dir, "rev-parse", plansRef)
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(500*time.Millisecond, cancel)
-	evs = runThreadTurn(t, threadIn(t, dir), ctx, q)
+	ch, err := threadIn(t, dir).Turn(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The agent runs (and hangs) once Turn returned; stop it then.
+	time.AfterFunc(200*time.Millisecond, cancel)
+	evs = nil
+	for ev := range ch {
+		evs = append(evs, ev)
+	}
 	if threadAnswered(evs) {
 		t.Errorf("stopped turn: %+v", evs)
 	}

@@ -1,0 +1,24 @@
+bfc-5v7x  Payments via Stri…   plan.md   intent.md   tasks   discussion (1 open)
+▶ Peter · 11-26 20:57 · to jana@example.com · open · plan.md#AC-2               
+    Does AC-2 count the email of a retried payment?                             
+    Ada Lovelace · 11-26 21:03                                                  
+      I think it should not.                                                    
+      Peter · 11-26 21:05                                                       
+        Agreed.                                                                 
+                                                                                
+  Jana Nováková · 11-26 21:10 · to ai · answered · plan.md#rollout (stale)      
+    Which regions switch first?                                                 
+    Jana Nováková (through claude-code) · 11-26 21:12                           
+      Germany and Austria, then the rest of the EU once the error rate stays    
+      below 1% for a week.                                                      
+                                                                                
+  Ada Lovelace · 11-26 22:00 · to ai · answered                                 
+    Does AC-2 cover refunds?                                                    
+    Ada Lovelace (through claude-code) · 11-26 22:01                            
+      No: refunds are out of scope (plan.md, Out of scope), so AC-2 does not    
+      count them.                                                               
+                                                                                
+                                                                                
+The AI answered.
+ in-review · 1/2 approvals (peter) · jana@example.com    local mode, not synced 
+tab switch • enter reply • n new • a approve • r changes • esc back • q quit
