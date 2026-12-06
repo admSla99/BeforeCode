@@ -328,3 +328,90 @@ func openQuestions(show string) string {
 	list, _, _ = strings.Cut(list, "\n\n")
 	return list
 }
+
+// openQuestionIDs returns the ULIDs of the open Questions bfc show --json
+// lists for a plan.
+func openQuestionIDs(t *testing.T, dir, short string) []string {
+	t.Helper()
+	var got struct {
+		OpenQuestions []struct {
+			ID string   `json:"id"`
+			To []string `json:"to"`
+		} `json:"open_questions"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, q := range got.OpenQuestions {
+		ids = append(ids, q.ID)
+	}
+	return ids
+}
+
+// bfc-mraj AC-1: bfc reply --to ai writes a reply that is also a Question in
+// the same Thread; --json shows to; bfc show --json lists it as open until a
+// reply with agent set answers it.
+func TestReplyToAsksInTheThread(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	short, id := newPlan(t, dir, "Payments")
+	aid := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ai", "-m", "Which currency?"))
+	setEnv(t, "CLAUDECODE", "1")
+	aid = strings.TrimSpace(mustBfc(t, dir, "reply", aid, "-m", "EUR, says the AI."))
+	setEnv(t, "CLAUDECODE", "")
+
+	out := mustBfc(t, dir, "reply", aid, "--to", "AI", "-m", "Why not USD?", "--json")
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	qid, _ := got["id"].(string)
+	if to, _ := json.Marshal(got["to"]); string(to) != `["ai"]` || got["reply_to"] != aid {
+		t.Errorf("--json: %s", out)
+	}
+	q := message(t, dir, id, qid)
+	if q.ReplyTo != aid || strings.Join(q.To, ",") != "ai" || q.Body != "Why not USD?" || q.Author != adaP || q.Agent != "" {
+		t.Errorf("reply with --to: %+v", q)
+	}
+	if ids := openQuestionIDs(t, dir, short); strings.Join(ids, ",") != qid {
+		t.Fatalf("open Questions %v, want %s", ids, qid)
+	}
+
+	// A person's reply does not answer a Question to ai; the agent's does.
+	mustBfc(t, dir, "reply", qid, "-m", "Me again.")
+	if ids := openQuestionIDs(t, dir, short); strings.Join(ids, ",") != qid {
+		t.Fatalf("a person's reply answered the Question to ai: %v", ids)
+	}
+	setEnv(t, "CLAUDECODE", "1")
+	mustBfc(t, dir, "reply", qid, "-m", "USD is out of scope.")
+	setEnv(t, "CLAUDECODE", "")
+	if ids := openQuestionIDs(t, dir, short); len(ids) != 0 {
+		t.Errorf("answered Question still open: %v", ids)
+	}
+}
+
+// bfc-mraj AC-1: --to on a reply checks the addressees like bfc ask and
+// writes nothing when one is invalid; it takes no --skip.
+func TestReplyToChecksTheAddressees(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	short, id := newPlan(t, dir, "Payments")
+	qid := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ada@example.com", "-m", "?"))
+	before := gitIn(t, dir, "rev-parse", plansRef)
+	for _, bad := range []string{"Jana <jana@example.com>", "jana@", "ben"} {
+		if out, err := bfcIn(t, dir, "reply", qid, "--to", bad, "-m", "?"); err == nil || !strings.Contains(out, "neither an email address nor ai") {
+			t.Errorf("--to %q: %v\n%s", bad, err, out)
+		}
+	}
+	if out, err := bfcIn(t, dir, "reply", "--skip", qid, "--to", "ai"); err == nil || !strings.Contains(out, "--to") {
+		t.Errorf("--skip with --to: %v\n%s", err, out)
+	}
+	if gitIn(t, dir, "rev-parse", plansRef) != before {
+		t.Error("a refused reply changed the plans ref")
+	}
+	rid := strings.TrimSpace(mustBfc(t, dir, "reply", qid, "--to", "ai, jana@example.com", "-m", "Ask them."))
+	if got := strings.Join(message(t, dir, id, rid).To, ","); got != "ai,jana@example.com" {
+		t.Errorf("to = %q", got)
+	}
+}

@@ -227,3 +227,31 @@ func TestPrimeCapsTheLists(t *testing.T) {
 		t.Errorf("no note about the rest:\n%s", out)
 	}
 }
+
+// bfc-mraj AC-4: with a Current plan, bfc prime lists its open Questions to
+// ai, each with its ULID, its first line and bfc prime thread <ULID>; an
+// answered one is not listed.
+func TestPrimeListsTheQuestionsToAI(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	q := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ai", "--ref", "plan.md#AC-1", "-m", "Does AC-1 cover expired cards?\nAnd blocked ones?"))
+	toBen := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ben@example.com", "-m", "Which card?"))
+	mustBfc(t, dir, "use", short)
+
+	out := mustBfc(t, dir, "prime")
+	want := "### Questions to the AI\n\n" +
+		"- " + q + ": Does AC-1 cover expired cards?\n  Answer it: run `bfc prime thread " + q + "` and follow it.\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing\n%s\nin\n%s", want, out)
+	}
+	if strings.Contains(out, "bfc prime thread "+toBen) {
+		t.Errorf("a Question to ben is listed for the AI:\n%s", out)
+	}
+
+	setEnv(t, agentEnv, "1")
+	mustBfc(t, dir, "reply", q, "-m", "Yes.")
+	setEnv(t, agentEnv, "")
+	if out := mustBfc(t, dir, "prime"); strings.Contains(out, "Questions to the AI") || strings.Contains(out, "bfc prime thread "+q) {
+		t.Errorf("an answered Question to ai is still listed:\n%s", out)
+	}
+}

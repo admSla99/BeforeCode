@@ -60,6 +60,7 @@ func runTUI(cmd *cobra.Command) error {
 	opts := tuiOptions(cmd)
 	opts.Grill = &tuiGrill{cmd: cmd}
 	opts.Implement = &tuiImplement{cmd: cmd}
+	opts.Thread = &tuiThread{cmd: cmd}
 	opts.Watcher = &tuiWatcher{cmd: cmd}
 	app := tui.NewApp(&tuiPlans{cmd: cmd}, &tuiSyncer{cmd: cmd}, opts)
 	_, err := tea.NewProgram(app, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout())).Run()
@@ -292,7 +293,7 @@ func tuiMessages(msgs []core.Message, plan []byte) []tui.MessageRow {
 			by = p.Author.Email
 		}
 		row := tui.MessageRow{
-			ID: p.ID.String(), Depth: p.Depth, By: throughAgent(orDash(by), p.Agent), At: p.At.Local(),
+			ID: p.ID.String(), Depth: p.Depth, By: throughAgent(orDash(by), p.Agent), AI: p.Agent != "", At: p.At.Local(),
 			To: p.To, Ref: p.Ref, Stale: core.StaleRef(p.Ref, plan),
 			Question: p.IsQuestion(), Answered: p.Answered, Body: p.Body,
 		}
@@ -364,36 +365,45 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 
 // Ask writes a Message on the plan with writeMessage, as bfc ask does, with
 // the addressees and ref checked the same way.
-func (p *tuiPlans) Ask(ctx context.Context, shortID string, to []string, ref, body string) error {
+func (p *tuiPlans) Ask(ctx context.Context, shortID string, to []string, ref, body string) (string, error) {
 	m, err := newMessage(to, ref)
 	if err != nil {
-		return err
+		return "", err
 	}
 	m.Body = body
 	s, err := openPlans(p.cmd, forWriting)
 	if err != nil {
-		return err
+		return "", err
 	}
 	v, err := resolvePlan(ctx, s, shortID)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = writeMessage(p.cmd, s, v, "ask", m, false)
-	return err
+	if m, err = writeMessage(p.cmd, s, v, "ask", m, false); err != nil {
+		return "", err
+	}
+	return m.ID.String(), nil
 }
 
-// Reply writes a reply with writeMessage, as bfc reply does.
-func (p *tuiPlans) Reply(_ context.Context, messageID, body string) error {
+// Reply writes a reply with writeMessage, as bfc reply [--to] does.
+func (p *tuiPlans) Reply(_ context.Context, messageID string, to []string, body string) (string, error) {
 	id, err := ulid.ParseStrict(messageID)
 	if err != nil {
-		return fmt.Errorf("%q is not the ULID of a Message", messageID)
+		return "", fmt.Errorf("%q is not the ULID of a Message", messageID)
+	}
+	r, err := newMessage(to, "")
+	if err != nil {
+		return "", err
 	}
 	s, err := openPlans(p.cmd, forWriting)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, _, err = writeReply(p.cmd, s, id, body, false)
-	return err
+	_, m, err := writeReply(p.cmd, s, id, r.To, body, false)
+	if err != nil {
+		return "", err
+	}
+	return m.ID.String(), nil
 }
 
 // tuiWatcher is the Watcher of the TUI: it reads the tip of the local Plans

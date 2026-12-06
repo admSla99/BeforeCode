@@ -329,10 +329,10 @@ func TestTUIAdapterAskWritesLikeBfcAsk(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := draftWithPlan(t)
 	p, ctx := reviewAdapter(t, dir), context.Background()
-	if err := p.Ask(ctx, short, nil, "plan.md#affected-areas", "Is checkout/ in it?"); err != nil {
+	if _, err := p.Ask(ctx, short, nil, "plan.md#affected-areas", "Is checkout/ in it?"); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Ask(ctx, short, []string{"ben@example.com", "AI"}, "", "Ready?"); err != nil {
+	if _, err := p.Ask(ctx, short, []string{"ben@example.com", "AI"}, "", "Ready?"); err != nil {
 		t.Fatal(err)
 	}
 	msgs := showMessages(t, dir, short)
@@ -354,14 +354,14 @@ func TestTUIAdapterAskRefusesLikeBfcAsk(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := draftWithPlan(t)
 	p, ctx := reviewAdapter(t, dir), context.Background()
-	if err := p.Ask(ctx, short, []string{"jana"}, "", "Hi"); err == nil || !strings.Contains(err.Error(), "neither an email address nor ai") {
+	if _, err := p.Ask(ctx, short, []string{"jana"}, "", "Hi"); err == nil || !strings.Contains(err.Error(), "neither an email address nor ai") {
 		t.Errorf("invalid to: %v", err)
 	}
-	if err := p.Ask(ctx, short, nil, "plan.md#Not An Anchor", "Hi"); err == nil {
+	if _, err := p.Ask(ctx, short, nil, "plan.md#Not An Anchor", "Hi"); err == nil {
 		t.Error("an invalid ref was accepted")
 	}
 	mustBfc(t, dir, "close", short)
-	if err := p.Ask(ctx, short, nil, "", "Hi"); err == nil {
+	if _, err := p.Ask(ctx, short, nil, "", "Hi"); err == nil {
 		t.Error("a closed plan took a Message")
 	}
 	if msgs := showMessages(t, dir, short); len(msgs) != 0 {
@@ -378,7 +378,7 @@ func TestTUIAdapterReplyWritesLikeBfcReply(t *testing.T) {
 	q := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", adaP.Email, "-m", "Which card?"))
 	as(t, dir, adaP)
 	p := reviewAdapter(t, dir)
-	if err := p.Reply(context.Background(), q, "A Visa one."); err != nil {
+	if _, err := p.Reply(context.Background(), q, nil, "A Visa one."); err != nil {
 		t.Fatal(err)
 	}
 	msgs := showMessages(t, dir, short)
@@ -388,7 +388,7 @@ func TestTUIAdapterReplyWritesLikeBfcReply(t *testing.T) {
 	if msgs[0].Answered == nil || !*msgs[0].Answered {
 		t.Errorf("the Question is not answered: %+v", msgs[0])
 	}
-	if err := p.Reply(context.Background(), "nope", "x"); err == nil {
+	if _, err := p.Reply(context.Background(), "nope", nil, "x"); err == nil {
 		t.Error("a reply to no ULID was accepted")
 	}
 }
@@ -446,5 +446,44 @@ func TestTUIWatcherReadsTheTipOfThePlansRef(t *testing.T) {
 	none.SetContext(inPlace(t, empty))
 	if tip, err := (&tuiWatcher{cmd: none}).Tip(ctx); tip != "" || err != nil {
 		t.Errorf("without a Plans ref Tip = %q, %v; want \"\", nil", tip, err)
+	}
+}
+
+// bfc-mraj AC-7, AC-9: Ask and Reply return the ULID they wrote; a reply
+// with addressees asks in the Thread like bfc reply --to; the Discussion
+// marks the Messages an agent wrote.
+func TestTUIAdapterAsksTheAIInTheThread(t *testing.T) {
+	t.Parallel()
+	dir, short, id := draftWithPlan(t)
+	p, ctx := reviewAdapter(t, dir), context.Background()
+	q, err := p.Ask(ctx, short, []string{"ai"}, "", "Why EUR?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setEnv(t, agentEnv, "1")
+	a := strings.TrimSpace(mustBfc(t, dir, "reply", q, "-m", "The shop sells in EUR."))
+	setEnv(t, agentEnv, "")
+	f, err := p.Reply(ctx, a, []string{"ai"}, "And later USD?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := message(t, dir, id, f); m.ReplyTo != a || strings.Join(m.To, ",") != "ai" || m.Agent != "" {
+		t.Errorf("reply to the AI: %+v", m)
+	}
+	if _, err := p.Reply(ctx, a, []string{"jana"}, "x"); err == nil {
+		t.Error("an invalid addressee was accepted")
+	}
+	d, err := p.Detail(ctx, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ai []string
+	for _, r := range d.Messages {
+		if r.AI {
+			ai = append(ai, r.ID)
+		}
+	}
+	if len(d.Messages) != 3 || strings.Join(ai, ",") != a {
+		t.Errorf("Messages marked as the AI's: %v of %+v", ai, d.Messages)
 	}
 }

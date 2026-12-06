@@ -55,6 +55,9 @@ type AppOptions struct {
 	// Implement starts an agent on the Tasks of a plan; nil leaves the
 	// actions of the tasks tab out (ADR 0020).
 	Implement Implementer
+	// Thread answers Questions to ai in the Discussion; nil leaves the
+	// AI's turns out.
+	Thread ThreadTurns
 	// Watcher reads the tip of the local Plans ref; nil leaves watching
 	// out.
 	Watcher Watcher
@@ -261,10 +264,14 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Err == nil {
 			m.sync, start = m.sync.localChange()
 		}
+	case AITurnEndedMsg:
+		if msg.Answered {
+			m.sync, start = m.sync.localChange()
+		}
 	case openPlanMsg:
 		d := NewPlanDetail(m.plans, msg.shortID)
 		d.canGrill = m.opts.Grill != nil
-		d.implement, d.run = m.opts.Implement, m.run
+		d.implement, d.run, d.thread = m.opts.Implement, m.run, m.opts.Thread
 		next, _ := d.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		d = next.(PlanDetailScreen)
 		m.detail = &d
@@ -384,7 +391,7 @@ func (m *App) forward(msg tea.Msg) []tea.Cmd {
 		toInbox, toList, toDetail, toGrill = true, false, false, false
 	case plansLoadedMsg, PlanCreatedMsg:
 		toInbox, toList, toDetail, toGrill = false, true, false, false
-	case detailLoadedMsg, reviewDoneMsg, PlanEditedMsg, MessageWrittenMsg:
+	case detailLoadedMsg, reviewDoneMsg, PlanEditedMsg, MessageWrittenMsg, aiTurnStartedMsg, aiTurnEventMsg, AITurnEndedMsg:
 		toInbox, toList, toDetail, toGrill = false, false, m.detail != nil, false
 	case grillLoadedMsg, grillEventMsg, grillStartedMsg, grillAnsweredMsg, grillTickMsg, reloadGrillMsg:
 		toInbox, toList, toDetail = false, false, false

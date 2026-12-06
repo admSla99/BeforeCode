@@ -54,11 +54,13 @@ type PlanDetailScreen struct {
 	msgStart []int
 	// compose is the step of a Message being written on the discussion
 	// tab: the ref picker (refAt selected), the to line, then the text.
-	// replyID and replyBy name the Message a reply answers.
+	// replyID and replyBy name the Message a reply answers; replyAI is set
+	// when the AI wrote it, so that the reply asks the AI again.
 	compose          composeStep
 	refAt            int
 	to, text         string
 	replyID, replyBy string
+	replyAI          bool
 	// wrote is set after a Message was written here, so that the reload
 	// that shows it does not announce it as new.
 	wrote bool
@@ -68,6 +70,10 @@ type PlanDetailScreen struct {
 	implement Implementer
 	confirm   *ImplementRun
 	run       implementStatus
+	// thread answers Questions to ai, set by the app (nil leaves the AI
+	// out); turn is its turn on this plan.
+	thread ThreadTurns
+	turn   aiTurn
 }
 
 // newMessages counts the Messages of next that prev does not have.
@@ -141,6 +147,9 @@ func (m PlanDetailScreen) Init() tea.Cmd { return m.load }
 
 // Update handles a message.
 func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if next, cmd, ok := m.updateTurn(msg); ok {
+		return next, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -190,8 +199,16 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = "Message written."
 		if msg.Err != nil {
 			m.status = msg.Err.Error()
+			return m, m.load
 		}
-		return m, m.load
+		if !msg.AskedAI || m.thread == nil {
+			return m, m.load
+		}
+		if m.turn.running {
+			m.status = "Message written. The AI is busy; press A on the Question later."
+			return m, m.load
+		}
+		return m, tea.Batch(m.load, m.startTurn(msg.ID))
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	}
@@ -231,6 +248,9 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.review(a, reason)
 	}
+	if next, cmd, ok := m.pressTurn(msg); ok {
+		return next, cmd
+	}
 	if m.doc == DocTasks {
 		if next, cmd, ok := m.pressTasks(msg); ok {
 			return next, cmd
@@ -243,8 +263,10 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case key.Matches(msg, m.keys.Quit):
+		m.stopTurn()
 		return m, tea.Quit
 	case key.Matches(msg, m.keys.Back):
+		m.stopTurn() // leaving the plan stops its turn
 		return m, func() tea.Msg { return backMsg{} }
 	case key.Matches(msg, m.keys.SwitchDoc):
 		m.doc, m.handoffs = m.doc.next(), false
@@ -389,8 +411,13 @@ func (m PlanDetailScreen) pressDiscussion(msg tea.KeyPressMsg) (_ tea.Model, _ t
 		m.msgAt = min(m.msgAt+1, n-1)
 	case key.Matches(msg, m.keys.Reply) && n > 0 && m.writable():
 		r := m.detail.Messages[min(m.msgAt, n-1)]
-		m.compose, m.replyID, m.replyBy, m.status = composeText, r.ID, r.By, ""
+		m.compose, m.replyID, m.replyBy, m.replyAI, m.status = composeText, r.ID, r.By, r.AI && m.thread != nil, ""
 		return m, nil, true
+	case key.Matches(msg, m.keys.AskAI) && m.canAskAI():
+		cmd := m.startTurn(m.detail.Messages[min(m.msgAt, n-1)].ID)
+		m.rendered = ""
+		m.refresh()
+		return m, cmd, true
 	case key.Matches(msg, m.keys.NewMessage) && m.writable():
 		m.compose, m.refAt, m.replyID, m.status = composeRef, 0, "", ""
 		if len(m.detail.Refs) == 0 {
@@ -452,7 +479,7 @@ func (m PlanDetailScreen) pressCompose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 
 // endCompose leaves writing a Message.
 func (m *PlanDetailScreen) endCompose() {
-	m.compose, m.to, m.text, m.replyID, m.replyBy = composeNone, "", "", "", ""
+	m.compose, m.to, m.text, m.replyID, m.replyBy, m.replyAI = composeNone, "", "", "", "", false
 }
 
 // composeRef is the ref of the new Message, "" for the whole plan.
@@ -479,10 +506,20 @@ func (m PlanDetailScreen) addressees() []string {
 func (m PlanDetailScreen) write(body string) tea.Cmd {
 	plans, short := m.plans, m.shortID
 	if id := m.replyID; id != "" {
-		return func() tea.Msg { return MessageWrittenMsg{Err: plans.Reply(context.Background(), id, body)} }
+		var to []string
+		if m.replyAI {
+			to = []string{core.AI}
+		}
+		return func() tea.Msg {
+			rid, err := plans.Reply(context.Background(), id, to, body)
+			return MessageWrittenMsg{ID: rid, AskedAI: asksAI(to), Err: err}
+		}
 	}
 	to, ref := m.addressees(), m.composeRef()
-	return func() tea.Msg { return MessageWrittenMsg{Err: plans.Ask(context.Background(), short, to, ref, body)} }
+	return func() tea.Msg {
+		id, err := plans.Ask(context.Background(), short, to, ref, body)
+		return MessageWrittenMsg{ID: id, AskedAI: asksAI(to), Err: err}
+	}
 }
 
 // composeLines are the lines of the Message being written, above the
@@ -511,6 +548,9 @@ func (m PlanDetailScreen) composeLines() []string {
 // textPrompt says what the text line writes: a reply, a Question with its
 // addressees, or a Message about its ref.
 func (m PlanDetailScreen) textPrompt() string {
+	if m.replyID != "" && m.replyAI {
+		return "Question to ai: "
+	}
 	if m.replyID != "" {
 		return "Reply to " + m.replyBy + ": "
 	}
@@ -581,7 +621,8 @@ func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
 
 // footer returns the lines below the document.
 func (m PlanDetailScreen) footer() []string {
-	lines := append(m.composeLines(), m.implementLines()...)
+	lines := append(m.composeLines(), m.turnLines()...)
+	lines = append(lines, m.implementLines()...)
 	switch m.typing {
 	case ActionRequestChanges:
 		lines = append(lines, "Reason: "+m.reason+"▌  "+styleDim.Render("(enter: request changes, esc: cancel)"))
@@ -654,8 +695,11 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 	if m.doc == DocDiscussion {
 		if len(m.detail.Messages) > 0 {
 			keys = append(keys, m.keys.Up)
-			if m.writable() {
+			if m.writable() && !m.turn.over() {
 				keys = append(keys, m.keys.Reply)
+			}
+			if m.canAskAI() {
+				keys = append(keys, m.keys.AskAI)
 			}
 		}
 		if m.writable() {
@@ -675,6 +719,12 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 	}
 	if m.doc.Editable() || m.handoffs {
 		keys = append(keys, m.keys.Scroll)
+	}
+	switch {
+	case m.turn.running:
+		return append(keys, m.keys.StopTurn, m.keys.Quit)
+	case m.turn.over():
+		return append(append([]key.Binding{m.keys.AskAgain}, keys...), m.keys.Dismiss, m.keys.Quit)
 	}
 	return append(keys, m.keys.Back, m.keys.Quit)
 }
@@ -856,9 +906,17 @@ func (m PlanDetailScreen) renderDiscussion() (string, []int) {
 	at := min(m.msgAt, len(msgs)-1)
 	var lines []string
 	starts := make([]int, len(msgs))
+	// The turn's text goes under the Thread of its Question.
+	turnDepth, inTurn := -1, false
 	for i, r := range msgs {
 		if i > 0 && r.Depth == 0 {
+			if inTurn {
+				lines, inTurn = append(lines, m.turnUnder(turnDepth)...), false
+			}
 			lines = append(lines, "")
+		}
+		if m.turn.question != "" && r.ID == m.turn.question {
+			turnDepth, inTurn = r.Depth, true
 		}
 		starts[i] = len(lines)
 		indent := strings.Repeat("  ", r.Depth)
@@ -873,6 +931,9 @@ func (m PlanDetailScreen) renderDiscussion() (string, []int) {
 		for _, l := range wrap(r.Body, m.width-len(body)) {
 			lines = append(lines, body+l)
 		}
+	}
+	if inTurn {
+		lines = append(lines, m.turnUnder(turnDepth)...)
 	}
 	return strings.Join(lines, "\n"), starts
 }

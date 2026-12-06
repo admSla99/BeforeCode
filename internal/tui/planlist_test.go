@@ -84,11 +84,11 @@ func (f *fakePlans) Edit(string, Doc) tea.Cmd { return nil }
 func (f *fakePlans) Review(context.Context, string, ReviewAction, string) error {
 	return errors.New("not in the list tests")
 }
-func (f *fakePlans) Ask(context.Context, string, []string, string, string) error {
-	return errors.New("not in the list tests")
+func (f *fakePlans) Ask(context.Context, string, []string, string, string) (string, error) {
+	return "", errors.New("not in the list tests")
 }
-func (f *fakePlans) Reply(context.Context, string, string) error {
-	return errors.New("not in the list tests")
+func (f *fakePlans) Reply(context.Context, string, []string, string) (string, error) {
+	return "", errors.New("not in the list tests")
 }
 
 func at(day, hour int) time.Time { return time.Date(2026, 11, day, hour, 0, 0, 0, time.UTC) }

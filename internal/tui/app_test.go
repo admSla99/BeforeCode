@@ -64,8 +64,10 @@ type fakeTeam struct {
 	reviews  []string // "action shortID reason"
 	edits    []string // "shortID doc"
 	reviewFn func(a ReviewAction) error
-	// asks are "shortID to=… ref=… body", replies "messageID body"; writeFn,
-	// when set, is the result of Ask and Reply.
+	// asks are "shortID to=… ref=… body", replies "messageID body", or
+	// "messageID to=… body" for a reply that asks; writeFn, when set, is the
+	// result of Ask and Reply. Each write returns the ULID written, numbered
+	// from 01M8CPYR6YG0RYMTJFTTYP8W01.
 	asks, replies []string
 	writeFn       func() error
 	noChange      bool // the editor closes without a change
@@ -166,24 +168,32 @@ func (f *fakeTeam) Review(_ context.Context, shortID string, a ReviewAction, rea
 	return nil
 }
 
-func (f *fakeTeam) Ask(_ context.Context, shortID string, to []string, ref, body string) error {
+func (f *fakeTeam) Ask(_ context.Context, shortID string, to []string, ref, body string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asks = append(f.asks, fmt.Sprintf("%s to=%s ref=%s %s", shortID, strings.Join(to, ","), ref, body))
-	if f.writeFn != nil {
-		return f.writeFn()
-	}
-	return nil
+	return f.written()
 }
 
-func (f *fakeTeam) Reply(_ context.Context, messageID, body string) error {
+func (f *fakeTeam) Reply(_ context.Context, messageID string, to []string, body string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.replies = append(f.replies, messageID+" "+body)
-	if f.writeFn != nil {
-		return f.writeFn()
+	if len(to) > 0 {
+		f.replies = append(f.replies, messageID+" to="+strings.Join(to, ",")+" "+body)
+	} else {
+		f.replies = append(f.replies, messageID+" "+body)
 	}
-	return nil
+	return f.written()
+}
+
+// written is the result of a write, with mu held.
+func (f *fakeTeam) written() (string, error) {
+	if f.writeFn != nil {
+		if err := f.writeFn(); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("01M8CPYR6YG0RYMTJFTTYP8W%02d", len(f.asks)+len(f.replies)), nil
 }
 
 func (f *fakeTeam) Sync(context.Context) SyncResult {

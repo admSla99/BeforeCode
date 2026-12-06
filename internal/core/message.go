@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -342,4 +343,27 @@ func CheckOpenQuestions(st Status, open []Message) error {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
+}
+
+// Thread returns the Messages of the Thread that holds the Message with
+// this ULID, as Discussion gives them, oldest first; nil when msgs has no
+// such Message.
+func Thread(msgs []Message, id ulid.ULID) []DiscussionMessage {
+	var thread []DiscussionMessage
+	found := false
+	for _, p := range Discussion(msgs) {
+		if p.Depth == 0 {
+			if found {
+				break
+			}
+			thread = thread[:0]
+		}
+		thread = append(thread, p)
+		found = found || p.ID == id
+	}
+	if !found {
+		return nil
+	}
+	slices.SortFunc(thread, func(a, b DiscussionMessage) int { return a.ID.Compare(b.ID) })
+	return thread
 }

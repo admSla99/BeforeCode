@@ -67,7 +67,11 @@ type detailKeys struct {
 	// CopyPrompt and Implement start an agent on the Tasks from the tasks
 	// tab; Start confirms the run (ADR 0020).
 	CopyPrompt, Implement, Start key.Binding
-	Review                       map[ReviewAction]key.Binding
+	// AskAI starts the AI's turn on an open Question to ai in the
+	// discussion; StopTurn stops it, and after a turn without an answer
+	// AskAgain starts it again and Dismiss forgets it.
+	AskAI, StopTurn, AskAgain, Dismiss key.Binding
+	Review                             map[ReviewAction]key.Binding
 }
 
 func newDetailKeys() detailKeys {
@@ -85,6 +89,10 @@ func newDetailKeys() detailKeys {
 		CopyPrompt: key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "copy prompt")),
 		Implement:  key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "implement")),
 		Start:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "start")),
+		AskAI:      key.NewBinding(key.WithKeys("A"), key.WithHelp("A", "ask ai")),
+		StopTurn:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "stop ai")),
+		AskAgain:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "ask ai again")),
+		Dismiss:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "dismiss")),
 		Edit:       key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		Grill:      key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "grill")),
 		// The viewport handles scrolling; this binding only shows in help.

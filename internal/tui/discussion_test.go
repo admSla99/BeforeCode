@@ -21,7 +21,7 @@ func discussionMessages() []MessageRow {
 		{ID: "01M8CPYR6YG0RYMTJFTTYP8PA3", Depth: 2, By: "Peter", At: msgAt(21, 5), Body: "Agreed."},
 		{ID: "01M8CPYR6YG0RYMTJFTTYP8PB1", By: "Jana Nováková", At: msgAt(21, 10), To: []string{"ai"}, Ref: "plan.md#rollout", Stale: true,
 			Question: true, Answered: true, Body: "Which regions switch first?"},
-		{ID: "01M8CPYR6YG0RYMTJFTTYP8PB2", Depth: 1, By: "Jana Nováková (through claude-code)", At: msgAt(21, 12),
+		{ID: "01M8CPYR6YG0RYMTJFTTYP8PB2", Depth: 1, By: "Jana Nováková (through claude-code)", AI: true, At: msgAt(21, 12),
 			Body: "Germany and Austria, then the rest of the EU once the error rate stays below 1% for a week."},
 	}
 }

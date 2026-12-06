@@ -23,6 +23,7 @@ var primeTopics = map[string]func(cmd *cobra.Command, args []string) error{
 	"plan":      runPrimePlan,
 	"check":     runPrimeCheck,
 	"implement": runPrimeImplement,
+	"thread":    runPrimeThread,
 }
 
 func newPrimeCmd() *cobra.Command {
@@ -36,7 +37,7 @@ The output is capped at 8 kB. bfc prime reads only this clone and never
 fails over plans: what it cannot show it says.
 
 A topic as the first argument prints the instructions for one task instead:
-check, grill, implement or plan.`,
+check, grill, implement, plan, or thread <message-ULID>.`,
 		Args: cobra.MaximumNArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -314,8 +315,27 @@ func writePlanHeader(b *strings.Builder, v primeView, doc string) {
 			return fmt.Sprintf("- %s to %s%s: %s", q.ID, strings.Join(q.To, ", "), refSuffix(q.Ref), firstLine(q.Body))
 		}, fmt.Sprintf("`bfc show %s --json`", p.ShortID))
 	}
+	writeQuestionsToAI(b, v)
 	writePrimeTasks(b, v)
 	fmt.Fprintf(b, "\n### %s\n\n", doc)
+}
+
+// writeQuestionsToAI lists the plan's open Questions to ai, each with the
+// command that prints how to answer it.
+func writeQuestionsToAI(b *strings.Builder, v primeView) {
+	var toAI []core.Message
+	for _, q := range v.Open {
+		if slices.Contains(q.To, core.AI) {
+			toAI = append(toAI, q)
+		}
+	}
+	if len(toAI) == 0 {
+		return
+	}
+	b.WriteString("\n### Questions to the AI\n\n")
+	writeList(b, toAI, func(q core.Message) string {
+		return fmt.Sprintf("- %s: %s\n  Answer it: run `bfc prime thread %s` and follow it.", q.ID, firstLine(q.Body), q.ID)
+	}, fmt.Sprintf("`bfc show %s --json`", v.Plan.ShortID))
 }
 
 // writePrimeTasks lists the Tasks of the plan with their state and holder,

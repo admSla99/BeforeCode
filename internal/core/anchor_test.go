@@ -76,3 +76,23 @@ func TestStaleRefWithoutTheHeading(t *testing.T) {
 		t.Error("plan.md#AC-3 is not stale in a plan without AC-3")
 	}
 }
+
+// bfc-mraj AC-2: the text a ref plan.md#<anchor> points to is its heading
+// and everything up to the next heading of the same or a higher level.
+func TestSectionIsTheHeadingWithItsText(t *testing.T) {
+	for _, c := range []struct{ anchor, want string }{
+		{"context", "## Context\n\nText."},
+		{"affected-areas", "## Affected areas\n\n```\n## Not a heading\n```\n\n<!--\n## Hidden\n-->\n\n### What's left: `bfc` & the TUI!"},
+		{"whats-left-bfc--the-tui", "### What's left: `bfc` & the TUI!"},
+		{"notes-1", "## Notes"},
+		{"acceptance-criteria", "## Acceptance criteria\n\n- AC-1: One.\n- AC-2: Two."},
+		{"gone", ""},
+	} {
+		if got, _ := core.Section([]byte(anchorPlan), c.anchor); got != c.want {
+			t.Errorf("Section(%q) = %q, want %q", c.anchor, got, c.want)
+		}
+	}
+	if _, ok := core.Section([]byte(anchorPlan), "gone"); ok {
+		t.Error("a missing anchor was found")
+	}
+}
