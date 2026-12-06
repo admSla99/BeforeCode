@@ -310,6 +310,10 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.sync, start = m.sync.localChange()
 		}
+	case claimDoneMsg:
+		if msg.err == nil {
+			m.sync, start = m.sync.localChange()
+		}
 	case MessageWrittenMsg:
 		if msg.Err == nil {
 			m.sync, start = m.sync.localChange()
@@ -468,7 +472,7 @@ func (m *App) forward(msg tea.Msg) []tea.Cmd {
 	switch msg.(type) {
 	case tea.WindowSizeMsg:
 		toInbox, toList, toDetail = true, true, m.detail != nil
-	case inboxLoadedMsg:
+	case inboxLoadedMsg, claimDoneMsg:
 		toInbox, toList, toDetail, toGrill = true, false, false, false
 	case plansLoadedMsg, PlanCreatedMsg:
 		toInbox, toList, toDetail, toGrill = false, true, false, false

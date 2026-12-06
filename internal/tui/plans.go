@@ -38,9 +38,21 @@ type Plans interface {
 	// does; with addressees in to, the reply is also a Question (bfc reply
 	// --to). It returns the ULID of the reply.
 	Reply(ctx context.Context, messageID string, to []string, body string) (string, error)
-	// Inbox returns what waits on the current user, as bfc inbox does. It
-	// returns a *NotSetUpError when the repository has no Plans ref.
-	Inbox(ctx context.Context) (core.Waiting, error)
+	// Inbox returns what waits on the current user, as bfc inbox does, and
+	// their work (core.WorkOf). It returns a *NotSetUpError when the
+	// repository has no Plans ref.
+	Inbox(ctx context.Context) (InboxData, error)
+	// Claim takes the Task of the plan as the current user, the way
+	// bfc claim does; a Claim that loses fails with its error.
+	Claim(ctx context.Context, shortID, task string) error
+}
+
+// InboxData is what the Inbox shows: what waits on the current user (Me)
+// and their work.
+type InboxData struct {
+	Me      core.Person
+	Waiting core.Waiting
+	Work    core.Work
 }
 
 // PlanRow is what the plan list shows of one Plan.

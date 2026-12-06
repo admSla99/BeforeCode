@@ -397,10 +397,11 @@ func TestTUIAdapterReplyWritesLikeBfcReply(t *testing.T) {
 func TestTUIAdapterInboxIsWhatBfcInboxLists(t *testing.T) {
 	t.Parallel()
 	dir, mine, theirs, _, question := inboxFixture(t)
-	w, err := adapterIn(t, dir).Inbox(context.Background())
+	in, err := adapterIn(t, dir).Inbox(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
+	w := in.Waiting
 	if len(w.Findings) != 2 || w.Findings[0].ShortID != mine || len(w.Reviews) != 1 || w.Reviews[0].ShortID != theirs ||
 		len(w.Questions) != 1 || w.Questions[0].Message.ID.String() != question {
 		t.Errorf("waiting = %+v", w)

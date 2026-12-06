@@ -7,16 +7,20 @@ import (
 	"github.com/oklog/ulid/v2"
 )
 
-// PlanWork is what WaitingOn needs to know of one plan: its status, its
-// Messages in ULID order and the check that counts for each pull request
-// (PullRequestChecks).
+// PlanWork is what WaitingOn and WorkOf need to know of one plan: its
+// status, its Messages in ULID order and the check that counts for each
+// pull request (PullRequestChecks); for WorkOf also its labels, plan.md
+// and the Handoffs of its Paused Tasks.
 type PlanWork struct {
 	ID       ulid.ULID
 	ShortID  string
 	Title    string
+	Labels   []string
 	Status   Status
 	Messages []Message
 	Checks   []PullRequestCheck
+	Plan     []byte    // plan.md
+	Handoffs []Handoff // at least the latest Handoff of each Paused Task
 }
 
 // PlanRef names a plan in a list.

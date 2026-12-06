@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,6 +81,28 @@ func gatherWaiting(ctx context.Context, s *store.Store, me core.Person, views []
 		work = append(work, core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Messages: msgs, Checks: checks})
 	}
 	return core.WaitingOn(me, work)
+}
+
+// gatherWork returns the work of me among the plans (core.WorkOf), with
+// the Handoffs of the plans that have a Paused Task. A plan whose Handoffs
+// cannot be read is left out, as in gatherWaiting.
+func gatherWork(ctx context.Context, s *store.Store, me core.Person, views []index.Plan) core.Work {
+	var work []core.PlanWork
+	for _, v := range views {
+		if !core.Waits(v.Status.State) {
+			continue
+		}
+		pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Labels: v.Labels, Status: v.Status, Plan: v.Plan}
+		if slices.ContainsFunc(slices.Collect(maps.Values(v.Status.Tasks)), func(ts core.TaskStatus) bool { return ts.State == core.TaskPaused }) {
+			hs, err := readHandoffs(ctx, s, v.ID)
+			if err != nil {
+				continue
+			}
+			pw.Handoffs = hs
+		}
+		work = append(work, pw)
+	}
+	return core.WorkOf(me, work)
 }
 
 // printInbox prints the three lists, each with a heading and a count, or

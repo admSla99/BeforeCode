@@ -102,11 +102,17 @@ func (f *fakeTeam) Load(ctx context.Context) ([]PlanRow, error) {
 	return f.plans.Load(ctx)
 }
 
-func (f *fakeTeam) Inbox(ctx context.Context) (core.Waiting, error) {
+func (f *fakeTeam) Inbox(ctx context.Context) (InboxData, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.loads++
 	return f.plans.Inbox(ctx)
+}
+
+func (f *fakeTeam) Claim(ctx context.Context, shortID, task string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.plans.Claim(ctx, shortID, task)
 }
 
 // Tip is the fake Watcher.
@@ -228,7 +234,7 @@ func startApp(t *testing.T, f *fakeTeam) *teatest.TestModel {
 // plan list.
 func toPlanList(t *testing.T, tm *teatest.TestModel) {
 	t.Helper()
-	waitFor(t, tm, "what waits on you")
+	waitFor(t, tm, "Ready for you")
 	send(tm, "tab")
 	waitFor(t, tm, "IN-REVIEW")
 }

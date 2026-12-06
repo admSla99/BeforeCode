@@ -123,15 +123,28 @@ func (p *tuiPlans) Load(ctx context.Context) ([]tui.PlanRow, error) {
 	return plans, nil
 }
 
-// Inbox returns what waits on the current user, as bfc inbox lists it, or
-// a *tui.NotSetUpError.
-func (p *tuiPlans) Inbox(ctx context.Context) (core.Waiting, error) {
+// Inbox returns what waits on the current user, as bfc inbox lists it,
+// and their work (core.WorkOf), or a *tui.NotSetUpError.
+func (p *tuiPlans) Inbox(ctx context.Context) (tui.InboxData, error) {
 	s, err := p.open()
 	if err != nil {
-		return core.Waiting{}, err
+		return tui.InboxData{}, err
 	}
-	_, w, err := loadWaiting(ctx, s)
-	return w, err
+	me, err := currentUser(ctx, s)
+	if err != nil {
+		return tui.InboxData{}, err
+	}
+	views, err := loadPlansWithDocuments(ctx, s)
+	if err != nil {
+		return tui.InboxData{}, err
+	}
+	return tui.InboxData{Me: me, Waiting: gatherWaiting(ctx, s, me, views), Work: gatherWork(ctx, s, me, views)}, nil
+}
+
+// Claim takes the Task as the current user with the code of bfc claim.
+func (p *tuiPlans) Claim(ctx context.Context, shortID, task string) error {
+	_, _, err := claimTask(ctx, p.cmd, shortID, task)
+	return err
 }
 
 // NewPlan runs bfc new with the title, which opens the editor on intent.md
