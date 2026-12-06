@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"crypto/rand"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +91,63 @@ func TestEventIDsOfOneWriteIncrease(t *testing.T) {
 				prev = id
 			}
 		})
+	}
+}
+
+// skewPlan is the plan of the CheckCounted tests.
+var skewPlan = ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C4D")
+
+func skewEvent(id string, typ core.EventType) core.Event {
+	e := core.Event{
+		ID: ulid.MustParseStrict(id), Type: typ, Plan: skewPlan, At: wallClock,
+		Author: core.Person{Name: "Ada", Email: "ada@example.com"},
+	}
+	if typ == core.Created {
+		e.ShortID = "bfc-5v7x"
+	}
+	return e
+}
+
+// AC-5: an Event that counts passes.
+func TestCheckCountedPassesAnEventThatCounts(t *testing.T) {
+	t.Parallel()
+	es := []core.Event{
+		skewEvent("01JD3K8Q2W5V7X9Y0Z1A2B3C4D", core.Created),
+		skewEvent("01JD3K8Q2X5V7X9Y0Z1A2B3C4D", core.Submitted),
+	}
+
+	if err := core.CheckCounted("bfc-5v7x", es, "", es[1].ID); err != nil {
+		t.Errorf("CheckCounted = %v, want nil", err)
+	}
+}
+
+// AC-5: a skipped Event fails with the Short ID, the Event type and bfc
+// doctor.
+func TestCheckCountedFailsASkippedEvent(t *testing.T) {
+	t.Parallel()
+	es := []core.Event{
+		skewEvent("01JD3K8Q2W5V7X9Y0Z1A2B3C4D", core.Created),
+		skewEvent("01JD3K8Q2X5V7X9Y0Z1A2B3C4D", core.Closed),
+		skewEvent("01JD3K8Q2Y5V7X9Y0Z1A2B3C4D", core.Submitted),
+	}
+
+	err := core.CheckCounted("bfc-5v7x", es, "", es[2].ID)
+
+	want := "the submitted Event of bfc-5v7x was written but does not count; run bfc doctor"
+	if err == nil || err.Error() != want {
+		t.Errorf("CheckCounted = %v, want %q", err, want)
+	}
+}
+
+// An Event that is not among the plan's Events after writing does not
+// count either.
+func TestCheckCountedFailsAMissingEvent(t *testing.T) {
+	t.Parallel()
+	es := []core.Event{skewEvent("01JD3K8Q2W5V7X9Y0Z1A2B3C4D", core.Created)}
+
+	err := core.CheckCounted("bfc-5v7x", es, "", ulid.MustParseStrict("01JD3K8Q2X5V7X9Y0Z1A2B3C4D"))
+
+	if err == nil || !strings.Contains(err.Error(), "bfc-5v7x") || !strings.Contains(err.Error(), "run bfc doctor") {
+		t.Errorf("CheckCounted = %v, want an error naming bfc-5v7x and bfc doctor", err)
 	}
 }

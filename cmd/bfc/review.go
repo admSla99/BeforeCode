@@ -242,6 +242,10 @@ func writeReview(ctx context.Context, s *store.Store, query string, typ core.Eve
 	if _, err := s.Write(ctx, "bfc "+action.command+" "+v.ShortID, files); err != nil {
 		return index.Plan{}, err
 	}
+	afterWrite(ctx)
+	if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
+		return index.Plan{}, err
+	}
 
 	after, err := loadPlan(ctx, s, v.ID)
 	after.ShortID = v.ShortID

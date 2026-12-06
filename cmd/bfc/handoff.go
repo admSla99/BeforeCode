@@ -102,6 +102,10 @@ func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool)
 	if _, err := s.Write(ctx, fmt.Sprintf("bfc handoff %s %s", v.ShortID, task), files); err != nil {
 		return err
 	}
+	afterWrite(ctx)
+	if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
+		return err
+	}
 	stored, err := core.ParseHandoff(h.ID, data)
 	if err != nil {
 		return err

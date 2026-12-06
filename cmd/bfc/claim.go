@@ -116,6 +116,7 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 	if _, err := s.Write(ctx, "bfc claim "+v.ShortID+" "+task, map[string][]byte{path: core.EncodeEvent(e)}); err != nil {
 		return err
 	}
+	afterWrite(ctx)
 	if !set.local {
 		if _, err := s.Push(ctx, set.remote); err != nil {
 			return fmt.Errorf("%s of %s is claimed in this clone but not shared; run bfc push to share it: %w", task, v.ShortID, syncError(cmd, s, err))
@@ -124,6 +125,13 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 	after, err := loadPlan(ctx, s, v.ID)
 	if err != nil {
 		return err
+	}
+	// A Claim that lost the race to an earlier one is skipped too; it keeps
+	// the message of claimOutcome.
+	if ts, ok := after.Status.Tasks[task]; !ok || ts.Claim.Event == e.ID {
+		if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
+			return err
+		}
 	}
 	if err := claimOutcome(after.Status, task, e.ID); err != nil {
 		return err
