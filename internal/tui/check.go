@@ -7,7 +7,8 @@ import "context"
 // with Claude Code; tests use a fake.
 type Checker interface {
 	// Pending returns the pull requests of the plan that a new plan check
-	// would bring up to date, when check.run is auto; none otherwise.
+	// would bring up to date, when check.run is auto and every Task of the
+	// plan is completed; none otherwise.
 	Pending(ctx context.Context, shortID string) ([]int, error)
 	// Check runs one plan check of pull request pr of the plan, in a new
 	// Claude Code turn, to its end. Cancelling ctx stops it.

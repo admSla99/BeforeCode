@@ -70,3 +70,35 @@ func TestTheTUIDoneKeepsTheRequiredCheck(t *testing.T) {
 		t.Errorf("event = %+v", e)
 	}
 }
+
+// Plan bfc-6ds2 AC-10: after a run, the TUI checks the plan's pull requests
+// only when every Task is completed; before that it starts no gh.
+func TestChecksAfterARunWaitForEveryTask(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := claimedPlan(t)
+	configCheck(t, dir, "  run: auto\n")
+	log := useFakeGh(t, openPR(short))
+	cmd := &cobra.Command{}
+	cmd.SetContext(inPlace(t, dir))
+	ch := &tuiChecker{cmd: cmd}
+	ctx := context.Background()
+
+	prs, err := ch.Pending(ctx, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prs != nil || ghCalls(t, log) != "" {
+		t.Errorf("with T-1 in progress: pending %v, gh calls %q", prs, ghCalls(t, log))
+	}
+
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done")
+	mustBfc(t, dir, "claim", short, "T-2")
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done")
+	prs, err = ch.Pending(ctx, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prs) != 1 || prs[0] != 7 {
+		t.Errorf("with every Task completed: pending %v", prs)
+	}
+}

@@ -86,8 +86,9 @@ type tuiChecker struct {
 
 var _ tui.Checker = (*tuiChecker)(nil)
 
-// Pending implements tui.Checker: under check.run: auto, the pull requests
-// of the plan that a new plan check would bring up to date.
+// Pending implements tui.Checker: under check.run: auto and once every Task
+// of the plan is completed, the pull requests of the plan that a new plan
+// check would bring up to date. Before that it starts no gh.
 func (c *tuiChecker) Pending(ctx context.Context, shortID string) ([]int, error) {
 	s, err := openPlans(c.cmd, forReading)
 	if err != nil {
@@ -100,6 +101,11 @@ func (c *tuiChecker) Pending(ctx context.Context, shortID string) ([]int, error)
 	v, err := resolvePlan(ctx, s, shortID)
 	if err != nil {
 		return nil, err
+	}
+	for _, t := range core.TaskViews(v.Status, v.Plan) {
+		if t.State != core.TaskCompleted {
+			return nil, nil
+		}
 	}
 	problems, err := checkProblems(ctx, extraEnv(c.cmd), s, v)
 	if err != nil {
