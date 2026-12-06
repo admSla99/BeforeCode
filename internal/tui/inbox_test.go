@@ -200,12 +200,14 @@ func TestInboxEverythingEmpty(t *testing.T) {
 func TestInboxClaimsATask(t *testing.T) {
 	f := &fakePlans{me: adaP, work: workOfAda()}
 	f.claimFn = func(shortID, task string) error {
-		w := &f.work
+		// A new Work, as in TestAppSyncsAfterAClaimFromTheInbox.
+		w := workOfAda()
 		w.Ready = w.Ready[:2]
 		w.Yours = append(w.Yours, core.YourPlan{
 			PlanRef: core.PlanRef{ShortID: shortID, Title: "Exports"}, State: core.StateInProgress,
 			Now: []core.TaskView{taskView(task, "Rate-limit the export endpoint", core.TaskClaimed, adaP, "")},
 		})
+		f.work = w
 		return nil
 	}
 	tm := newTestModel(t, NewInbox(f), 80, 24)
@@ -247,9 +249,13 @@ func TestInboxShowsTheErrorOfALostClaim(t *testing.T) {
 func TestAppSyncsAfterAClaimFromTheInbox(t *testing.T) {
 	f := newFakeTeam()
 	f.plans.me, f.plans.work = adaP, workOfAda()
+	// A Claim gives a new Work: the screen still holds the slices of the
+	// one it loaded before.
 	f.plans.claimFn = func(shortID, task string) error {
-		f.plans.work.Paused = nil
-		f.plans.work.Yours[0].Now = append(f.plans.work.Yours[0].Now, taskView(task, "Split the email worker", core.TaskClaimed, adaP, ""))
+		w := workOfAda()
+		w.Paused = []core.PausedTask{}
+		w.Yours[0].Now = append(w.Yours[0].Now, taskView(task, "Split the email worker", core.TaskClaimed, adaP, ""))
+		f.plans.work = w
 		return nil
 	}
 	app := NewApp(f, f, AppOptions{Interval: time.Hour})
