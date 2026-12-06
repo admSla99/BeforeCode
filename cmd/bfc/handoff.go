@@ -79,13 +79,16 @@ func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool)
 		return err
 	}
 	now := time.Now()
-	entropy := ulid.Monotonic(rand.Reader, 0)
+	ids, err := eventIDs(ctx, s, v.ID, now)
+	if err != nil {
+		return err
+	}
 	h := core.Handoff{
-		ID: ulid.MustNew(ulid.Timestamp(now), entropy), Author: actor, At: now, Agent: insideAgent(cmd),
+		ID: ids.Next(), Author: actor, At: now, Agent: insideAgent(cmd),
 		Task: task, Done: done, Note: note,
 	}
 	e := core.Event{
-		ID: ulid.MustNew(ulid.Timestamp(now), entropy), Type: core.Released, Plan: v.ID,
+		ID: ids.Next(), Type: core.Released, Plan: v.ID,
 		Author: actor, At: now, Agent: h.Agent, Task: task, Handoff: h.ID.String(),
 	}
 	if done {
@@ -167,6 +170,21 @@ func readEvents(ctx context.Context, s *store.Store, plan ulid.ULID) ([]core.Eve
 		}
 	}
 	return es, nil
+}
+
+// eventIDs returns the ULID generator of one write to plan at wall clock
+// now: its IDs are later than the plan's newest Event, so the new Events
+// count even when this clone's clock runs behind (ADR 0023).
+func eventIDs(ctx context.Context, s *store.Store, plan ulid.ULID, now time.Time) (*core.EventIDs, error) {
+	es, err := readEvents(ctx, s, plan)
+	if err != nil {
+		return nil, err
+	}
+	var newest ulid.ULID
+	if len(es) > 0 {
+		newest = es[len(es)-1].ID
+	}
+	return core.NewEventIDs(now, newest, rand.Reader), nil
 }
 
 // handoffJSON is the --json shape of a Handoff, documented in

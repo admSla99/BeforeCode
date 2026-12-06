@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/config"
@@ -226,18 +224,20 @@ func writeReview(ctx context.Context, s *store.Store, query string, typ core.Eve
 		}
 	}
 
-	entropy := ulid.Monotonic(rand.Reader, 0)
-	newID := func() ulid.ULID { return ulid.MustNew(ulid.Timestamp(now), entropy) }
+	ids, err := eventIDs(ctx, s, v.ID, now)
+	if err != nil {
+		return index.Plan{}, err
+	}
 	dir := core.PlanDir(v.ID)
 	files := map[string][]byte{}
 	// The reason is a Message: always for changes-requested, and for
 	// closed when one is given.
 	if typ == core.ChangesRequested || (typ == core.Closed || typ == core.Done) && strings.TrimSpace(reason) != "" {
-		msg := newID()
+		msg := ids.Next()
 		files[core.MessagePath(v.ID, msg)] = core.EncodeMessage(core.Message{Author: actor, At: now, Body: reason})
 		e.Message = msg.String()
 	}
-	e.ID = newID()
+	e.ID = ids.Next()
 	files[dir+"/events/"+e.ID.String()+".yaml"] = core.EncodeEvent(e)
 	if _, err := s.Write(ctx, "bfc "+action.command+" "+v.ShortID, files); err != nil {
 		return index.Plan{}, err

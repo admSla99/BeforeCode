@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -105,8 +104,12 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 		return err
 	}
 	now := time.Now()
+	ids, err := eventIDs(ctx, s, v.ID, now)
+	if err != nil {
+		return err
+	}
 	e := core.Event{
-		ID: ulid.MustNew(ulid.Timestamp(now), rand.Reader), Type: core.Claimed, Plan: v.ID,
+		ID: ids.Next(), Type: core.Claimed, Plan: v.ID,
 		Author: actor, At: now, Agent: insideAgent(cmd), Task: task,
 	}
 	path := core.PlanDir(v.ID) + "/events/" + e.ID.String() + ".yaml"
