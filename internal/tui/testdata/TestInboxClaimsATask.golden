@@ -1,0 +1,24 @@
+BeforeCode · inbox
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ You're clear.  Nothing needs you right now.                                  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Ready for you  nothing ready ───────────────────────────────────────────────────
+
+Your work  2 ───────────────────────────────────────────────────────────────────
+  Payments via Stripe  bfc-5v7x  payments  in-progress
+  ├── Done (1)  Add the Stripe client
+  ├── ▾ Now
+  │   ├── ◐ Wire the feature flag  claimed  T-2   you 
+  │   └── ◐ Remove the old provider  claimed  T-3  Peter (claude-code)
+  └── Next (2)  Migrate saved cards → Update the runbook
+  Exports  bfc-2c8d  in-progress
+  └── ▾ Now
+      └── ◐ Rate-limit the export endpoint  claimed  T-1   you 
+
+Ready for an agent  2 ──────────────────────────────────────────────────────────
+▶ bfc-5v7x  T-4  Migrate saved cards
+  bfc-5v7x  T-5  Update the runbook
+
+Paused  1 ──────────────────────────────────────────────────────────────────────
+  bfc-3h6w  T-2  Split the email worker  by Ben · Queue done; the retry policy …
+↑/k up • ↓/j down • enter open • c claim • tab plans • q quit

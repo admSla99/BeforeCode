@@ -234,7 +234,7 @@ func startApp(t *testing.T, f *fakeTeam) *teatest.TestModel {
 // plan list.
 func toPlanList(t *testing.T, tm *teatest.TestModel) {
 	t.Helper()
-	waitFor(t, tm, "what waits on you")
+	waitFor(t, tm, "Ready for you")
 	send(tm, "tab")
 	waitFor(t, tm, "IN-REVIEW")
 }

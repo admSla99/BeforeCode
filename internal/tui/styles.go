@@ -21,6 +21,9 @@ var (
 	styleWarn     = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 	styleOK       = lipgloss.NewStyle().Foreground(lipgloss.Green)
 	styleAccent   = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+	styleShort    = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
+	styleYou      = lipgloss.NewStyle().Background(lipgloss.Yellow).Foreground(lipgloss.Black)
+	styleBox      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Yellow).Padding(0, 1)
 )
 
 // stateStyle colors a Plan state.

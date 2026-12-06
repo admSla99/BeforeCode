@@ -47,9 +47,10 @@ type Plans interface {
 	Claim(ctx context.Context, shortID, task string) error
 }
 
-// InboxData is what the Inbox shows: what waits on the current user and
-// their work.
+// InboxData is what the Inbox shows: what waits on the current user (Me)
+// and their work.
 type InboxData struct {
+	Me      core.Person
 	Waiting core.Waiting
 	Work    core.Work
 }

@@ -129,13 +129,13 @@ func TestInboxShowsAQuestionWrittenOutside(t *testing.T) {
 	app := NewApp(f, f, watching(f, true))
 	app.now = func() time.Time { return t0 }
 	tm := newTestModel(t, app, 80, 24)
-	waitFor(t, tm, "Questions (1)")
+	waitFor(t, tm, "4 things need you.")
 	f.outside(func() {
 		q := f.plans.waiting.Questions[0]
 		q.Message.Body = "Asked by the agent."
 		f.plans.waiting.Questions = append(f.plans.waiting.Questions, q)
 	})
-	waitFor(t, tm, "Questions (2)")
+	waitFor(t, tm, "5 things need you.")
 	if out := screen(t, tm); !strings.Contains(out, "Asked by the agent.") {
 		t.Errorf("the new Question is not listed:\n%s", out)
 	}
@@ -235,14 +235,14 @@ func TestInboxKeepsTheSelectedItemWhenOneAppearsAbove(t *testing.T) {
 	app := NewApp(f, f, watching(f, true))
 	app.now = func() time.Time { return t0 }
 	tm := newTestModel(t, app, 80, 24)
-	waitFor(t, tm, "Questions (1)")
+	waitFor(t, tm, "4 things need you.")
 	send(tm, "j", "j")
-	waitFor(t, tm, "▶ bfc-k2m9")
+	waitFor(t, tm, "▶ Review    bfc-k2m9")
 	f.outside(func() {
 		f.plans.waiting.Reviews = append([]core.PlanRef{{ShortID: "bfc-w4tc", Title: "Written by the agent"}}, f.plans.waiting.Reviews...)
 	})
-	waitFor(t, tm, "Reviews (2)")
-	if out := screen(t, tm); !strings.Contains(out, "▶ bfc-k2m9") {
+	waitFor(t, tm, "5 things need you.")
+	if out := screen(t, tm); !strings.Contains(out, "▶ Review    bfc-k2m9") {
 		t.Errorf("the selection moved to another item:\n%s", out)
 	}
 }

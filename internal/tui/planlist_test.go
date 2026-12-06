@@ -61,15 +61,31 @@ type fakePlans struct {
 	err     error
 	created []string // titles passed to NewPlan
 	waiting core.Waiting
+	// me and work are the rest of the Inbox; claims are "shortID T-n" for
+	// each Claim, and claimFn, when set, is what a Claim does.
+	me      core.Person
+	work    core.Work
+	claims  []string
+	claimFn func(shortID, task string) error
 }
 
 func (f *fakePlans) Load(context.Context) ([]PlanRow, error) { return f.plans, f.err }
 
 func (f *fakePlans) Inbox(context.Context) (InboxData, error) {
-	return InboxData{Waiting: f.waiting}, f.err
+	work := f.work
+	if work.Yours == nil {
+		work = core.Work{Yours: []core.YourPlan{}, Ready: []core.WorkTask{}, Paused: []core.PausedTask{}}
+	}
+	return InboxData{Me: f.me, Waiting: f.waiting, Work: work}, f.err
 }
 
-func (f *fakePlans) Claim(context.Context, string, string) error { return nil }
+func (f *fakePlans) Claim(_ context.Context, shortID, task string) error {
+	f.claims = append(f.claims, shortID+" "+task)
+	if f.claimFn != nil {
+		return f.claimFn(shortID, task)
+	}
+	return nil
+}
 
 func (f *fakePlans) NewPlan(title string) tea.Cmd {
 	return func() tea.Msg {

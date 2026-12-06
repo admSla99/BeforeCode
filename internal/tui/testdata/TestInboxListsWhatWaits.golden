@@ -1,18 +1,18 @@
-BeforeCode · inbox   what waits on you
+BeforeCode · inbox
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ 4 things need you.  2 Findings, 1 review, 1 Question                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Ready for you  4 ───────────────────────────────────────────────────────────────
+  Finding   bfc-5v7x  PR #42  AC-2 is not met
+  Finding   bfc-5v7x  PR #42  out of scope: Changes the retry policy of the ema…
+▶ Review    bfc-k2m9  Rate-limit the public API
+  Question  bfc-5v7x  from ben@example.com: Which cards fail?
 
-Findings (2) ───────────────────────────────────────────────────────────────────
-  bfc-5v7x  PR #42  AC-2 is not met
-  bfc-5v7x  PR #42  out of scope: Changes the retry policy of the email worker.
+Your work  nothing claimed ─────────────────────────────────────────────────────
 
-Reviews (1) ────────────────────────────────────────────────────────────────────
-▶ bfc-k2m9  Rate-limit the public API
+Ready for an agent  nothing ready ──────────────────────────────────────────────
 
-Questions (1) ──────────────────────────────────────────────────────────────────
-  bfc-5v7x  from ben@example.com: Which cards fail?
-
-
-
-
+Paused  nothing paused ─────────────────────────────────────────────────────────
 
 
 

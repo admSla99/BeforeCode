@@ -135,7 +135,7 @@ func (p *tuiPlans) Inbox(ctx context.Context) (tui.InboxData, error) {
 	if err != nil {
 		return tui.InboxData{}, err
 	}
-	return tui.InboxData{Waiting: gatherWaiting(ctx, s, me, views), Work: gatherWork(ctx, s, me, views)}, nil
+	return tui.InboxData{Me: me, Waiting: gatherWaiting(ctx, s, me, views), Work: gatherWork(ctx, s, me, views)}, nil
 }
 
 // Claim takes the Task as the current user with the code of bfc claim.

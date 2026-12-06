@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -46,12 +47,12 @@ func runInbox(t *testing.T, plans Plans, w, h int, want string, keys ...string) 
 // shows the pull request, the AC or out-of-scope text and the Short ID.
 func TestInboxListsWhatWaits(t *testing.T) {
 	f := &fakePlans{waiting: waitingOnAda()}
-	golden(t, runInbox(t, f, 80, 24, "Questions (1)", "down", "down"))
+	golden(t, runInbox(t, f, 80, 24, "4 things need you.", "down", "down"))
 }
 
 // Issue #106 AC-3: one line when nothing waits.
 func TestInboxNothingWaits(t *testing.T) {
-	golden(t, runInbox(t, &fakePlans{waiting: core.Waiting{}}, 80, 24, "Nothing waits on you"))
+	golden(t, runInbox(t, &fakePlans{waiting: core.Waiting{}}, 80, 24, "You're clear."))
 }
 
 func TestInboxNotSetUp(t *testing.T) {
@@ -71,7 +72,7 @@ func TestInboxFits80x24(t *testing.T) {
 	for range 40 {
 		keys = append(keys, "j")
 	}
-	out := runInbox(t, &fakePlans{waiting: w}, 80, 24, "Reviews (31)", keys...)
+	out := runInbox(t, &fakePlans{waiting: w}, 80, 24, "34 things need you.", keys...)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 24 {
 		t.Errorf("%d lines, want 24", len(lines))
@@ -81,7 +82,7 @@ func TestInboxFits80x24(t *testing.T) {
 			t.Errorf("line wider than 80: %q", l)
 		}
 	}
-	if !strings.Contains(lines[len(lines)-1], "tab plans") || !strings.Contains(out, "▶ bfc-5v7x  from ben@example.com: Which cards fail?") {
+	if !strings.Contains(lines[len(lines)-1], "tab plans") || !strings.Contains(out, "▶ Question  bfc-5v7x  from ben@example.com: Which cards fail?") {
 		t.Errorf("the selection or the help line is not shown:\n%s", out)
 	}
 }
@@ -95,15 +96,15 @@ func TestAppStartsOnTheInbox(t *testing.T) {
 	app := NewApp(f, f, AppOptions{Interval: time.Hour, Local: true})
 	app.now = func() time.Time { return t0 }
 	tm := newTestModel(t, app, 80, 24)
-	waitFor(t, tm, "Findings (2)")
+	waitFor(t, tm, "4 things need you.")
 	send(tm, "enter")
 	waitFor(t, tm, "Affected areas")
 	send(tm, "esc")
-	waitFor(t, tm, "Findings (2)")
+	waitFor(t, tm, "4 things need you.")
 	send(tm, "tab")
 	waitFor(t, tm, "IN-REVIEW")
 	send(tm, "tab")
-	waitFor(t, tm, "Findings (2)")
+	waitFor(t, tm, "4 things need you.")
 	out := screen(t, tm)
 	if !strings.Contains(out, "BeforeCode · inbox") {
 		t.Errorf("not back on the Inbox:\n%s", out)
@@ -127,12 +128,150 @@ func TestInboxDropsAFindingAfterASync(t *testing.T) {
 	app := NewApp(f, f, AppOptions{Interval: time.Hour})
 	app.now = func() time.Time { return t0 }
 	tm := newTestModel(t, app, 80, 24)
-	waitFor(t, tm, "Findings (2)")
+	waitFor(t, tm, "4 things need you.")
 	close(synced)
 	// Only the Inbox reloaded after the sync shows the second review.
-	waitFor(t, tm, "Reviews (2)")
+	waitFor(t, tm, "3 things need you.")
 	out := screen(t, tm)
-	if strings.Contains(out, "Findings") || strings.Contains(out, "PR #42") {
+	if strings.Contains(out, "Finding ") || strings.Contains(out, "PR #42") {
 		t.Errorf("the Finding is still shown after the sync:\n%s", out)
+	}
+}
+
+var (
+	adaP   = core.Person{Name: "Ada Lovelace", Email: "ada@example.com"}
+	peterP = core.Person{Name: "Peter", Email: "peter@example.com"}
+	benP   = core.Person{Name: "Ben", Email: "ben@example.com"}
+)
+
+func taskView(id, text string, st core.TaskState, holder core.Person, agent string) core.TaskView {
+	return core.TaskView{Task: core.Task{ID: id, Text: text}, State: st, Holder: holder, Agent: agent}
+}
+
+// workOfAda is Ada's work: her plan in progress with her Claim and an
+// agent's Claim, an open Task of another plan and a Paused Task.
+func workOfAda() core.Work {
+	stripe := core.PlanRef{ShortID: "bfc-5v7x", Title: "Payments via Stripe"}
+	export := core.PlanRef{ShortID: "bfc-2c8d", Title: "Exports"}
+	mail := core.PlanRef{ShortID: "bfc-3h6w", Title: "Email worker"}
+	t4 := taskView("T-4", "Migrate saved cards", core.TaskOpen, core.Person{}, "")
+	t5 := taskView("T-5", "Update the runbook", core.TaskOpen, core.Person{}, "")
+	return core.Work{
+		Yours: []core.YourPlan{{
+			PlanRef: stripe, Labels: []string{"payments"}, State: core.StateInProgress,
+			Done: []core.TaskView{taskView("T-1", "Add the Stripe client", core.TaskCompleted, adaP, "")},
+			Now: []core.TaskView{
+				taskView("T-2", "Wire the feature flag", core.TaskClaimed, adaP, ""),
+				taskView("T-3", "Remove the old provider", core.TaskClaimed, peterP, "claude-code"),
+			},
+			Next: []core.TaskView{t4, t5},
+		}},
+		Ready: []core.WorkTask{
+			{PlanRef: stripe, Task: t4}, {PlanRef: stripe, Task: t5},
+			{PlanRef: export, Task: taskView("T-1", "Rate-limit the export endpoint", core.TaskOpen, core.Person{}, "")},
+		},
+		Paused: []core.PausedTask{{
+			WorkTask: core.WorkTask{PlanRef: mail, Task: taskView("T-2", "Split the email worker", core.TaskPaused, benP, "")},
+			Note:     "Queue done; the retry policy is next.",
+		}},
+	}
+}
+
+// bfc-zccm AC-1 to AC-4, AC-7: the summary box, the four sections and the
+// stages tree of a plan in progress with Ada's Claim and an agent's Claim.
+func TestInboxShowsTheWork(t *testing.T) {
+	f := &fakePlans{me: adaP, waiting: waitingOnAda(), work: workOfAda()}
+	golden(t, runInbox(t, f, 80, 24, "Your work  1", "down", "down", "down", "down", "down", "down"))
+}
+
+// bfc-zccm AC-1, AC-6: with nothing at all the box says so and each
+// section says it is empty; x hides the Working alone hint and its key.
+func TestInboxEverythingEmpty(t *testing.T) {
+	f := &fakePlans{me: adaP, work: core.Work{Yours: []core.YourPlan{}, Ready: []core.WorkTask{}, Paused: []core.PausedTask{}, Alone: true}}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "Working alone")
+	waitFor(t, tm, "x hide")
+	send(tm, "x")
+	golden(t, screen(t, tm))
+}
+
+// bfc-zccm AC-5: c on a line of Ready for an agent claims its Task as me;
+// the Inbox reloads and the Task is under Now.
+func TestInboxClaimsATask(t *testing.T) {
+	f := &fakePlans{me: adaP, work: workOfAda()}
+	f.claimFn = func(shortID, task string) error {
+		w := &f.work
+		w.Ready = w.Ready[:2]
+		w.Yours = append(w.Yours, core.YourPlan{
+			PlanRef: core.PlanRef{ShortID: shortID, Title: "Exports"}, State: core.StateInProgress,
+			Now: []core.TaskView{taskView(task, "Rate-limit the export endpoint", core.TaskClaimed, adaP, "")},
+		})
+		return nil
+	}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "Ready for an agent")
+	// Ready for you is empty: the items are the plan line, its two Now
+	// Tasks, then the three lines of Ready for an agent.
+	send(tm, "j", "j", "j", "j", "j")
+	waitFor(t, tm, "▶ bfc-2c8d  T-1")
+	send(tm, "c")
+	waitFor(t, tm, "Exports  bfc-2c8d")
+	if len(f.claims) != 1 || f.claims[0] != "bfc-2c8d T-1" {
+		t.Errorf("claims = %v", f.claims)
+	}
+	golden(t, screen(t, tm))
+}
+
+// bfc-zccm AC-5: a Claim that loses shows the error of bfc claim; c on a
+// line that is no Task does nothing.
+func TestInboxShowsTheErrorOfALostClaim(t *testing.T) {
+	f := &fakePlans{me: adaP, work: workOfAda()}
+	f.claimFn = func(string, string) error {
+		return errors.New("T-2 of bfc-3h6w went to ben@example.com, whose Claim came first; bfc ready lists the open Tasks")
+	}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "Paused")
+	send(tm, "c") // the plan line: not a Task
+	send(tm, "j", "j", "j", "j", "j", "j", "c")
+	waitFor(t, tm, "whose Claim came first")
+	if len(f.claims) != 1 || f.claims[0] != "bfc-3h6w T-2" {
+		t.Errorf("claims = %v", f.claims)
+	}
+	if out := screen(t, tm); !strings.Contains(out, "▶ bfc-3h6w  T-2") {
+		t.Errorf("the Paused Task is not selected:\n%s", out)
+	}
+}
+
+// bfc-zccm AC-5: a Claim from the Inbox is a local change: the app syncs
+// after it, and the Inbox shows the Task under Now.
+func TestAppSyncsAfterAClaimFromTheInbox(t *testing.T) {
+	f := newFakeTeam()
+	f.plans.me, f.plans.work = adaP, workOfAda()
+	f.plans.claimFn = func(shortID, task string) error {
+		f.plans.work.Paused = nil
+		f.plans.work.Yours[0].Now = append(f.plans.work.Yours[0].Now, taskView(task, "Split the email worker", core.TaskClaimed, adaP, ""))
+		return nil
+	}
+	app := NewApp(f, f, AppOptions{Interval: time.Hour})
+	app.now = func() time.Time { return t0 }
+	tm := newTestModel(t, app, 80, 24)
+	waitFor(t, tm, "Paused  1")
+	for deadline := time.Now().Add(waitLimit); f.syncCount() < 1; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first sync never ran")
+		}
+	}
+	before := f.syncCount()
+	send(tm, "j", "j", "j", "j", "j", "j")
+	waitFor(t, tm, "▶ bfc-3h6w  T-2")
+	send(tm, "c")
+	waitFor(t, tm, "nothing paused")
+	for deadline := time.Now().Add(waitLimit); f.syncCount() <= before; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no sync after the Claim")
+		}
+	}
+	if out := screen(t, tm); !strings.Contains(out, "Split the email worker  claimed  T-2   you") {
+		t.Errorf("the claimed Task is not under Now:\n%s", out)
 	}
 }
