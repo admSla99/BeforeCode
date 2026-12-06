@@ -49,8 +49,8 @@ type inboxLoadedMsg struct {
 type switchScreenMsg struct{}
 
 func (m Inbox) load() tea.Msg {
-	w, err := m.plans.Inbox(context.Background())
-	return inboxLoadedMsg{w, err}
+	d, err := m.plans.Inbox(context.Background())
+	return inboxLoadedMsg{d.Waiting, err}
 }
 
 // Init loads what waits.

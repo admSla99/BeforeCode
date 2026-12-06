@@ -65,7 +65,11 @@ type fakePlans struct {
 
 func (f *fakePlans) Load(context.Context) ([]PlanRow, error) { return f.plans, f.err }
 
-func (f *fakePlans) Inbox(context.Context) (core.Waiting, error) { return f.waiting, f.err }
+func (f *fakePlans) Inbox(context.Context) (InboxData, error) {
+	return InboxData{Waiting: f.waiting}, f.err
+}
+
+func (f *fakePlans) Claim(context.Context, string, string) error { return nil }
 
 func (f *fakePlans) NewPlan(title string) tea.Cmd {
 	return func() tea.Msg {

@@ -62,18 +62,30 @@ func claimArgs(args []string) (query, task string, err error) {
 }
 
 func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
-	ctx := cmd.Context()
-	s, err := openPlans(cmd, forWriting)
+	after, task, err := claimTask(cmd.Context(), cmd, query, task)
 	if err != nil {
 		return err
+	}
+	return printClaim(cmd.OutOrStdout(), after, task, asJSON)
+}
+
+// claimTask is the Claim of bfc claim and of the TUI: it pulls, claims task
+// of the plan named by query as the git author ("" for the Current plan;
+// task "" for its next open Task), pushes, and checks that the Claim holds
+// the Task. It returns the plan after the sync and the Task claimed.
+func claimTask(ctx context.Context, cmd *cobra.Command, query, task string) (index.Plan, string, error) {
+	fail := func(err error) (index.Plan, string, error) { return index.Plan{}, "", err }
+	s, err := openPlans(cmd, forWriting)
+	if err != nil {
+		return fail(err)
 	}
 	set, err := syncSettings(s)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	if !set.local {
 		if _, err := s.Pull(ctx, set.remote, store.KeepNeither); err != nil {
-			return syncError(cmd, s, err)
+			return fail(syncError(cmd, s, err))
 		}
 	}
 	var v index.Plan
@@ -83,30 +95,30 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 		v, err = resolvePlan(ctx, s, query)
 	}
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	if task == "" {
 		next, ok := core.NextTask(v.Status, v.Plan)
 		if err := core.CheckHasWork(v.Status); err != nil {
-			return err
+			return fail(err)
 		}
 		switch {
 		case !ok:
-			return fmt.Errorf("%s has no open Task; bfc ready lists the open Tasks of the approved plans", v.ShortID)
+			return fail(fmt.Errorf("%s has no open Task; bfc ready lists the open Tasks of the approved plans", v.ShortID))
 		}
 		task = next.ID
 	}
 	if err := core.CheckClaim(v.Status, v.Plan, task); err != nil {
-		return err
+		return fail(err)
 	}
 	actor, err := currentUser(ctx, s)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	now := time.Now()
 	ids, err := eventIDs(ctx, s, v.ID, now)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	e := core.Event{
 		ID: ids.Next(), Type: core.Claimed, Plan: v.ID,
@@ -114,29 +126,29 @@ func runClaim(cmd *cobra.Command, query, task string, asJSON bool) error {
 	}
 	path := core.PlanDir(v.ID) + "/events/" + e.ID.String() + ".yaml"
 	if _, err := s.Write(ctx, "bfc claim "+v.ShortID+" "+task, map[string][]byte{path: core.EncodeEvent(e)}); err != nil {
-		return err
+		return fail(err)
 	}
 	afterWrite(ctx)
 	if !set.local {
 		if _, err := s.Push(ctx, set.remote); err != nil {
-			return fmt.Errorf("%s of %s is claimed in this clone but not shared; run bfc push to share it: %w", task, v.ShortID, syncError(cmd, s, err))
+			return fail(fmt.Errorf("%s of %s is claimed in this clone but not shared; run bfc push to share it: %w", task, v.ShortID, syncError(cmd, s, err)))
 		}
 	}
 	after, err := loadPlan(ctx, s, v.ID)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	// A Claim that lost the race to an earlier one is skipped too; it keeps
 	// the message of claimOutcome.
 	if ts, ok := after.Status.Tasks[task]; !ok || ts.Claim.Event == e.ID {
 		if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
-			return err
+			return fail(err)
 		}
 	}
 	if err := claimOutcome(after.Status, task, e.ID); err != nil {
-		return err
+		return fail(err)
 	}
-	return printClaim(cmd.OutOrStdout(), after, task, asJSON)
+	return after, task, nil
 }
 
 // claimOutcome reports whether the Claim with ID ours holds the Task after
