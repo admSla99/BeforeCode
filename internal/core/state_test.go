@@ -473,3 +473,17 @@ func TestCheckDoneAndFinal(t *testing.T) {
 		t.Errorf("in-progress plan: %v", err)
 	}
 }
+
+// Plan bfc-6ds2 AC-8: a plan done with --skip-check says so in its Status,
+// with the Message that holds the reason.
+func TestDeriveReportsASkippedCheck(t *testing.T) {
+	t.Parallel()
+	events := ev(t, "created ada", "submitted ada v1 1", "approved jana v1", "claimed jana T-1", "done jana v1")
+	if got := core.Derive(planID, events, blobV1); got.State != core.StateDone || got.SkippedCheck != "" {
+		t.Fatalf("done without a skip: state %s, SkippedCheck %q", got.State, got.SkippedCheck)
+	}
+	events[4].SkipCheck, events[4].Message = true, "01JD3K8Q2W5V7X9Y0Z1A2B3C50"
+	if got := core.Derive(planID, events, blobV1); got.State != core.StateDone || got.SkippedCheck != "01JD3K8Q2W5V7X9Y0Z1A2B3C50" {
+		t.Errorf("done with a skip: state %s, SkippedCheck %q", got.State, got.SkippedCheck)
+	}
+}
