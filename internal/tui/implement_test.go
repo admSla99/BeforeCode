@@ -24,10 +24,13 @@ type fakeImplementer struct {
 	prepareErr error
 	// noSettings makes Prepare report a missing .claude/settings.json.
 	noSettings bool
-	runs       []ImplementRun
-	release    chan ImplementEvent
-	stopped    chan struct{}
-	exited     chan struct{}
+	// branch and kind are the branch Prepare names, "" for the Current
+	// plan.
+	branch, kind string
+	runs         []ImplementRun
+	release      chan ImplementEvent
+	stopped      chan struct{}
+	exited       chan struct{}
 }
 
 func newFakeImplementer() *fakeImplementer {
@@ -47,6 +50,7 @@ func (f *fakeImplementer) Prepare(_ context.Context, shortID string) (ImplementR
 	return ImplementRun{
 		ShortID: shortID, CommandLine: fakeCommandLine, Log: "/repo/.git/beforecode/implement/run.log",
 		Settings: "/repo/.claude/settings.json", SettingsFound: !f.noSettings,
+		Branch: f.branch, BranchKind: f.kind,
 	}, nil
 }
 
@@ -99,17 +103,17 @@ func TestImplementOfferedOnTheTasksTab(t *testing.T) {
 	golden(t, screen(t, tm))
 }
 
-// AC-2: neither key is offered nor works when the plan may not be
-// implemented, and the tasks tab names bfc start when only the Current
-// plan is missing.
+// AC-2, bfc-cvxz AC-9: neither key is offered nor works when the plan may
+// not be implemented, and the tasks tab shows why when only the plan's
+// branch is in the way: several branches carry its Short ID.
 func TestImplementNotOffered(t *testing.T) {
 	f := inProgressTeam()
 	d := f.details["bfc-5v7x"]
-	d.ImplementHint = "bfc-5v7x is not the Current plan; run bfc start bfc-5v7x first"
+	d.ImplementHint = "several branches carry bfc-5v7x; switch to one with git switch:\n  feat/bfc-5v7x\n  fix/bfc-5v7x"
 	f.details["bfc-5v7x"] = d
 	im := newFakeImplementer()
 	tm := openTasks(t, f, im)
-	waitFor(t, tm, "run bfc start bfc-5v7x first")
+	waitFor(t, tm, "fix/bfc-5v7x")
 	send(tm, "i", "p")
 	out := screen(t, tm)
 	if strings.Contains(out, "copy prompt") || strings.Contains(out, "i implement") {
@@ -117,6 +121,61 @@ func TestImplementNotOffered(t *testing.T) {
 	}
 	if strings.Contains(out, "Start Claude Code") || strings.Contains(out, "prompt copied") {
 		t.Errorf("a key worked:\n%s", out)
+	}
+	if !strings.Contains(out, "several branches carry bfc-5v7x") {
+		t.Errorf("the tab does not say why:\n%s", out)
+	}
+	golden(t, out)
+}
+
+// anotherPlanTeam is implementTeam with bfc-5v7x not the Current plan:
+// the agent switches to its new branch first.
+func anotherPlanTeam() *fakeTeam {
+	f := implementTeam()
+	d := f.details["bfc-5v7x"]
+	d.ImplementBranch, d.ImplementBranchKind = "bfc-5v7x-payments", "new"
+	f.details["bfc-5v7x"] = d
+	return f
+}
+
+// bfc-cvxz AC-1: on a plan that is not the Current plan the tasks tab
+// offers p and i and does not send the person to bfc start.
+func TestImplementOfferedOnAnotherPlan(t *testing.T) {
+	tm := openTasks(t, anotherPlanTeam(), newFakeImplementer())
+	waitFor(t, tm, "i implement")
+	out := screen(t, tm)
+	if !strings.Contains(out, "copy prompt") || strings.Contains(out, "bfc start") {
+		t.Errorf("the tasks tab of another plan:\n%s", out)
+	}
+}
+
+// bfc-cvxz AC-2: p on another plan copies at once and names the branch the
+// agent switches to.
+func TestImplementCopiesThePromptOfAnotherPlan(t *testing.T) {
+	f, im := anotherPlanTeam(), newFakeImplementer()
+	tm := openTasks(t, f, im)
+	waitFor(t, tm, "i implement")
+	send(tm, "p")
+	waitFor(t, tm, "the agent switches to bfc-5v7x-payments (new)")
+	out := screen(t, tm)
+	if !strings.Contains(out, "implementation prompt copied; the agent switches to bfc-5v7x-payments (new)") {
+		t.Errorf("the notice of p:\n%s", out)
+	}
+}
+
+// bfc-cvxz AC-3: the confirmation of i on another plan names the branch
+// and its kind besides what it shows today, and fits 80x24.
+func TestImplementConfirmationOnAnotherPlan(t *testing.T) {
+	im := newFakeImplementer()
+	im.branch, im.kind = "feat/bfc-5v7x", "from origin"
+	tm := openTasks(t, anotherPlanTeam(), im)
+	send(tm, "i")
+	waitFor(t, tm, "enter: start")
+	out := screen(t, tm)
+	for _, want := range []string{"Switches to feat/bfc-5v7x (from origin) first.", "--permission-mode acceptEdits", "log: /repo/.git/beforecode/implement/run.log", "/repo/.claude/settings.json"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the confirmation lacks %q:\n%s", want, out)
+		}
 	}
 	golden(t, out)
 }
@@ -148,8 +207,8 @@ func TestImplementCopiesThePrompt(t *testing.T) {
 	if got, want := cmd(), tea.SetClipboard(im.Prompt("bfc-5v7x"))(); !reflect.DeepEqual(got, want) {
 		t.Errorf("p produced %#v, want %#v", got, want)
 	}
-	if v := next.(PlanDetailScreen).View().Content; !strings.Contains(v, "implementation prompt copied") {
-		t.Errorf("no word of the copy:\n%s", v)
+	if v := next.(PlanDetailScreen).View().Content; !strings.Contains(v, "implementation prompt copied") || strings.Contains(v, "switches to") {
+		t.Errorf("no word of the copy, or a branch on the Current plan (bfc-cvxz AC-2):\n%s", v)
 	}
 }
 
@@ -178,6 +237,9 @@ func TestImplementConfirmation(t *testing.T) {
 	}
 	if strings.Contains(out, "(not found)") {
 		t.Errorf("an existing settings file is shown as not found:\n%s", out)
+	}
+	if strings.Contains(out, "Switches to") { // bfc-cvxz AC-3: the Current plan
+		t.Errorf("the confirmation names a branch on the Current plan:\n%s", out)
 	}
 	golden(t, out)
 }

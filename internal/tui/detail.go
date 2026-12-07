@@ -353,6 +353,11 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 		m.handoffs = true
 	case key.Matches(msg, m.keys.CopyPrompt) && m.canCopyPrompt():
 		m.status, m.failed = "implementation prompt copied", false
+		// On a plan that is not the Current plan the agent runs bfc start
+		// first (ADR 0024).
+		if b := m.detail.ImplementBranch; b != "" {
+			m.status += "; the agent switches to " + b + " (" + m.detail.ImplementBranchKind + ")"
+		}
 		return m, tea.SetClipboard(m.implement.Prompt(m.shortID)), true
 	case key.Matches(msg, m.keys.Implement) && m.canStartRun():
 		m.status = ""
@@ -412,11 +417,14 @@ func (m PlanDetailScreen) checkLines() []string {
 }
 
 // implementLines are the lines of the run above the status bar: the
-// confirmation, or the run of this plan, and on the tasks tab what the
-// person must do before an agent may start.
+// confirmation, or the run of this plan, and on the tasks tab why an agent
+// may not start when only the plan's branch is in the way.
 func (m PlanDetailScreen) implementLines() []string {
 	if r := m.confirm; r != nil {
 		lines := []string{"Start Claude Code on " + r.ShortID + " in the background?"}
+		if r.Branch != "" { // not the Current plan (ADR 0024)
+			lines = append(lines, truncate("Switches to "+r.Branch+" ("+r.BranchKind+") first.", m.width))
+		}
 		for _, l := range wrap(r.CommandLine, m.width-2) {
 			lines = append(lines, "  "+styleDim.Render(l))
 		}
@@ -439,7 +447,9 @@ func (m PlanDetailScreen) implementLines() []string {
 	}
 	var lines []string
 	if m.doc == DocTasks && m.implement != nil && m.detail.ImplementHint != "" {
-		lines = append(lines, styleWarn.Render(m.detail.ImplementHint))
+		for _, l := range strings.Split(m.detail.ImplementHint, "\n") {
+			lines = append(lines, styleWarn.Render(truncate(l, m.width)))
+		}
 	}
 	if r := m.run; r.shortID == m.shortID {
 		switch {
