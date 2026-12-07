@@ -213,3 +213,37 @@ func TestAcknowledgedChecks(t *testing.T) {
 		t.Errorf("PR 9 finding acknowledged")
 	}
 }
+
+func TestCheckAcknowledge(t *testing.T) {
+	author := core.Person{Name: "Ada Lovelace", Email: "ada@example.com"}
+	st := core.Status{ShortID: "bfc-abcd", State: core.StateInProgress, Author: author}
+	finding := core.PullRequestCheck{Check: core.Check{PR: 7}, Findings: []core.Finding{{PR: 7, Criterion: "AC-1"}}}
+	unverified := core.PullRequestCheck{Check: core.Check{PR: 7}, Unverified: []string{"AC-2"}}
+
+	for name, c := range map[string]core.PullRequestCheck{"a Finding": finding, "an unverified criterion": unverified} {
+		if err := core.CheckAcknowledge(st, core.Person{Email: "ADA@example.com"}, c); err != nil {
+			t.Errorf("plan author, check with %s: %v", name, err)
+		}
+	}
+
+	refusals := map[string]struct {
+		st    core.Status
+		actor core.Person
+		c     core.PullRequestCheck
+		want  string
+	}{
+		"another person": {st, core.Person{Email: "ben@example.com"}, finding, "plan author"},
+		"a clean check":  {st, author, core.PullRequestCheck{Check: core.Check{PR: 7}}, "nothing to acknowledge"},
+		"an acknowledged check": {st, author, core.PullRequestCheck{
+			Check: core.Check{PR: 7}, Findings: finding.Findings, Acknowledgement: &core.Message{Body: "fine"},
+		}, "already acknowledged"},
+		"a closed plan": {core.Status{ShortID: "bfc-abcd", State: core.StateClosed, Author: author}, author, finding, "final"},
+		"a done plan":   {core.Status{ShortID: "bfc-abcd", State: core.StateDone, Author: author}, author, finding, "final"},
+	}
+	for name, r := range refusals {
+		err := core.CheckAcknowledge(r.st, r.actor, r.c)
+		if err == nil || !strings.Contains(err.Error(), r.want) {
+			t.Errorf("%s: error %v, want one containing %q", name, err, r.want)
+		}
+	}
+}

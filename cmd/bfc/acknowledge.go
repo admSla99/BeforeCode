@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
@@ -38,15 +39,7 @@ inside an agent. Prints the ULID of the Message.`,
 			if err != nil {
 				return err
 			}
-			plan, err := findCheck(cmd.Context(), s, check)
-			if err != nil {
-				return err
-			}
-			v, err := loadPlan(cmd.Context(), s, plan)
-			if err != nil {
-				return err
-			}
-			m, err := writeMessage(cmd, s, v, "acknowledge", core.Message{Ref: core.CheckRefOf(check), Body: reason}, false)
+			v, m, err := writeAcknowledgement(cmd, s, check, reason)
 			if err != nil {
 				return err
 			}
@@ -56,6 +49,24 @@ inside an agent. Prints the ULID of the Message.`,
 	cmd.Flags().StringVarP(&text, "message", "m", "", "the reason (default: read from stdin)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the Message as JSON for scripts")
 	return cmd
+}
+
+// writeAcknowledgement writes the Acknowledgement of the plan check with
+// this ULID: a Message with the reason and ref checks/<ULID>, in the plan
+// that holds the check, committed as bfc acknowledge <id>. bfc acknowledge
+// and the TUI write it through here. It returns the plan and the Message as
+// stored.
+func writeAcknowledgement(cmd *cobra.Command, s *store.Store, check ulid.ULID, reason string) (index.Plan, core.Message, error) {
+	plan, err := findCheck(cmd.Context(), s, check)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	v, err := loadPlan(cmd.Context(), s, plan)
+	if err != nil {
+		return index.Plan{}, core.Message{}, err
+	}
+	m, err := writeMessage(cmd, s, v, "acknowledge", core.Message{Ref: core.CheckRefOf(check), Body: reason}, false)
+	return v, m, err
 }
 
 // findCheck returns the plan that holds the plan check with this ULID, or
