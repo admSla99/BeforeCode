@@ -112,16 +112,26 @@ func TestRunPromptOpensThePullRequest(t *testing.T) {
 	}
 }
 
-// bfc-k4m7 AC-5: the prompt copied with p still leaves the pull request to
-// the person, and Prompt returns it.
-func TestImplementPromptLeavesThePullRequestToThePerson(t *testing.T) {
+// ADR 0024: the prompt copied with p also opens the pull request when
+// every Task is done, none after a Paused Task, and Prompt returns it.
+func TestImplementPromptOpensThePullRequest(t *testing.T) {
 	t.Parallel()
 	p := implementPrompt("bfc-k4m7")
-	if !strings.Contains(p, "Do not open a pull request after the last Task") {
-		t.Errorf("the p prompt lost the pull request rule:\n%s", p)
+	for _, want := range []string{
+		"do not ask",
+		"push the code branch",
+		"`gh pr view`",
+		"`gh pr create`",
+		"`Plan: bfc-k4m7`",
+		"open no pull request",
+		"Never merge",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the p prompt lacks %q:\n%s", want, p)
+		}
 	}
-	if strings.Contains(p, "gh pr create") {
-		t.Errorf("the p prompt must not open a pull request:\n%s", p)
+	if strings.Contains(p, "Do not open a pull request") {
+		t.Errorf("the p prompt must not leave the pull request to the person:\n%s", p)
 	}
 	if got := (&tuiImplement{}).Prompt("bfc-k4m7"); got != p {
 		t.Errorf("Prompt = %q, want the p prompt", got)
