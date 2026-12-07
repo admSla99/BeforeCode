@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -115,6 +116,48 @@ func TestCommonDirIsTheAbsoluteGitDirectory(t *testing.T) {
 	want, _ := filepath.EvalSymlinks(filepath.Join(dir, ".git"))
 	if g, _ := filepath.EvalSymlinks(got); g != want {
 		t.Errorf("CommonDir = %q, want %q", got, want)
+	}
+}
+
+func TestHasUncommittedChangesSeesStagedModifiedAndUntrackedFilesButNotIgnoredOnes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	writeAt := func(t *testing.T, dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, dir string)
+		want   bool
+	}{
+		{"clean", func(*testing.T, string) {}, false},
+		{"modified", func(t *testing.T, dir string) { writeAt(t, dir, "README.md", "changed\n") }, true},
+		{"staged", func(t *testing.T, dir string) {
+			writeAt(t, dir, "new.txt", "new\n")
+			git(t, dir, "add", "new.txt")
+		}, true},
+		{"untracked", func(t *testing.T, dir string) { writeAt(t, dir, "wip.txt", "draft\n") }, true},
+		{"ignored only", func(t *testing.T, dir string) {
+			writeAt(t, dir, ".gitignore", "*.log\n")
+			git(t, dir, "add", ".gitignore")
+			git(t, dir, "commit", "-q", "-m", "ignore logs")
+			writeAt(t, dir, "debug.log", "noise\n")
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := newRepo(t)
+			// A configuration that hides untracked files must not hide them here.
+			git(t, dir, "config", "status.showUntrackedFiles", "no")
+			tc.change(t, dir)
+			got, err := open(t, dir).HasUncommittedChanges(ctx)
+			if err != nil || got != tc.want {
+				t.Errorf("HasUncommittedChanges = %v, %v; want %v", got, err, tc.want)
+			}
+		})
 	}
 }
 

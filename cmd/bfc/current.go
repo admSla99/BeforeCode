@@ -182,7 +182,8 @@ local branch that carries the plan's Short ID, else takes the plan's branch
 from the remote and tracks it, else creates <Short ID>-<slug of the title>
 from the current HEAD. The Short ID in the branch name makes the plan the
 Current plan. Uncommitted changes come along as with git switch; if git
-refuses, nothing changes. A closed plan cannot be started. bfc start never
+refuses, nothing changes. Inside an agent, bfc start refuses to switch a
+working tree with uncommitted changes (ignored files do not count). A closed plan cannot be started. bfc start never
 pushes and writes nothing to the plans ref.`,
 		Args: cobra.ExactArgs(1),
 		RunE: runStart,
@@ -229,6 +230,11 @@ func runStart(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if b.name != current && insideAgent(cmd) != "" {
+		if err := refuseUncommitted(ctx, s, v); err != nil {
+			return err
+		}
+	}
 	w := cmd.OutOrStdout()
 	plan := fmt.Sprintf("%s  %s is the Current plan", v.ShortID, v.Title)
 	switch {
@@ -261,6 +267,17 @@ func runStart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	return reportBehind(ctx, s, w, b.name)
+}
+
+// refuseUncommitted refuses, inside an agent, to switch a checkout with
+// uncommitted changes to the plan's branch: git switch would carry the
+// person's changes into it (bfc-cvxz).
+func refuseUncommitted(ctx context.Context, s *store.Store, v index.Plan) error {
+	changed, err := s.HasUncommittedChanges(ctx)
+	if err != nil || !changed {
+		return err
+	}
+	return fmt.Errorf("the working tree has uncommitted changes, so bfc start does not switch to the branch of %s inside an agent; commit or stash the changes, or ask the person what to do with them", v.ShortID)
 }
 
 // unknownHere explains a plan ID this clone does not know by asking the

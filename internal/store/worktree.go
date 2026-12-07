@@ -39,6 +39,18 @@ func (s *Store) LocalBranches(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
+// HasUncommittedChanges reports whether the working tree has changes that
+// git switch would carry to another branch: staged, modified, deleted or
+// untracked files, as git status --porcelain reports them. Ignored files do
+// not count.
+func (s *Store) HasUncommittedChanges(ctx context.Context) (bool, error) {
+	out, err := s.git(ctx, nil, nil, "status", "--porcelain", "--untracked-files=normal")
+	if err != nil {
+		return false, err
+	}
+	return len(strings.TrimSpace(string(out))) > 0, nil
+}
+
 // Switch switches the working tree to an existing local branch with git
 // switch, which carries uncommitted changes or refuses. A refusal is
 // returned with git's own message.
