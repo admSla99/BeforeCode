@@ -264,13 +264,14 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	if checkPerson(p.cmd) != nil {
 		return d, nil
 	}
-	// An agent may be started on the Current plan only (ADR 0020).
-	cur, curErr := currentPlan(ctx, s)
-	switch implErr := core.CheckImplement(v.Status, v.Plan, curErr == nil && cur.ID == v.ID, false); {
-	case implErr == nil:
-		d.CanImplement = true
-	case errors.Is(implErr, core.ErrNotCurrentPlan):
-		d.ImplementHint = implErr.Error()
+	// On a plan that is not the Current plan the agent runs bfc start
+	// first, so the screen names the branch it switches to (ADR 0024).
+	if core.CheckImplement(v.Status, v.Plan, false) == nil {
+		if b, err := implementBranch(ctx, s, v); err != nil {
+			d.ImplementHint = err.Error()
+		} else {
+			d.CanImplement, d.ImplementBranch, d.ImplementBranchKind = true, b.name, b.kindText
+		}
 	}
 	for _, q := range open {
 		if core.CheckSkip(msgs, q.ID, author, actor.Email) == nil {

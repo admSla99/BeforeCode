@@ -167,4 +167,20 @@ func TestImplementTaskSkillIsBuiltIn(t *testing.T) {
 			t.Errorf("implement-task does not say %q", want)
 		}
 	}
+
+	// bfc-cvxz AC-10: step 1 takes the Implementation prompt as the user's
+	// request to work on the plan, stops on uncommitted changes and pushes
+	// a new branch at once.
+	_, step1, _ := strings.Cut(skill, "\n1. **")
+	step1, _, _ = strings.Cut(step1, "\n2. **")
+	for _, want := range []string{
+		"The Implementation prompt is the user's request to work on the plan",
+		"`bfc start` refuses uncommitted changes inside an agent",
+		"stop and tell the user",
+		"push it at once with `git push -u`",
+	} {
+		if !strings.Contains(step1, want) {
+			t.Errorf("step 1 of implement-task does not say %q:\n%s", want, step1)
+		}
+	}
 }
