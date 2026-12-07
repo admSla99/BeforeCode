@@ -354,7 +354,7 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 	case key.Matches(msg, m.keys.CopyPrompt) && m.canCopyPrompt():
 		m.status, m.failed = "implementation prompt copied", false
 		// On a plan that is not the Current plan the agent runs bfc start
-		// first (ADR 0024).
+		// first (ADR 0025).
 		if b := m.detail.ImplementBranch; b != "" {
 			m.status += "; the agent switches to " + b + " (" + m.detail.ImplementBranchKind + ")"
 		}
@@ -422,7 +422,7 @@ func (m PlanDetailScreen) checkLines() []string {
 func (m PlanDetailScreen) implementLines() []string {
 	if r := m.confirm; r != nil {
 		lines := []string{"Start Claude Code on " + r.ShortID + " in the background?"}
-		if r.Branch != "" { // not the Current plan (ADR 0024)
+		if r.Branch != "" { // not the Current plan (ADR 0025)
 			lines = append(lines, truncate("Switches to "+r.Branch+" ("+r.BranchKind+") first.", m.width))
 		}
 		for _, l := range wrap(r.CommandLine, m.width-2) {

@@ -114,7 +114,7 @@ type PlanDetail struct {
 	ImplementHint string
 	// ImplementBranch is the branch the agent switches to with bfc start
 	// when the plan is not the Current plan, and ImplementBranchKind where
-	// it comes from: "local", "from <remote>" or "new" (ADR 0024). Both are
+	// it comes from: "local", "from <remote>" or "new" (ADR 0025). Both are
 	// "" on the Current plan.
 	ImplementBranch     string
 	ImplementBranchKind string

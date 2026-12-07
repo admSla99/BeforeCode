@@ -31,30 +31,37 @@ var implementTools = []string{"Bash(bfc:*)", "Bash(git:*)", "Bash(gh pr create:*
 const implementMode = "acceptEdits"
 
 // implementPrompt is the implementation prompt of the plan that a person
-// pastes into Claude Code (p): an interactive session leaves the pull
-// request to the person, whom the agent can ask.
+// pastes into Claude Code (p). Asking an agent to implement the whole plan
+// includes the pull request, so it opens one when every Task is done, like
+// the run (ADR 0024).
 func implementPrompt(shortID string) string {
-	return promptBody(shortID) +
-		"Do not open a pull request after the last Task: end by saying that every Task is done, and the person opens it."
+	return promptBody(shortID) + pullRequestEnd(shortID)
 }
 
 // runPrompt is the prompt of a non-interactive run (i). The person's
 // confirmation of the run is their yes to the pull request, so the run
-// opens one when every Task is done (ADR 0021).
+// opens one when every Task is done (ADR 0021). Its last line is what the
+// TUI shows as the run's result.
 func runPrompt(shortID string) string {
-	return promptBody(shortID) +
-		"The person who started this run asked for the pull request already, so do not ask. " +
+	return promptBody(shortID) + pullRequestEnd(shortID) +
+		"End your answer with one last line that is the pull request's URL, or says why no pull request was opened."
+}
+
+// pullRequestEnd is how both prompts end: the person asked for the pull
+// request with the prompt, so the agent opens it without asking again
+// (ADR 0021, ADR 0024).
+func pullRequestEnd(shortID string) string {
+	return "The person who gave you this prompt asked for the pull request already, so do not ask. " +
 		"When every Task of " + shortID + " is completed, push the code branch, then run `gh pr view` to find the branch's pull request. " +
 		"When there is none, open one with `gh pr create`, following the repository's rules for pull requests, with a line `Plan: " + shortID + "` in its body, so that `bfc check find` finds the plan. " +
 		"When a Task ended Paused, open no pull request. " +
-		"Never merge the pull request. " +
-		"End your answer with one last line that is the pull request's URL, or says why no pull request was opened."
+		"Never merge the pull request. "
 }
 
 // promptBody is what both prompts say: it points to bfc prime implement,
 // which holds the steps, and adds only what a run of the whole plan needs.
 // Its first step starts the plan when it is not the Current plan: the
-// person asked for that by starting the implementation (ADR 0024).
+// person asked for that by starting the implementation (ADR 0025).
 func promptBody(shortID string) string {
 	return "Implement the plan " + shortID + " with BeforeCode.\n\n" +
 		"First run `bfc prime`. When `bfc prime` does not name " + shortID + " as the Current plan, run `bfc start " + shortID + "`: " +

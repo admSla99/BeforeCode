@@ -265,7 +265,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		return d, nil
 	}
 	// On a plan that is not the Current plan the agent runs bfc start
-	// first, so the screen names the branch it switches to (ADR 0024).
+	// first, so the screen names the branch it switches to (ADR 0025).
 	if core.CheckImplement(v.Status, v.Plan, false) == nil {
 		if b, err := implementBranch(ctx, s, v); err != nil {
 			d.ImplementHint = err.Error()

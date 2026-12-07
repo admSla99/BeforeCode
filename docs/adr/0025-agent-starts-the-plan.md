@@ -1,4 +1,4 @@
-# ADR 0024: The agent runs `bfc start` when the person starts the implementation from the tasks tab
+# ADR 0025: The agent runs `bfc start` when the person starts the implementation from the tasks tab
 
 Date: 2026-12-07. Status: accepted. Decided by the maintainer in plan bfc-cvxz. Supersedes ADR 0020 decision 4.
 
