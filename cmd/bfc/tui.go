@@ -394,6 +394,53 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 	return err
 }
 
+// Acknowledge writes the Acknowledgement of a plan check with
+// writeAcknowledgement, as bfc acknowledge does, after the TUI's rule
+// (core.CheckAcknowledge) read again from the stored plan: only the plan
+// author, only a check with something unacknowledged.
+func (p *tuiPlans) Acknowledge(ctx context.Context, checkID, reason string) error {
+	if err := checkPerson(p.cmd); err != nil {
+		return err
+	}
+	id, err := ulid.ParseStrict(checkID)
+	if err != nil {
+		return fmt.Errorf("%q is not the ULID of a plan check", checkID)
+	}
+	s, err := openPlans(p.cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	plan, err := findCheck(ctx, s, id)
+	if err != nil {
+		return err
+	}
+	v, err := loadPlan(ctx, s, plan)
+	if err != nil {
+		return err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return err
+	}
+	checks, err := planChecks(ctx, s, v.ID, msgs)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(checks, func(c core.PullRequestCheck) bool { return c.Check.ID == id })
+	if i < 0 {
+		return fmt.Errorf("plan check %s is not the newest check of its pull request on %s", id, v.ShortID)
+	}
+	actor, err := currentUser(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := core.CheckAcknowledge(v.Status, actor, checks[i]); err != nil {
+		return err
+	}
+	_, _, err = writeAcknowledgement(p.cmd, s, id, reason)
+	return err
+}
+
 // Ask writes a Message on the plan with writeMessage, as bfc ask does, with
 // the addressees and ref checked the same way.
 func (p *tuiPlans) Ask(ctx context.Context, shortID string, to []string, ref, body string) (string, error) {

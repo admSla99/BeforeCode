@@ -13,14 +13,18 @@ import (
 	"github.com/admSla99/BeforeCode/internal/core"
 )
 
-// waitingOnAda is what waits on Ada in the team of team(): two Findings on
-// her plan, a review and a Question.
+// checkOf42 is the plan check of pull request #42 that waitingOnAda's
+// Findings come from.
+var checkOf42 = ulid.MustParseStrict("01M8CY3VP1Q467N8T15FP2FXRW")
+
+// waitingOnAda is what waits on Ada in the team of team(): two Findings of
+// one check on her plan, a review and a Question.
 func waitingOnAda() core.Waiting {
 	mine := core.PlanRef{ShortID: "bfc-5v7x", Title: "Payments via Stripe"}
 	return core.Waiting{
 		Findings: []core.WaitingFinding{
-			{PlanRef: mine, Finding: core.Finding{PR: 42, Criterion: "AC-2"}},
-			{PlanRef: mine, Finding: core.Finding{PR: 42, OutOfScope: "Changes the retry policy of the email worker."}},
+			{PlanRef: mine, Finding: core.Finding{PR: 42, Check: checkOf42, Criterion: "AC-2"}},
+			{PlanRef: mine, Finding: core.Finding{PR: 42, Check: checkOf42, OutOfScope: "Changes the retry policy of the email worker."}},
 		},
 		Reviews: []core.PlanRef{{ShortID: "bfc-k2m9", Title: "Rate-limit the public API"}},
 		Questions: []core.WaitingQuestion{{PlanRef: mine, Message: core.Message{
@@ -280,4 +284,144 @@ func TestAppSyncsAfterAClaimFromTheInbox(t *testing.T) {
 	if out := screen(t, tm); !strings.Contains(out, "Split the email worker  claimed  T-2   you") {
 		t.Errorf("the claimed Task is not under Now:\n%s", out)
 	}
+}
+
+// Plan bfc-1jnh AC-1, AC-6: K acknowledge is in the help line on a Finding
+// line only; on a Finding whose check has two Findings the prompt says it
+// covers both.
+func TestInboxOffersAcknowledgeOnAFinding(t *testing.T) {
+	f := &fakePlans{me: adaP, waiting: waitingOnAda()}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "4 things need you.")
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "j", "j") // the review
+	waitFor(t, tm, "▶ Review")
+	send(tm, "K")
+	send(tm, "k") // back on a Finding
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "K")
+	waitFor(t, tm, "(covers 2 Findings)")
+	if len(f.acks) != 0 {
+		t.Errorf("acks = %v", f.acks)
+	}
+	golden(t, screen(t, tm))
+}
+
+// Plan bfc-1jnh AC-1, AC-6: the help line of a review line has no K, and
+// the prompt of a check with one Finding names no count.
+func TestInboxAcknowledgeOnlyOnFindings(t *testing.T) {
+	w := waitingOnAda()
+	w.Findings = w.Findings[:1]
+	f := &fakePlans{me: adaP, waiting: w}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "3 things need you.")
+	send(tm, "j")
+	waitFor(t, tm, "▶ Review")
+	send(tm, "K")
+	out := screen(t, tm)
+	if strings.Contains(out, "acknowledge") || strings.Contains(out, "Reason:") {
+		t.Errorf("K is offered on a review line:\n%s", out)
+	}
+
+	tm = newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "K")
+	waitFor(t, tm, "Acknowledge the check of PR #42 on bfc-5v7x? Reason:")
+	if out := screen(t, tm); strings.Contains(out, "covers") {
+		t.Errorf("a check with one Finding names a count:\n%s", out)
+	}
+}
+
+// Plan bfc-1jnh AC-2, AC-3: K, a reason and enter acknowledge the check of
+// the selected Finding; the Inbox reloads without its Findings and the
+// summary drops by two.
+func TestInboxAcknowledgesTheCheckOfAFinding(t *testing.T) {
+	f := &fakePlans{me: adaP, waiting: waitingOnAda()}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "j", "K") // the second Finding: the same check
+	waitFor(t, tm, "Reason:")
+	typeText(tm, "Agreed with Jana.")
+	waitFor(t, tm, "Agreed with Jana.▌")
+	send(tm, "enter")
+	waitFor(t, tm, "2 things need you.")
+	out := screen(t, tm)
+	if len(f.acks) != 1 || f.acks[0] != checkOf42.String()+" Agreed with Jana." {
+		t.Errorf("acks = %v", f.acks)
+	}
+	if strings.Contains(out, "Finding ") || strings.Contains(out, "PR #42") {
+		t.Errorf("a Finding of the check is still listed:\n%s", out)
+	}
+}
+
+// Plan bfc-1jnh AC-5: esc, and enter with an empty reason, write nothing
+// and leave the Findings.
+func TestInboxCancelsAnAcknowledgement(t *testing.T) {
+	f := &fakePlans{me: adaP, waiting: waitingOnAda()}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "K")
+	waitFor(t, tm, "Reason:")
+	typeText(tm, "Not sure")
+	waitFor(t, tm, "Not sure▌")
+	send(tm, "esc")
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "K")
+	waitFor(t, tm, "Reason:")
+	typeText(tm, "  ")
+	send(tm, "enter")
+	waitFor(t, tm, "K acknowledge")
+	out := screen(t, tm)
+	if len(f.acks) != 0 {
+		t.Errorf("acks = %v", f.acks)
+	}
+	if !strings.Contains(out, "4 things need you.") || strings.Contains(out, "Reason:") {
+		t.Errorf("the Findings are gone or the prompt is still open:\n%s", out)
+	}
+}
+
+// Plan bfc-1jnh: an Acknowledgement that fails shows its error, and the
+// Findings stay.
+func TestInboxShowsTheErrorOfAnAcknowledgement(t *testing.T) {
+	f := &fakePlans{me: adaP, waiting: waitingOnAda(), ackErr: errors.New("this action is for a person, not an agent; ask the person to run it")}
+	tm := newTestModel(t, NewInbox(f), 80, 24)
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "K")
+	waitFor(t, tm, "Reason:")
+	typeText(tm, "Fine")
+	waitFor(t, tm, "Fine▌")
+	send(tm, "enter")
+	waitFor(t, tm, "for a person, not an agent")
+	if out := screen(t, tm); !strings.Contains(out, "4 things need you.") {
+		t.Errorf("the Findings are gone:\n%s", out)
+	}
+}
+
+// Plan bfc-1jnh AC-3: an Acknowledgement from the Inbox is a local change:
+// the app syncs after it.
+func TestAppSyncsAfterAnAcknowledgement(t *testing.T) {
+	f := newFakeTeam()
+	f.plans.me, f.plans.waiting = adaP, waitingOnAda()
+	app := NewApp(f, f, AppOptions{Interval: time.Hour})
+	app.now = func() time.Time { return t0 }
+	tm := newTestModel(t, app, 80, 24)
+	waitFor(t, tm, "4 things need you.")
+	for deadline := time.Now().Add(waitLimit); f.syncCount() < 1; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first sync never ran")
+		}
+	}
+	before := f.syncCount()
+	send(tm, "K")
+	waitFor(t, tm, "Reason:")
+	typeText(tm, "Agreed")
+	waitFor(t, tm, "Agreed▌")
+	send(tm, "enter")
+	waitFor(t, tm, "2 things need you.")
+	for deadline := time.Now().Add(waitLimit); f.syncCount() <= before; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no sync after the Acknowledgement")
+		}
+	}
+	screen(t, tm)
 }

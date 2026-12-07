@@ -45,6 +45,11 @@ type Plans interface {
 	// Claim takes the Task of the plan as the current user, the way
 	// bfc claim does; a Claim that loses fails with its error.
 	Claim(ctx context.Context, shortID, task string) error
+	// Acknowledge writes the Acknowledgement of the plan check with this
+	// ULID and the reason, the way bfc acknowledge does. Only the plan
+	// author may, and only for a check with something unacknowledged
+	// (core.CheckAcknowledge); inside an agent it refuses like a Gate.
+	Acknowledge(ctx context.Context, checkID, reason string) error
 }
 
 // InboxData is what the Inbox shows: what waits on the current user (Me)

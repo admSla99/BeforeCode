@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,5 +138,81 @@ func TestShowMarksAcknowledgedChecks(t *testing.T) {
 	js := mustBfc(t, dir, "show", short, "--json")
 	if !strings.Contains(js, `"acknowledged": null`) || strings.Contains(js, `"acknowledged": true`) {
 		t.Errorf("a newer check is acknowledged by the old Acknowledgement:\n%s", js)
+	}
+}
+
+// Plan bfc-1jnh AC-2, AC-9: the TUI's Acknowledge writes the Message bfc
+// acknowledge writes, committed as bfc acknowledge <id>; it refuses inside
+// an agent, for a person who is not the plan author and for a check that
+// is already acknowledged, and then writes nothing.
+func TestTUIAcknowledgeWritesWhatBfcAcknowledgeWrites(t *testing.T) {
+	t.Parallel()
+	dir, short, id := draftWithPlan(t)
+	check := strings.TrimSpace(recordResult(t, dir, short, "7", sampleResult))
+	ctx := context.Background()
+	before := planCommits(t, dir)
+
+	setEnv(t, agentEnv, "1")
+	if err := reviewAdapter(t, dir).Acknowledge(ctx, check, "x"); !errors.Is(err, core.ErrGateForPeople) {
+		t.Errorf("inside an agent: %v", err)
+	}
+	setEnv(t, agentEnv, "")
+	as(t, dir, benP)
+	if err := reviewAdapter(t, dir).Acknowledge(ctx, check, "x"); err == nil || !strings.Contains(err.Error(), "plan author") {
+		t.Errorf("not the plan author: %v", err)
+	}
+	as(t, dir, adaP)
+	if planCommits(t, dir) != before {
+		t.Fatal("a refused Acknowledge wrote")
+	}
+
+	p := reviewAdapter(t, dir)
+	if err := p.Acknowledge(ctx, check, "The email worker change is agreed."); err != nil {
+		t.Fatal(err)
+	}
+	if subject := strings.TrimSpace(gitIn(t, dir, "log", "-1", "--format=%s", plansRef)); subject != "bfc acknowledge "+short {
+		t.Errorf("commit message %q", subject)
+	}
+	files := strings.Fields(gitIn(t, dir, "ls-tree", "--name-only", plansRef, core.PlanDir(id)+"/messages/"))
+	if len(files) != 1 {
+		t.Fatalf("messages = %q", files)
+	}
+	m := message(t, dir, id, strings.TrimSuffix(filepath.Base(files[0]), ".md"))
+	if m.Ref != "checks/"+check || m.Body != "The email worker change is agreed." || m.Agent != "" || len(m.To) != 0 || m.Author.Email != adaP.Email {
+		t.Errorf("message = %+v", m)
+	}
+
+	after := planCommits(t, dir)
+	if err := p.Acknowledge(ctx, check, "Again."); err == nil || !strings.Contains(err.Error(), "already acknowledged") {
+		t.Errorf("acknowledged twice: %v", err)
+	}
+	if planCommits(t, dir) != after {
+		t.Error("a second Acknowledge wrote")
+	}
+}
+
+// Plan bfc-1jnh AC-4: after an Acknowledgement from the TUI, bfc push here
+// and bfc pull in another clone of the plan author, bfc inbox there no
+// longer lists the Findings of the check.
+func TestTUIAcknowledgementLeavesTheInboxOfAnotherClone(t *testing.T) {
+	t.Parallel()
+	ana, other, _ := twoClones(t)
+	short, id := newPlan(t, ana, "Payments")
+	writeRef(t, ana, "plan", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(validPlan)})
+	check := strings.TrimSpace(recordResult(t, ana, short, "7", sampleResult))
+	mustBfc(t, ana, "push")
+	as(t, other, adaP) // Ada's second clone
+	mustBfc(t, other, "pull")
+	if out := mustBfc(t, other, "inbox"); !strings.Contains(out, "Findings (2)") {
+		t.Fatalf("the Findings are not in the other clone:\n%s", out)
+	}
+
+	if err := reviewAdapter(t, ana).Acknowledge(context.Background(), check, "Agreed."); err != nil {
+		t.Fatal(err)
+	}
+	mustBfc(t, ana, "push")
+	mustBfc(t, other, "pull")
+	if out := mustBfc(t, other, "inbox"); strings.Contains(out, "Findings") || strings.Contains(out, "PR #7") {
+		t.Errorf("bfc inbox in the other clone still lists the Findings:\n%s", out)
 	}
 }

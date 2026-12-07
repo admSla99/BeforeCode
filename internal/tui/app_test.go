@@ -115,6 +115,12 @@ func (f *fakeTeam) Claim(ctx context.Context, shortID, task string) error {
 	return f.plans.Claim(ctx, shortID, task)
 }
 
+func (f *fakeTeam) Acknowledge(ctx context.Context, checkID, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.plans.Acknowledge(ctx, checkID, reason)
+}
+
 // Tip is the fake Watcher.
 func (f *fakeTeam) Tip(context.Context) (string, error) {
 	f.mu.Lock()

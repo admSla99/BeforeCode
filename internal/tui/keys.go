@@ -32,26 +32,32 @@ func (k listKeys) FullHelp() [][]key.Binding { return [][]key.Binding{k.ShortHel
 
 // inboxKeys are the keys of the Inbox. Tab switches to the plan list, as
 // the same key in the plan list switches back. Claim is enabled on a
-// claimable line, HideHint while the footer hint is shown.
+// claimable line, Acknowledge on a Finding line, HideHint while the footer
+// hint is shown. Confirm and Cancel answer the reason line of Acknowledge.
 type inboxKeys struct {
-	Up, Down, Open, Claim, HideHint, Plans, Quit key.Binding
+	Up, Down, Open, Claim, Acknowledge, HideHint, Plans, Quit key.Binding
+	Confirm, Cancel                                           key.Binding
 }
 
 func newInboxKeys() inboxKeys {
 	return inboxKeys{
-		Up:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
-		Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
-		Open:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
-		Claim:    key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
-		HideHint: key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "hide")),
-		Plans:    key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "plans")),
-		Quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
+		Up:    key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		Down:  key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		Open:  key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		Claim: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
+		// k is up and a approves on the detail, so acknowledge is K.
+		Acknowledge: key.NewBinding(key.WithKeys("K"), key.WithHelp("K", "acknowledge")),
+		Confirm:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "acknowledge")),
+		Cancel:      key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+		HideHint:    key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "hide")),
+		Plans:       key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "plans")),
+		Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 	}
 }
 
 // ShortHelp lists the keys shown in the help line.
 func (k inboxKeys) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Open, k.Claim, k.HideHint, k.Plans, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.Open, k.Claim, k.Acknowledge, k.HideHint, k.Plans, k.Quit}
 }
 
 // FullHelp is the same as ShortHelp.
