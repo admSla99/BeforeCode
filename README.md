@@ -65,7 +65,8 @@ bfc list                        # newest activity first
 bfc show bfc-5v7x               # open Questions first, the whole discussion last
 bfc ask bfc-5v7x --to jana@example.com -m "EUR only?"   # prints the Question's ULID
 bfc reply <ULID> -m "Yes."      # Jana answers; an open Question blocks approval
-bfc approve bfc-5v7x            # someone other than the plan author approves
+bfc approve bfc-5v7x            # someone other than the plan author approves (the author
+                                # too when approval.required_approvals is 0, ADR 0016)
 bfc push
 ```
 
@@ -99,7 +100,7 @@ bfc start bfc-5v7x              # the approved plan becomes the Current plan
 claude                          # "implement the current plan": it runs bfc prime and may edit now
 ```
 
-Until the Current plan is approved, the hook refuses Claude Code's edits and tells it to run `bfc prime`. The Gates (`submit`, `approve`, `request-changes`, `withdraw`, `close`) refuse to run inside Claude Code: they are yours, in the TUI or the CLI. An open Question blocks approval; the plan detail says so.
+Until the Current plan is approved, the hook refuses Claude Code's edits and tells it to run `bfc prime`. The Gates (`submit`, `approve`, `request-changes`, `withdraw`, `close`, `done`) and `acknowledge` refuse to run inside Claude Code: they are yours, in the TUI or the CLI. Approval is by someone other than the plan author, unless `approval.required_approvals: 0` in `.beforecode/config.yaml` allows self-approval, for a developer working alone (ADR 0016). An open Question blocks approval; the plan detail says so.
 
 `bfc pull`, `bfc push` and `bfc sync` share plans; concurrent changes are merged, never force-pushed. `bfc` alone opens the TUI, which syncs in the background. `bfc doctor` checks the setup and says how to fix what is wrong; `bfc doctor --fix` applies the safe fixes.
 
