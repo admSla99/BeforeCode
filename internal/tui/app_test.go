@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -115,10 +116,25 @@ func (f *fakeTeam) Claim(ctx context.Context, shortID, task string) error {
 	return f.plans.Claim(ctx, shortID, task)
 }
 
+// Acknowledge records the Acknowledgement in f.plans; one that succeeds
+// also shows on the check in the details, in new slices, as a reload after
+// the write does.
 func (f *fakeTeam) Acknowledge(ctx context.Context, checkID, reason string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.plans.Acknowledge(ctx, checkID, reason)
+	if err := f.plans.Acknowledge(ctx, checkID, reason); err != nil {
+		return err
+	}
+	for short, d := range f.details {
+		d.Checks = slices.Clone(d.Checks)
+		for i, c := range d.Checks {
+			if c.ID == checkID {
+				d.Checks[i].AcknowledgedBy, d.Checks[i].Acknowledgement, d.Checks[i].CanAcknowledge = "Ada Lovelace", reason, false
+			}
+		}
+		f.details[short] = d
+	}
+	return nil
 }
 
 // Tip is the fake Watcher.
@@ -300,6 +316,8 @@ func TestAppDetailOfAPlanWithoutPlanMd(t *testing.T) {
 	waitFor(t, tm, "No Tasks yet")
 	send(tm, "tab") // the discussion tab (#115)
 	waitFor(t, tm, "No Discussion yet")
+	send(tm, "tab") // the checks tab (bfc-1jnh)
+	waitFor(t, tm, "No plan checks yet")
 	send(tm, "tab")
 	waitFor(t, tm, "No plan.md yet")
 	out := screen(t, tm)
@@ -739,4 +757,102 @@ func openDetailWithGrill(t *testing.T, f *fakeTeam, actions ...ReviewAction) *te
 	d.Actions = actions
 	f.details["bfc-5v7x"] = d
 	return startAppWith(t, f, AppOptions{Interval: time.Hour, Local: true, Grill: newFakeGrill()})
+}
+
+// checkedTeam is inProgressTeam with two plan checks on bfc-5v7x: the
+// stale check of PR #42 with two Findings and an unverified criterion,
+// which the current user may acknowledge, and the acknowledged check of
+// PR #43.
+func checkedTeam() *fakeTeam {
+	f := inProgressTeam()
+	d := f.details["bfc-5v7x"]
+	d.Checks = []CheckRow{
+		{ID: checkOf42.String(), PR: 42, At: time.Date(2026, 12, 7, 13, 36, 0, 0, time.UTC), Stale: true,
+			Findings: []string{"not met: AC-2", "out of scope: Changes the retry policy of the email worker."}, Unverified: []string{"AC-3"}, CanAcknowledge: true},
+		{ID: "01M8CY3VP1Q467N8T15FP2FXRX", PR: 43, At: time.Date(2026, 12, 7, 14, 2, 0, 0, time.UTC),
+			Findings: []string{"not met: AC-1"}, AcknowledgedBy: "Jana Nováková", Acknowledgement: "Agreed in the standup."},
+	}
+	f.details["bfc-5v7x"] = d
+	return f
+}
+
+// Plan bfc-1jnh AC-7: the checks tab comes after discussion and lists the
+// newest check of each pull request with its stale marker, Findings,
+// unverified criteria and Acknowledgement; K is offered on a check the
+// current user may acknowledge.
+func TestAppChecksTab(t *testing.T) {
+	tm := startAppWith(t, checkedTeam(), AppOptions{Interval: time.Hour, Local: true})
+	send(tm, "tab", "tab", "tab", "tab")
+	waitFor(t, tm, "acknowledged by Jana")
+	waitFor(t, tm, "K acknowledge")
+	golden(t, screen(t, tm))
+}
+
+// Plan bfc-1jnh AC-7: a plan without checks says so.
+func TestAppChecksTabWithoutChecks(t *testing.T) {
+	tm := startAppWith(t, inProgressTeam(), AppOptions{Interval: time.Hour, Local: true})
+	send(tm, "tab", "tab", "tab", "tab")
+	waitFor(t, tm, "No plan checks yet.")
+	if out := screen(t, tm); strings.Contains(out, "acknowledge") {
+		t.Errorf("K is offered without a check:\n%s", out)
+	}
+}
+
+// Plan bfc-1jnh AC-8: K is neither shown nor accepted on a check the
+// current user may not acknowledge.
+func TestAppChecksTabOffersAcknowledgeOnlyWhenAllowed(t *testing.T) {
+	f := checkedTeam()
+	tm := startAppWith(t, f, AppOptions{Interval: time.Hour, Local: true})
+	send(tm, "tab", "tab", "tab", "tab")
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "down")
+	waitFor(t, tm, "▶ PR #43")
+	send(tm, "K")
+	out := screen(t, tm)
+	if strings.Contains(out, "K acknowledge") || strings.Contains(out, "Reason:") {
+		t.Errorf("K is offered on an acknowledged check:\n%s", out)
+	}
+	if len(f.plans.acks) != 0 {
+		t.Errorf("acks = %v", f.plans.acks)
+	}
+}
+
+// Plan bfc-1jnh AC-5, AC-8: K with a reason acknowledges the selected
+// check; esc writes nothing. After the write the app syncs and the check
+// shows its Acknowledgement.
+func TestAppChecksTabAcknowledgesACheck(t *testing.T) {
+	f := checkedTeam()
+	app := NewApp(f, f, AppOptions{Interval: time.Hour})
+	app.now = func() time.Time { return t0 }
+	tm := newTestModel(t, app, 80, 24)
+	toPlanList(t, tm)
+	send(tm, "enter")
+	waitFor(t, tm, "Affected areas")
+	send(tm, "tab", "tab", "tab", "tab")
+	waitFor(t, tm, "K acknowledge")
+	send(tm, "K")
+	waitFor(t, tm, "Acknowledge the check of PR #42? Reason:")
+	send(tm, "esc")
+	waitFor(t, tm, "K acknowledge")
+	before := f.syncCount()
+	send(tm, "K")
+	waitFor(t, tm, "Reason:")
+	typeText(tm, "The worker change is agreed.")
+	waitFor(t, tm, "agreed.▌")
+	send(tm, "enter")
+	waitFor(t, tm, "acknowledged by Ada Lovelace: The worker change is agreed.")
+	for deadline := time.Now().Add(waitLimit); f.syncCount() <= before; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no sync after the Acknowledgement")
+		}
+	}
+	out := screen(t, tm)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.plans.acks) != 1 || f.plans.acks[0] != checkOf42.String()+" The worker change is agreed." {
+		t.Errorf("acks = %v", f.plans.acks)
+	}
+	if strings.Contains(out, "K acknowledge") {
+		t.Errorf("K is still offered on the acknowledged check:\n%s", out)
+	}
 }

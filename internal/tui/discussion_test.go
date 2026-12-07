@@ -65,6 +65,8 @@ func TestAppDiscussionTabIsAfterTasks(t *testing.T) {
 	waitFor(t, tm, "No Tasks")
 	send(tm, "tab")
 	waitFor(t, tm, "Agreed.")
+	send(tm, "tab") // the checks tab comes after discussion (bfc-1jnh AC-7)
+	waitFor(t, tm, "No plan checks yet.")
 	send(tm, "tab")
 	waitFor(t, tm, "Affected areas")
 }

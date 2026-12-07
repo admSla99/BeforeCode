@@ -78,6 +78,12 @@ type PlanDetailScreen struct {
 	// the app's checks (ADR 0023).
 	canCheck bool
 	check    checkStatus
+	// checkAt is the selected check of the checks tab, and checkStart the
+	// first line of each check there, as last rendered. acking is the
+	// check whose Acknowledgement reason is typed in reason, nil when none.
+	checkAt    int
+	checkStart []int
+	acking     *CheckRow
 }
 
 // newMessages counts the Messages of next that prev does not have.
@@ -141,6 +147,10 @@ type reviewDoneMsg struct {
 	err    error
 }
 
+// checkAckedMsg reports an Acknowledgement from the checks tab; a nil err
+// is a local change.
+type checkAckedMsg struct{ err error }
+
 func (m PlanDetailScreen) load() tea.Msg {
 	d, err := m.plans.Detail(context.Background(), m.shortID)
 	return detailLoadedMsg{d, err}
@@ -174,6 +184,7 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.doc = DocIntent
 			}
 			m.taskAt = min(m.taskAt, max(len(m.detail.Tasks)-1, 0))
+			m.checkAt = min(m.checkAt, max(len(m.detail.Checks)-1, 0))
 		}
 		m.refresh()
 	case implementPreparedMsg:
@@ -187,6 +198,13 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reviewDoneMsg:
 		m.failed = msg.err != nil
 		m.status = string(msg.action) + ": done"
+		if msg.err != nil {
+			m.status = msg.err.Error()
+		}
+		return m, m.load
+	case checkAckedMsg:
+		m.failed = msg.err != nil
+		m.status = "acknowledge: done"
 		if msg.err != nil {
 			m.status = msg.err.Error()
 		}
@@ -239,6 +257,9 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.acking != nil {
+		return m.typeAckReason(msg)
+	}
 	if m.typing != "" {
 		done, cancelled := editLine(&m.reason, msg)
 		if !done {
@@ -268,6 +289,11 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.doc == DocDiscussion {
 		if next, cmd, ok := m.pressDiscussion(msg); ok {
+			return next, cmd
+		}
+	}
+	if m.doc == DocChecks {
+		if next, cmd, ok := m.pressChecks(msg); ok {
 			return next, cmd
 		}
 	}
@@ -474,6 +500,55 @@ func (m PlanDetailScreen) pressDiscussion(msg tea.KeyPressMsg) (_ tea.Model, _ t
 	return m, nil, true
 }
 
+// pressChecks handles the keys of the checks tab: ↑↓ select a check, and
+// K asks for the reason to acknowledge it when the current user may. ok
+// is false for a key the rest of the screen handles.
+func (m PlanDetailScreen) pressChecks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cmd, ok bool) {
+	n := len(m.detail.Checks)
+	switch {
+	case key.Matches(msg, m.keys.Up) && n > 0:
+		m.checkAt = max(m.checkAt-1, 0)
+	case key.Matches(msg, m.keys.Down) && n > 0:
+		m.checkAt = min(m.checkAt+1, n-1)
+	case key.Matches(msg, m.keys.Acknowledge) && m.canAcknowledge():
+		c := m.detail.Checks[m.checkAt]
+		m.acking, m.reason, m.status = &c, "", ""
+		m.refresh()
+		return m, nil, true
+	default:
+		return m, nil, false
+	}
+	m.rendered = ""
+	m.refresh()
+	m.follow(m.checkStart, m.checkAt)
+	return m, nil, true
+}
+
+// canAcknowledge reports whether K acknowledges the selected check: the
+// adapter allows it (CheckRow.CanAcknowledge).
+func (m PlanDetailScreen) canAcknowledge() bool {
+	return m.loaded && m.loadErr == nil && m.doc == DocChecks && m.checkAt < len(m.detail.Checks) && m.detail.Checks[m.checkAt].CanAcknowledge
+}
+
+// typeAckReason edits the reason of an Acknowledgement: enter writes it,
+// esc or an empty reason cancels.
+func (m PlanDetailScreen) typeAckReason(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	done, cancelled := editLine(&m.reason, msg)
+	if !done {
+		return m, nil
+	}
+	id, reason := m.acking.ID, strings.TrimSpace(m.reason)
+	m.acking, m.reason = nil, ""
+	m.refresh()
+	if cancelled || reason == "" {
+		return m, nil
+	}
+	plans := m.plans
+	return m, func() tea.Msg {
+		return checkAckedMsg{plans.Acknowledge(context.Background(), id, reason)}
+	}
+}
+
 // writable reports whether Messages may be written on the plan shown: it
 // loaded and is not closed or done (core.CheckWritable).
 func (m PlanDetailScreen) writable() bool { return m.loaded && m.loadErr == nil && m.detail.Editable }
@@ -621,14 +696,19 @@ func (m PlanDetailScreen) typedLine(prompt, text, hint string) string {
 
 // followMessage scrolls the discussion just enough to show the selected
 // Message, from its first line down as far as the view allows.
-func (m *PlanDetailScreen) followMessage() {
-	if m.msgAt >= len(m.msgStart) {
+func (m *PlanDetailScreen) followMessage() { m.follow(m.msgStart, m.msgAt) }
+
+// follow scrolls the view just enough to show the entry at of a list
+// whose entries start at the lines starts, from its first line down as far
+// as the view allows.
+func (m *PlanDetailScreen) follow(starts []int, at int) {
+	if at >= len(starts) {
 		return
 	}
 	h := m.view.Height()
-	start, end := m.msgStart[m.msgAt], m.view.TotalLineCount()
-	if m.msgAt+1 < len(m.msgStart) {
-		end = m.msgStart[m.msgAt+1]
+	start, end := starts[at], m.view.TotalLineCount()
+	if at+1 < len(starts) {
+		end = starts[at+1]
 	}
 	end = min(end, start+h) // the line after the part to show
 	switch off := m.view.YOffset(); {
@@ -665,6 +745,9 @@ func (m PlanDetailScreen) footer() []string {
 	lines := append(m.composeLines(), m.turnLines()...)
 	lines = append(lines, m.implementLines()...)
 	lines = append(lines, m.checkLines()...)
+	if c := m.acking; c != nil {
+		lines = append(lines, m.typedLine(fmt.Sprintf("Acknowledge the check of PR #%d? Reason: ", c.PR), m.reason, "enter: acknowledge"))
+	}
 	switch m.typing {
 	case ActionRequestChanges:
 		lines = append(lines, "Reason: "+m.reason+"▌  "+styleDim.Render("(enter: request changes, esc: cancel)"))
@@ -731,6 +814,9 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 	if m.confirm != nil {
 		return []key.Binding{m.keys.Start, m.keys.Cancel}
 	}
+	if m.acking != nil {
+		return []key.Binding{m.keys.Cancel}
+	}
 	keys := []key.Binding{m.keys.SwitchDoc}
 	if m.doc == DocTasks && !m.handoffs && len(m.detail.Tasks) > 0 {
 		keys = append(keys, m.keys.Up, m.keys.Handoffs)
@@ -753,6 +839,12 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 		}
 		if m.writable() {
 			keys = append(keys, m.keys.NewMessage)
+		}
+	}
+	if m.doc == DocChecks && len(m.detail.Checks) > 0 {
+		keys = append(keys, m.keys.Up)
+		if m.canAcknowledge() {
+			keys = append(keys, m.keys.Acknowledge)
 		}
 	}
 	if m.detail.Editable && m.doc.Editable() {
@@ -850,9 +942,12 @@ func (m *PlanDetailScreen) refresh() {
 	m.view.SetWidth(m.width)
 	m.view.SetHeight(m.bodyHeight())
 	content := m.render()
-	m.msgStart = nil
+	m.msgStart, m.checkStart = nil, nil
 	if m.doc == DocDiscussion && m.loaded && m.loadErr == nil {
 		_, m.msgStart = m.renderDiscussion()
+	}
+	if m.doc == DocChecks && m.loaded && m.loadErr == nil {
+		_, m.checkStart = m.renderChecks()
 	}
 	if content == m.rendered {
 		return
@@ -875,6 +970,9 @@ func (m PlanDetailScreen) render() string {
 		return m.renderTasks()
 	case DocDiscussion:
 		content, _ := m.renderDiscussion()
+		return content
+	case DocChecks:
+		content, _ := m.renderChecks()
 		return content
 	}
 	text := m.detail.Plan
@@ -986,6 +1084,51 @@ func (m PlanDetailScreen) renderDiscussion() (string, []int) {
 	}
 	if inTurn {
 		lines = append(lines, m.turnUnder(turnDepth)...)
+	}
+	return strings.Join(lines, "\n"), starts
+}
+
+// renderChecks is the checks tab: for each pull request its newest check,
+// a line with the pull request, ULID, stale marker and time, then its
+// Acknowledgement, Findings and unverified criteria, as bfc show lists
+// them, with a blank line between checks. It also returns the first line
+// of each check.
+func (m PlanDetailScreen) renderChecks() (string, []int) {
+	checks := m.detail.Checks
+	if len(checks) == 0 {
+		return "  No plan checks yet.", nil
+	}
+	at := min(m.checkAt, len(checks)-1)
+	var lines []string
+	starts := make([]int, len(checks))
+	for i, c := range checks {
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		starts[i] = len(lines)
+		fields := []string{fmt.Sprintf("PR #%d", c.PR), c.ID}
+		if c.Stale {
+			fields = append(fields, "stale: plan.md changed since")
+		}
+		if len(c.Findings) == 0 {
+			fields = append(fields, "no findings")
+		}
+		head := strings.Join(append(fields, c.At.Format("01-02 15:04")), "  ")
+		if i == at {
+			head = styleSelected.Render("▶ " + head)
+		} else {
+			head = "  " + head
+		}
+		lines = append(lines, head)
+		if c.AcknowledgedBy != "" {
+			lines = append(lines, "    "+styleDim.Render("acknowledged by "+c.AcknowledgedBy+": "+c.Acknowledgement))
+		}
+		for _, f := range c.Findings {
+			lines = append(lines, "    "+f)
+		}
+		for _, id := range c.Unverified {
+			lines = append(lines, "    cannot verify: "+id)
+		}
 	}
 	return strings.Join(lines, "\n"), starts
 }

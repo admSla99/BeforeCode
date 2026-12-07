@@ -246,6 +246,11 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	}
 	open := core.OpenQuestions(msgs)
 	d.Messages, d.OpenQuestions, d.Refs = tuiMessages(msgs, v.Plan), len(open), refChoices(v.Plan)
+	checks, err := planChecks(ctx, s, v.ID, msgs)
+	if err != nil {
+		return tui.PlanDetail{}, err
+	}
+	d.Checks = tuiChecks(v.Status, actor, checks, checkPerson(p.cmd) == nil)
 	author := v.Status.Author.Email
 	for _, r := range core.GrillRounds(msgs, author) {
 		for _, q := range r {
@@ -337,6 +342,28 @@ func refChoices(plan []byte) []tui.RefChoice {
 		refs = append(refs, tui.RefChoice{Label: c.ID + ": " + firstLine(c.Text), Ref: "plan.md#" + c.ID})
 	}
 	return refs
+}
+
+// tuiChecks returns the plan checks of the plan with Status st for the
+// checks tab, in the wording of bfc show; nil without any. CanAcknowledge
+// follows core.CheckAcknowledge for me, and is never set when person is
+// false: acknowledge is for people.
+func tuiChecks(st core.Status, me core.Person, checks []core.PullRequestCheck, person bool) []tui.CheckRow {
+	var rows []tui.CheckRow
+	for _, p := range checks {
+		r := tui.CheckRow{
+			ID: p.Check.ID.String(), PR: p.Check.PR, At: p.Check.At, Stale: p.Stale, Unverified: p.Unverified,
+			CanAcknowledge: person && core.CheckAcknowledge(st, me, p) == nil,
+		}
+		for _, f := range p.Findings {
+			r.Findings = append(r.Findings, findingLine(f))
+		}
+		if a := p.Acknowledgement; a != nil {
+			r.AcknowledgedBy, r.Acknowledgement = orDash(a.Author.Name), firstLine(a.Body)
+		}
+		rows = append(rows, r)
+	}
+	return rows
 }
 
 // tuiTasks returns the Tasks of the plan v for the tasks tab: state,

@@ -119,6 +119,29 @@ type PlanDetail struct {
 	// Refs are what a new Message may be about, in the order the picker
 	// lists them: the whole plan, intent.md, each heading and each AC.
 	Refs []RefChoice
+	// Checks are the newest plan check of each pull request, by pull
+	// request number (core.PullRequestChecks).
+	Checks []CheckRow
+}
+
+// CheckRow is what the checks tab shows of the newest plan check of one
+// pull request.
+type CheckRow struct {
+	ID    string // the ULID of the check
+	PR    int
+	At    time.Time
+	Stale bool // it checked another plan.md than the current one
+	// Findings say what each Finding is, as bfc show lists them ("not
+	// met: AC-n" or "out of scope: …"); Unverified are the criteria the
+	// check could not verify.
+	Findings   []string
+	Unverified []string
+	// AcknowledgedBy and Acknowledgement are the author and the first line
+	// of the reason of its Acknowledgement; "" without one.
+	AcknowledgedBy, Acknowledgement string
+	// CanAcknowledge is set when the current user may acknowledge it now
+	// (core.CheckAcknowledge, and not inside an agent).
+	CanAcknowledge bool
 }
 
 // MessageRow is what the discussion tab shows of one Message.
@@ -168,20 +191,21 @@ type HandoffRow struct {
 // Doc names one of the two documents of a Plan.
 type Doc int
 
-// The documents of a Plan, and the tasks and discussion tabs of the
-// detail, which are no documents.
+// The documents of a Plan, and the tasks, discussion and checks tabs of
+// the detail, which are no documents.
 const (
 	DocPlan Doc = iota
 	DocIntent
 	DocTasks
 	DocDiscussion
+	DocChecks
 )
 
 // docTabs are the tabs of the detail in the order Tab goes through them.
-var docTabs = []Doc{DocPlan, DocIntent, DocTasks, DocDiscussion}
+var docTabs = []Doc{DocPlan, DocIntent, DocTasks, DocDiscussion, DocChecks}
 
 // next is the tab the Tab key switches to: from plan.md, where the detail
-// opens, to intent.md, tasks, discussion, then back to plan.md.
+// opens, to intent.md, tasks, discussion, checks, then back to plan.md.
 func (d Doc) next() Doc {
 	for i, t := range docTabs {
 		if t == d {
@@ -191,8 +215,8 @@ func (d Doc) next() Doc {
 	return DocPlan
 }
 
-// Editable reports whether d is a document the editor opens; the tasks
-// and discussion tabs are not.
+// Editable reports whether d is a document the editor opens; the tasks,
+// discussion and checks tabs are not.
 func (d Doc) Editable() bool { return d == DocPlan || d == DocIntent }
 
 func (d Doc) String() string {
@@ -203,6 +227,8 @@ func (d Doc) String() string {
 		return "tasks"
 	case DocDiscussion:
 		return "discussion"
+	case DocChecks:
+		return "checks"
 	}
 	return "plan.md"
 }

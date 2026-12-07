@@ -216,3 +216,56 @@ func TestTUIAcknowledgementLeavesTheInboxOfAnotherClone(t *testing.T) {
 		t.Errorf("bfc inbox in the other clone still lists the Findings:\n%s", out)
 	}
 }
+
+// Plan bfc-1jnh AC-7, AC-8: the detail lists the newest check of each pull
+// request with its Findings, unverified criteria and Acknowledgement, and
+// CanAcknowledge only for the plan author, outside an agent, on a check
+// with something unacknowledged of a plan that is not closed.
+func TestTheDetailCarriesThePlanChecks(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	ctx := context.Background()
+	if d, err := reviewAdapter(t, dir).Detail(ctx, short); err != nil || d.Checks != nil {
+		t.Fatalf("without a check: %+v, %v", d.Checks, err)
+	}
+	check := strings.TrimSpace(recordResult(t, dir, short, "7", `{"criteria": {"AC-1": "cannot-verify"}, "out_of_scope": ["Touches the email worker."], "summary": "x"}`))
+
+	canAck := func(who string) bool {
+		t.Helper()
+		d, err := reviewAdapter(t, dir).Detail(ctx, short)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Checks) != 1 {
+			t.Fatalf("%s: checks = %+v", who, d.Checks)
+		}
+		return d.Checks[0].CanAcknowledge
+	}
+	d, err := reviewAdapter(t, dir).Detail(ctx, short)
+	if err != nil || len(d.Checks) != 1 {
+		t.Fatalf("checks = %+v, %v", d.Checks, err)
+	}
+	if c := d.Checks[0]; c.ID != check || c.PR != 7 || c.Stale || c.At.IsZero() || !c.CanAcknowledge ||
+		strings.Join(c.Findings, "|") != "out of scope: Touches the email worker." || strings.Join(c.Unverified, "|") != "AC-1" || c.AcknowledgedBy != "" {
+		t.Errorf("check = %+v", c)
+	}
+	setEnv(t, agentEnv, "1")
+	if canAck("inside an agent") {
+		t.Error("CanAcknowledge inside an agent")
+	}
+	setEnv(t, agentEnv, "")
+	as(t, dir, benP)
+	if canAck("ben") {
+		t.Error("CanAcknowledge for a person who is not the plan author")
+	}
+	as(t, dir, adaP)
+
+	mustBfc(t, dir, "acknowledge", check, "-m", "Agreed.\nSee the standup notes.")
+	d, err = reviewAdapter(t, dir).Detail(ctx, short)
+	if err != nil || len(d.Checks) != 1 {
+		t.Fatalf("checks = %+v, %v", d.Checks, err)
+	}
+	if c := d.Checks[0]; c.CanAcknowledge || c.AcknowledgedBy != adaP.Name || c.Acknowledgement != "Agreed." {
+		t.Errorf("acknowledged check = %+v", c)
+	}
+}
