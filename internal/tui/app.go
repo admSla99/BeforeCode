@@ -314,6 +314,14 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.sync, start = m.sync.localChange()
 		}
+	case ackDoneMsg:
+		if msg.err == nil {
+			m.sync, start = m.sync.localChange()
+		}
+	case checkAckedMsg:
+		if msg.err == nil {
+			m.sync, start = m.sync.localChange()
+		}
 	case MessageWrittenMsg:
 		if msg.Err == nil {
 			m.sync, start = m.sync.localChange()
@@ -472,11 +480,11 @@ func (m *App) forward(msg tea.Msg) []tea.Cmd {
 	switch msg.(type) {
 	case tea.WindowSizeMsg:
 		toInbox, toList, toDetail = true, true, m.detail != nil
-	case inboxLoadedMsg, claimDoneMsg:
+	case inboxLoadedMsg, claimDoneMsg, ackDoneMsg:
 		toInbox, toList, toDetail, toGrill = true, false, false, false
 	case plansLoadedMsg, PlanCreatedMsg:
 		toInbox, toList, toDetail, toGrill = false, true, false, false
-	case detailLoadedMsg, reviewDoneMsg, PlanEditedMsg, MessageWrittenMsg, aiTurnStartedMsg, aiTurnEventMsg, AITurnEndedMsg:
+	case detailLoadedMsg, reviewDoneMsg, checkAckedMsg, PlanEditedMsg, MessageWrittenMsg, aiTurnStartedMsg, aiTurnEventMsg, AITurnEndedMsg:
 		toInbox, toList, toDetail, toGrill = false, false, m.detail != nil, false
 	case grillLoadedMsg, grillEventMsg, grillStartedMsg, grillAnsweredMsg, grillTickMsg, reloadGrillMsg:
 		toInbox, toList, toDetail = false, false, false

@@ -100,13 +100,26 @@ func TestInboxEmptiesWhenFindingsAreSettled(t *testing.T) {
 	}
 }
 
-// Issue #106 AC-1: Prime's Waiting on you has the Findings too.
+// Issue #106 AC-1: Prime's Waiting on you has the Findings too. Plan
+// bfc-1jnh AC-11: it sends the user to the TUI for acknowledge, with K in
+// the Inbox or on the plan's checks tab, not to the CLI command.
 func TestPrimeListsFindingsWaitingOnMe(t *testing.T) {
 	t.Parallel()
 	dir, mine, _, check, _ := inboxFixture(t)
 	out := mustBfc(t, dir, "prime")
 	want := "- Finding in " + mine + " Payments, pull request #7: AC-1 is not met (check " + check + ")."
-	if !strings.Contains(out, want) || !strings.Contains(out, "bfc acknowledge <check>") {
+	if !strings.Contains(out, want) {
 		t.Errorf("prime lacks %q:\n%s", want, out)
+	}
+	if strings.Contains(out, "bfc acknowledge <check>") {
+		t.Errorf("prime tells the user to run bfc acknowledge:\n%s", out)
+	}
+	for _, tui := range []string{
+		"so does `acknowledge`. When a plan needs one, tell the user to open `bfc` and take it there: for `acknowledge`, they select the Finding in the Inbox, or the check on the plan's `checks` tab, and press `K`.",
+		"accept it on purpose in `bfc`: they select the Finding in the Inbox, or the check on the plan's `checks` tab, press `K` and give the reason.",
+	} {
+		if !strings.Contains(out, tui) {
+			t.Errorf("prime lacks %q:\n%s", tui, out)
+		}
 	}
 }

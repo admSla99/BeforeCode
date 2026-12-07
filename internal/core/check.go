@@ -284,3 +284,23 @@ func Findings(prs []PullRequestCheck) []Finding {
 	}
 	return out
 }
+
+// CheckAcknowledge reports why actor cannot acknowledge the check c of the
+// plan with Status st in the TUI, or nil if they can: the plan is writable,
+// actor is the plan author, and c has Findings or unverified criteria and
+// no Acknowledgement yet. Whether a person runs it is CheckPerson's.
+func CheckAcknowledge(st Status, actor Person, c PullRequestCheck) error {
+	if err := CheckWritable(st); err != nil {
+		return err
+	}
+	if !samePerson(actor, st.Author) {
+		return fmt.Errorf("only the plan author (%s) can acknowledge a check of %s in bfc", st.Author.Email, st.ShortID)
+	}
+	if c.Acknowledgement != nil {
+		return fmt.Errorf("the check of pull request #%d on %s is already acknowledged", c.Check.PR, st.ShortID)
+	}
+	if len(c.Findings) == 0 && len(c.Unverified) == 0 {
+		return fmt.Errorf("the check of pull request #%d on %s has nothing to acknowledge", c.Check.PR, st.ShortID)
+	}
+	return nil
+}

@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/oklog/ulid/v2"
 
 	"github.com/admSla99/BeforeCode/internal/core"
 )
@@ -19,7 +20,8 @@ import (
 // current user, then four sections: Ready for you (Findings, reviews and
 // Questions), Your work (the plans where they hold a Claim, as a tree of
 // Done, Now and Next), Ready for an agent (the open Tasks) and Paused.
-// Enter opens the plan of the selected line; c claims the selected Task.
+// Enter opens the plan of the selected line; c claims the selected Task;
+// K acknowledges the check of the selected Finding, with a reason.
 type Inbox struct {
 	plans  Plans
 	keys   inboxKeys
@@ -38,6 +40,11 @@ type Inbox struct {
 	hideHint bool   // x hid the footer hint for the rest of the session
 	claiming string // "T-n of bfc-…" while a Claim runs
 	claimErr error  // the error of the last Claim
+
+	acking  *inboxItem // the Finding whose reason is being typed
+	reason  string     // the reason typed so far
+	ackBusy string     // "the check of PR #n on bfc-…" while it is written
+	ackErr  error      // the error of the last Acknowledgement
 }
 
 // NewInbox returns the Inbox screen. It loads when the program starts.
@@ -57,6 +64,10 @@ type claimDoneMsg struct {
 	err           error
 }
 
+// ackDoneMsg reports the end of an Acknowledgement from the Inbox; a nil
+// err is a local change, after which the app syncs.
+type ackDoneMsg struct{ err error }
+
 // switchScreenMsg asks the app to switch between the Inbox and the plan
 // list.
 type switchScreenMsg struct{}
@@ -69,13 +80,20 @@ func (m Inbox) load() tea.Msg {
 // Init loads what waits.
 func (m Inbox) Init() tea.Cmd { return m.load }
 
-// inboxItem is one selectable line of the Inbox: enter opens its plan, and
-// c claims its Task when task is set.
+// inboxItem is one selectable line of the Inbox: enter opens its plan, c
+// claims its Task when task is set, and K acknowledges its check when
+// check is set.
 type inboxItem struct {
 	key     string // names the item across loads
 	shortID string
 	task    string // the Task c claims; "" when the line is not claimable
 	line    string
+	// check is the ULID of the plan check of a Finding line, "" on other
+	// lines; pr is its pull request and findings the number of Findings
+	// of that check in the Inbox, which one Acknowledgement covers.
+	check    string
+	pr       int
+	findings int
 }
 
 // inboxSection is a section of the Inbox: its header and its lines, some
@@ -103,13 +121,19 @@ func (m Inbox) sections() []inboxSection {
 		return fmt.Sprint(n)
 	}
 	item := func(key, shortID, task, line string) inboxLine {
-		return inboxLine{line, &inboxItem{key, shortID, task, line}}
+		return inboxLine{line, &inboxItem{key: key, shortID: shortID, task: task, line: line}}
 	}
 
+	perCheck := map[ulid.ULID]int{}
+	for _, f := range w.Findings {
+		perCheck[f.Finding.Check]++
+	}
 	var ready []inboxLine
 	for _, f := range w.Findings {
 		key := fmt.Sprintf("finding %s %d %s %s", f.ShortID, f.Finding.PR, f.Finding.Criterion, f.Finding.OutOfScope)
-		ready = append(ready, item(key, f.ShortID, "", fmt.Sprintf("Finding   %s  PR #%d  %s", styleShort.Render(f.ShortID), f.Finding.PR, f.Finding.Text())))
+		l := item(key, f.ShortID, "", fmt.Sprintf("Finding   %s  PR #%d  %s", styleShort.Render(f.ShortID), f.Finding.PR, f.Finding.Text()))
+		l.item.check, l.item.pr, l.item.findings = f.Finding.Check.String(), f.Finding.PR, perCheck[f.Finding.Check]
+		ready = append(ready, l)
 	}
 	for _, r := range w.Reviews {
 		ready = append(ready, item("review "+r.ShortID, r.ShortID, "", "Review    "+styleShort.Render(r.ShortID)+"  "+r.Title))
@@ -156,7 +180,7 @@ func (m Inbox) planLines(p core.YourPlan) []inboxLine {
 		head += "  " + strings.Join(p.Labels, " ")
 	}
 	head += "  " + stateStyle(p.State).Render(string(p.State))
-	out := []inboxLine{{head, &inboxItem{"plan " + p.ShortID, p.ShortID, "", head}}}
+	out := []inboxLine{{head, &inboxItem{key: "plan " + p.ShortID, shortID: p.ShortID, line: head}}}
 
 	titles := func(vs []core.TaskView) string {
 		s := make([]string, len(vs))
@@ -180,7 +204,7 @@ func (m Inbox) planLines(p core.YourPlan) []inboxLine {
 				branch = "└── "
 			}
 			line := styleWarn.Render("◐") + " " + oneLine(v.Text) + "  " + styleWarn.Render(string(v.State)) + "  " + v.ID + "  " + m.holder(v, true)
-			now = append(now, inboxLine{branch + line, &inboxItem{"now " + p.ShortID + " " + v.ID, p.ShortID, "", line}})
+			now = append(now, inboxLine{branch + line, &inboxItem{key: "now " + p.ShortID + " " + v.ID, shortID: p.ShortID, line: line}})
 		}
 		parts = append(parts, part{now})
 	}
@@ -266,6 +290,11 @@ func (m Inbox) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			return m, m.load
 		}
+	case ackDoneMsg:
+		m.ackBusy, m.ackErr = "", msg.err
+		if msg.err == nil {
+			return m, m.load
+		}
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	}
@@ -275,6 +304,9 @@ func (m Inbox) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // key handles a key press.
 func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.acking != nil {
+		return m.typeReason(msg)
+	}
 	var cmd tea.Cmd
 	switch {
 	case key.Matches(msg, m.keys.Quit):
@@ -295,6 +327,10 @@ func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return claimDoneMsg{it.shortID, it.task, plans.Claim(context.Background(), it.shortID, it.task)}
 			}
 		}
+	case key.Matches(msg, m.keys.Acknowledge) && m.ackBusy == "":
+		if it, ok := m.selected(); ok && it.check != "" {
+			m.acking, m.reason, m.ackErr = &it, "", nil
+		}
 	case key.Matches(msg, m.keys.HideHint):
 		m.hideHint = true
 	case key.Matches(msg, m.keys.Plans):
@@ -304,10 +340,47 @@ func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// typeReason edits the reason of an Acknowledgement: enter writes it, esc
+// or an empty reason cancels.
+func (m Inbox) typeReason(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	done, cancelled := editLine(&m.reason, msg)
+	if !done {
+		return m, nil
+	}
+	it, reason := *m.acking, strings.TrimSpace(m.reason)
+	m.acking, m.reason = nil, ""
+	if cancelled || reason == "" {
+		m.updateKeys()
+		return m, nil
+	}
+	m.ackBusy = fmt.Sprintf("the check of PR #%d on %s", it.pr, it.shortID)
+	m.updateKeys()
+	plans := m.plans
+	return m, func() tea.Msg {
+		return ackDoneMsg{plans.Acknowledge(context.Background(), it.check, reason)}
+	}
+}
+
+// ackPrompt is the reason line of an Acknowledgement. When it is wider
+// than the screen, its start is cut, so what is typed stays in view.
+func (m Inbox) ackPrompt() string {
+	it := m.acking
+	q := fmt.Sprintf("Acknowledge the check of PR #%d on %s", it.pr, it.shortID)
+	if it.findings > 1 {
+		q += fmt.Sprintf(" (covers %d Findings)", it.findings)
+	}
+	line := q + "? Reason: " + m.reason + "▌"
+	if w := ansi.StringWidth(line); m.width > 0 && w > m.width {
+		line = "…" + ansi.TruncateLeft(line, w-m.width+1, "")
+	}
+	return line
+}
+
 // updateKeys shows only the keys that act now.
 func (m *Inbox) updateKeys() {
 	it, ok := m.selected()
 	m.keys.Claim.SetEnabled(ok && it.task != "" && m.claiming == "")
+	m.keys.Acknowledge.SetEnabled(ok && it.check != "" && m.ackBusy == "")
 	m.keys.HideHint.SetEnabled(m.hint())
 }
 
@@ -327,11 +400,22 @@ func (m Inbox) View() tea.View {
 	case m.claimErr != nil:
 		footer = append(footer, styleError.Render(oneLine(m.claimErr.Error())))
 	}
+	switch {
+	case m.acking != nil:
+		footer = append(footer, m.ackPrompt())
+	case m.ackBusy != "":
+		footer = append(footer, styleDim.Render("Acknowledging "+m.ackBusy+"…"))
+	case m.ackErr != nil:
+		footer = append(footer, styleError.Render(oneLine(m.ackErr.Error())))
+	}
 	if m.syncHint != "" {
 		footer = append(footer, styleError.Render(m.syncHint))
 	}
 	helpLine := m.help.View(m.keys)
-	if m.hint() {
+	switch {
+	case m.acking != nil:
+		helpLine = m.help.ShortHelpView([]key.Binding{m.keys.Confirm, m.keys.Cancel})
+	case m.hint():
 		prefix := styleDim.Render("Working alone · ")
 		h := m.help
 		h.SetWidth(max(m.width-lipgloss.Width(prefix), 1))

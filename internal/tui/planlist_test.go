@@ -67,6 +67,11 @@ type fakePlans struct {
 	work    core.Work
 	claims  []string
 	claimFn func(shortID, task string) error
+	// acks are "checkID reason" for each Acknowledge; ackErr, when set, is
+	// its result. An Acknowledge that succeeds drops the Findings of the
+	// check from waiting, in a new slice, as a reload after the write does.
+	acks   []string
+	ackErr error
 }
 
 func (f *fakePlans) Load(context.Context) ([]PlanRow, error) { return f.plans, f.err }
@@ -84,6 +89,21 @@ func (f *fakePlans) Claim(_ context.Context, shortID, task string) error {
 	if f.claimFn != nil {
 		return f.claimFn(shortID, task)
 	}
+	return nil
+}
+
+func (f *fakePlans) Acknowledge(_ context.Context, checkID, reason string) error {
+	f.acks = append(f.acks, checkID+" "+reason)
+	if f.ackErr != nil {
+		return f.ackErr
+	}
+	var left []core.WaitingFinding
+	for _, w := range f.waiting.Findings {
+		if w.Finding.Check.String() != checkID {
+			left = append(left, w)
+		}
+	}
+	f.waiting.Findings = left
 	return nil
 }
 

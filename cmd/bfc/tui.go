@@ -246,6 +246,11 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	}
 	open := core.OpenQuestions(msgs)
 	d.Messages, d.OpenQuestions, d.Refs = tuiMessages(msgs, v.Plan), len(open), refChoices(v.Plan)
+	checks, err := planChecks(ctx, s, v.ID, msgs)
+	if err != nil {
+		return tui.PlanDetail{}, err
+	}
+	d.Checks = tuiChecks(v.Status, actor, checks, checkPerson(p.cmd) == nil)
 	author := v.Status.Author.Email
 	for _, r := range core.GrillRounds(msgs, author) {
 		for _, q := range r {
@@ -339,6 +344,28 @@ func refChoices(plan []byte) []tui.RefChoice {
 	return refs
 }
 
+// tuiChecks returns the plan checks of the plan with Status st for the
+// checks tab, in the wording of bfc show; nil without any. CanAcknowledge
+// follows core.CheckAcknowledge for me, and is never set when person is
+// false: acknowledge is for people.
+func tuiChecks(st core.Status, me core.Person, checks []core.PullRequestCheck, person bool) []tui.CheckRow {
+	var rows []tui.CheckRow
+	for _, p := range checks {
+		r := tui.CheckRow{
+			ID: p.Check.ID.String(), PR: p.Check.PR, At: p.Check.At, Stale: p.Stale, Unverified: p.Unverified,
+			CanAcknowledge: person && core.CheckAcknowledge(st, me, p) == nil,
+		}
+		for _, f := range p.Findings {
+			r.Findings = append(r.Findings, findingLine(f))
+		}
+		if a := p.Acknowledgement; a != nil {
+			r.AcknowledgedBy, r.Acknowledgement = orDash(a.Author.Name), firstLine(a.Body)
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
 // tuiTasks returns the Tasks of the plan v for the tasks tab: state,
 // holder, whether me holds it, and the Handoffs of each with their Event.
 func tuiTasks(ctx context.Context, s *store.Store, v index.Plan, me core.Person) ([]tui.TaskRow, error) {
@@ -391,6 +418,53 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 		}
 	}
 	_, err = writeReview(ctx, s, shortID, reviewEvents[a], reason)
+	return err
+}
+
+// Acknowledge writes the Acknowledgement of a plan check with
+// writeAcknowledgement, as bfc acknowledge does, after the TUI's rule
+// (core.CheckAcknowledge) read again from the stored plan: only the plan
+// author, only a check with something unacknowledged.
+func (p *tuiPlans) Acknowledge(ctx context.Context, checkID, reason string) error {
+	if err := checkPerson(p.cmd); err != nil {
+		return err
+	}
+	id, err := ulid.ParseStrict(checkID)
+	if err != nil {
+		return fmt.Errorf("%q is not the ULID of a plan check", checkID)
+	}
+	s, err := openPlans(p.cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	plan, err := findCheck(ctx, s, id)
+	if err != nil {
+		return err
+	}
+	v, err := loadPlan(ctx, s, plan)
+	if err != nil {
+		return err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return err
+	}
+	checks, err := planChecks(ctx, s, v.ID, msgs)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(checks, func(c core.PullRequestCheck) bool { return c.Check.ID == id })
+	if i < 0 {
+		return fmt.Errorf("plan check %s is not the newest check of its pull request on %s", id, v.ShortID)
+	}
+	actor, err := currentUser(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := core.CheckAcknowledge(v.Status, actor, checks[i]); err != nil {
+		return err
+	}
+	_, _, err = writeAcknowledgement(p.cmd, s, id, reason)
 	return err
 }
 

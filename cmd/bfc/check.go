@@ -350,14 +350,19 @@ func writeChecks(b *strings.Builder, prs []core.PullRequestCheck) {
 			fmt.Fprintf(b, "  acknowledged by %s: %s\n", orDash(a.Author.Name), firstLine(a.Body))
 		}
 		for _, f := range p.Findings {
-			if f.Criterion != "" {
-				fmt.Fprintf(b, "  not met: %s\n", f.Criterion)
-			} else {
-				fmt.Fprintf(b, "  out of scope: %s\n", f.OutOfScope)
-			}
+			fmt.Fprintf(b, "  %s\n", findingLine(f))
 		}
 		for _, id := range p.Unverified {
 			fmt.Fprintf(b, "  cannot verify: %s\n", id)
 		}
 	}
+}
+
+// findingLine says what a Finding is, as bfc show and the checks tab of
+// the TUI list it: "not met: AC-n" or "out of scope: …".
+func findingLine(f core.Finding) string {
+	if f.Criterion != "" {
+		return "not met: " + f.Criterion
+	}
+	return "out of scope: " + f.OutOfScope
 }

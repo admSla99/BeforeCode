@@ -222,7 +222,7 @@ func TestImplementRunsInTheBackground(t *testing.T) {
 	send(tm, "i") // offered no more
 	send(tm, "tab")
 	waitFor(t, tm, "discussion")
-	send(tm, "tab", "tab", "tab")
+	send(tm, "tab", "tab", "tab", "tab") // checks, plan.md, intent.md, tasks
 	waitFor(t, tm, "T-3")
 	_, before := f.counts()
 

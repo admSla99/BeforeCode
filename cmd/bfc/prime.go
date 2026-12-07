@@ -147,7 +147,7 @@ const primeInstructions = "# BeforeCode\n\n" +
 	"  - `bfc prime implement [id] [T-n]`: when the user asks you to implement a plan or a Task; it prints the steps, from the Claim to the Handoff, with the Task, its acceptance criteria and earlier Handoffs.\n" +
 	"  - `bfc prime check`: when the user asks you to check a pull request against its plan; it prints the steps, from the pull request to the stored check.\n" +
 	"- Gates are for people: `submit`, `approve`, `request-changes`, `withdraw`, `close` and `done` refuse to run inside an agent, and so does `acknowledge`. " +
-	"When a plan needs one, tell the user to open `bfc` and take it there.\n" +
+	"When a plan needs one, tell the user to open `bfc` and take it there: for `acknowledge`, they select the Finding in the Inbox, or the check on the plan's `checks` tab, and press `K`.\n" +
 	"- Edit code while the Current plan is `approved` or `in-progress`; a hook blocks file edits in its other states.\n" +
 	"- Implement `plan.md` as approved. When the work must depart from it, record the deviation with " +
 	"`bfc ask <id> --to <plan author email> --ref plan.md#AC-n -m <what and why>` and tell the user.\n"
@@ -262,7 +262,7 @@ func writeWaiting(b *strings.Builder, v primeView) {
 		return fmt.Sprintf("- Finding in %s %s, pull request #%d: %s (check %s).", f.ShortID, f.Title, f.Finding.PR, f.Finding.Text(), f.Finding.Check)
 	}, "`bfc inbox --json`")
 	if len(w.Findings) > 0 {
-		b.WriteString("\nA Finding is where a pull request departs from its plan. Tell the user: they fix the code, update the plan, or accept it on purpose with `bfc acknowledge <check> -m <reason>`, which is for people.\n\n")
+		b.WriteString("\nA Finding is where a pull request departs from its plan. Tell the user: they fix the code, update the plan, or accept it on purpose in `bfc`: they select the Finding in the Inbox, or the check on the plan's `checks` tab, press `K` and give the reason.\n\n")
 	}
 	writeList(b, w.Reviews, func(r core.PlanRef) string {
 		return fmt.Sprintf("- Review %s %s: tell the user to open `bfc`, select it and press `a` to approve.", r.ShortID, r.Title)

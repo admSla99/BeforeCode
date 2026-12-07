@@ -212,8 +212,8 @@ func TestAppDiscussionOnAFinalPlanOnlyReads(t *testing.T) {
 	f.details["bfc-5v7x"] = d
 	tm := openDiscussion(t, f, localMode)
 	send(tm, "n", "enter", "tab") // the tab switch shows the keys ran
-	waitFor(t, tm, "Affected areas")
-	send(tm, "tab", "tab", "tab")
+	waitFor(t, tm, "No plan checks yet.")
+	send(tm, "tab", "tab", "tab", "tab")
 	waitFor(t, tm, "Agreed.")
 	out := screen(t, tm)
 	if strings.Contains(out, "the whole plan") || strings.Contains(out, "Reply to") {
@@ -229,7 +229,7 @@ func TestAppDiscussionOnAFinalPlanOnlyReads(t *testing.T) {
 func TestAppDiscussionHelpLine(t *testing.T) {
 	tm := openDiscussion(t, discussionTeam(), localMode)
 	waitFor(t, tm, "enter reply • n new")
-	send(tm, "tab")
+	send(tm, "tab", "tab") // past the checks tab to plan.md
 	waitFor(t, tm, "Affected areas")
 	if out := screen(t, tm); strings.Contains(out, "n new") || strings.Contains(out, "enter reply") {
 		t.Errorf("plan.md offers writing a Message:\n%s", out)
