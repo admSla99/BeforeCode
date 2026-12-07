@@ -15,6 +15,7 @@ import (
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
 	"github.com/admSla99/BeforeCode/internal/tui"
 )
@@ -59,8 +60,15 @@ func pullRequestEnd(shortID string) string {
 
 // promptBody is what both prompts say: it points to bfc prime implement,
 // which holds the steps, and adds only what a run of the whole plan needs.
+// Its first step starts the plan when it is not the Current plan: the
+// person asked for that by starting the implementation (ADR 0025).
 func promptBody(shortID string) string {
-	return "Implement the plan " + shortID + " with BeforeCode. Run `bfc prime implement " + shortID + "` and follow it.\n\n" +
+	return "Implement the plan " + shortID + " with BeforeCode.\n\n" +
+		"First run `bfc prime`. When `bfc prime` does not name " + shortID + " as the Current plan, run `bfc start " + shortID + "`: " +
+		"the person asked for it by starting this implementation. " +
+		"When `bfc start` refuses because of uncommitted changes, stop and tell the person, without changing anything. " +
+		"When it says it created the branch, push it at once with the `git push -u` command it printed, before anything else.\n\n" +
+		"Then run `bfc prime implement " + shortID + "` and follow it.\n\n" +
 		"Work every open or Paused Task of " + shortID + ", one at a time, in the order bfc offers them: " +
 		"claim the Task with `bfc claim " + shortID + " <T-n> --json` before you work on it; when it is finished, " +
 		"hand it off with `bfc handoff " + shortID + " <T-n> --done` and run `bfc push`, then take the next Task with `bfc prime implement " + shortID + "`. " +
@@ -71,7 +79,7 @@ func promptBody(shortID string) string {
 }
 
 // tuiImplement is the Implementer of the TUI (ADR 0020): it runs Claude
-// Code non-interactively on the Current plan through the agent adapter and
+// Code non-interactively on a plan through the agent adapter and
 // keeps the run's output in a log in the clone's git directory.
 type tuiImplement struct {
 	cmd *cobra.Command
@@ -89,6 +97,7 @@ type implementSetup struct {
 	task   agent.Task
 	plan   ulid.ULID
 	gitDir string
+	branch switchBranch
 }
 
 // setup checks that the plan may be implemented now (core.CheckImplement)
@@ -102,9 +111,11 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err != nil {
 		return implementSetup{}, err
 	}
-	cur, err := currentPlan(ctx, s)
-	current := err == nil && cur.ID == v.ID
-	if err := core.CheckImplement(v.Status, v.Plan, current, insideAgent(im.cmd) != ""); err != nil {
+	if err := core.CheckImplement(v.Status, v.Plan, insideAgent(im.cmd) != ""); err != nil {
+		return implementSetup{}, err
+	}
+	branch, err := implementBranch(ctx, s, v)
+	if err != nil {
 		return implementSetup{}, err
 	}
 	wd, err := workDir(im.cmd)
@@ -129,7 +140,41 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 		},
 		plan:   v.ID,
 		gitDir: loc.GitDir,
+		branch: branch,
 	}, nil
+}
+
+// switchBranch is the branch the agent switches to with bfc start, with
+// where it comes from as the screen shows it.
+type switchBranch struct {
+	name, kindText string
+}
+
+// implementBranch returns the branch bfc start would switch to for the
+// plan, or the zero switchBranch when the plan is the Current plan. Unlike
+// bfc start it does not fetch: it goes by what the clone knows. Several
+// branches that carry the Short ID are bfc start's error.
+func implementBranch(ctx context.Context, s *store.Store, v index.Plan) (switchBranch, error) {
+	if cur, err := currentPlan(ctx, s); err == nil && cur.ID == v.ID {
+		return switchBranch{}, nil
+	}
+	// In local mode there is no remote, as in runStart.
+	remote, err := syncRemote(s, "", false)
+	if err != nil {
+		remote = ""
+	}
+	b, err := planBranch(ctx, s, v, remote)
+	if err != nil {
+		return switchBranch{}, err
+	}
+	kind := "new"
+	switch b.kind {
+	case localBranch:
+		kind = "local"
+	case remoteBranch:
+		kind = "from " + remote
+	}
+	return switchBranch{name: b.name, kindText: kind}, nil
 }
 
 // Prepare implements tui.Implementer. It writes nothing.
@@ -155,6 +200,8 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 		Log:           filepath.Join(su.gitDir, "beforecode", "implement", su.plan.String()+"-"+ulid.Make().String()+".log"),
 		Settings:      settings,
 		SettingsFound: statErr == nil,
+		Branch:        su.branch.name,
+		BranchKind:    su.branch.kindText,
 	}, nil
 }
 

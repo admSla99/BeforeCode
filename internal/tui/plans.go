@@ -107,11 +107,17 @@ type PlanDetail struct {
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
 	// CanImplement is set when an agent may be started on the Tasks now
-	// (core.CheckImplement, ADR 0020). ImplementHint says what the person
-	// must do first when only that is missing, such as running bfc start;
-	// "" otherwise.
+	// (core.CheckImplement, ADR 0020). ImplementHint says why it may not
+	// when only the plan's branch is in the way, such as several branches
+	// that carry the Short ID; "" otherwise.
 	CanImplement  bool
 	ImplementHint string
+	// ImplementBranch is the branch the agent switches to with bfc start
+	// when the plan is not the Current plan, and ImplementBranchKind where
+	// it comes from: "local", "from <remote>" or "new" (ADR 0025). Both are
+	// "" on the Current plan.
+	ImplementBranch     string
+	ImplementBranchKind string
 	// Messages are the Discussion in core.Discussion order, and
 	// OpenQuestions the number of its open Questions.
 	Messages      []MessageRow

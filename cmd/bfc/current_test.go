@@ -202,6 +202,86 @@ func TestStartCarriesUncommittedChanges(t *testing.T) {
 	}
 }
 
+// bfc-cvxz AC-7: inside an agent, bfc start refuses a checkout with a
+// modified, a staged or an untracked file when it would switch the branch;
+// the branch and the working tree stay as they are.
+func TestStartInsideAnAgentRefusesUncommittedChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, dir string)
+	}{
+		{"modified", func(t *testing.T, dir string) { writeFile(t, filepath.Join(dir, "a.txt"), "changed\n") }},
+		{"staged", func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "new.txt"), "new\n")
+			gitIn(t, dir, "add", "new.txt")
+		}},
+		{"untracked", func(t *testing.T, dir string) { writeFile(t, filepath.Join(dir, "wip.txt"), "draft\n") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := newLocalRepo(t)
+			writeFile(t, filepath.Join(dir, "a.txt"), "main\n")
+			gitIn(t, dir, "add", "--all") // a.txt and .beforecode/: a clean start
+			commit(t, dir)
+			short, _ := newPlan(t, dir, "Payments")
+			tc.change(t, dir)
+			status := gitIn(t, dir, "status", "--porcelain")
+			setEnv(t, agentEnv, "1")
+
+			out, err := bfcIn(t, dir, "start", short)
+
+			if err == nil || !strings.Contains(out, short) || !strings.Contains(out, "commit or stash") || !strings.Contains(out, "ask the person") {
+				t.Errorf("start inside an agent with changes: %v\n%s", err, out)
+			}
+			if got := gitIn(t, dir, "symbolic-ref", "--short", "HEAD"); got != "main" {
+				t.Errorf("branch = %s, want main", got)
+			}
+			if got := gitIn(t, dir, "status", "--porcelain"); got != status {
+				t.Errorf("working tree = %q, want %q", got, status)
+			}
+			if branches := gitIn(t, dir, "branch", "--list", "*"+short+"*"); branches != "" {
+				t.Errorf("start made a branch: %s", branches)
+			}
+		})
+	}
+}
+
+// bfc-cvxz AC-7: ignored files are no uncommitted changes; inside an agent
+// bfc start switches.
+func TestStartInsideAnAgentSwitchesWithOnlyIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	writeFile(t, filepath.Join(dir, ".gitignore"), "*.log\n")
+	gitIn(t, dir, "add", "--all") // .gitignore and .beforecode/: a clean start
+	commit(t, dir)
+	short, _ := newPlan(t, dir, "Payments")
+	writeFile(t, filepath.Join(dir, "debug.log"), "noise\n")
+	setEnv(t, agentEnv, "1")
+
+	out := mustBfc(t, dir, "start", short)
+
+	if got := gitIn(t, dir, "symbolic-ref", "--short", "HEAD"); !strings.HasPrefix(got, short+"-") {
+		t.Errorf("branch = %s, want the plan's\n%s", got, out)
+	}
+}
+
+// bfc-cvxz AC-8: inside an agent on the plan's own branch, bfc start
+// succeeds with uncommitted changes.
+func TestStartInsideAnAgentOnThePlansBranchSucceedsWithChanges(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	commit(t, dir)
+	short, _ := newPlan(t, dir, "Payments")
+	gitIn(t, dir, "switch", "-q", "-c", "feat/"+short)
+	writeFile(t, filepath.Join(dir, "wip.txt"), "draft\n")
+	setEnv(t, agentEnv, "1")
+
+	if out := mustBfc(t, dir, "start", short); !strings.Contains(out, "already on feat/"+short) {
+		t.Errorf("start on the plan's branch:\n%s", out)
+	}
+}
+
 // AC-3: bfc use writes nothing to the plans ref, and says when the branch
 // name wins over it.
 func TestUseOnABranchOfAnotherPlanSaysTheBranchWins(t *testing.T) {

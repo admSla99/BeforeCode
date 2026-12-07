@@ -77,8 +77,29 @@ func TestImplementPromptNamesThePlanAndTheRules(t *testing.T) {
 			t.Errorf("the prompt lacks %q:\n%s", want, p)
 		}
 	}
-	if strings.Contains(p, "bfc start") {
-		t.Errorf("the prompt must not tell the agent to switch the branch:\n%s", p)
+}
+
+// bfc-cvxz AC-4: both prompts tell the agent to run bfc start when the plan
+// is not the Current plan, to stop on uncommitted changes, and to push a
+// branch bfc start created at once.
+func TestPromptsStartThePlan(t *testing.T) {
+	t.Parallel()
+	for name, p := range map[string]string{"implementPrompt": implementPrompt("bfc-cvxz"), "runPrompt": runPrompt("bfc-cvxz")} {
+		for _, want := range []string{
+			"`bfc prime` does not name bfc-cvxz as the Current plan",
+			"run `bfc start bfc-cvxz`",
+			"uncommitted changes, stop and tell the person",
+			"without changing anything",
+			"created the branch, push it at once",
+			"`git push -u`",
+		} {
+			if !strings.Contains(p, want) {
+				t.Errorf("%s lacks %q:\n%s", name, want, p)
+			}
+		}
+		if i, j := strings.Index(p, "bfc start bfc-cvxz"), strings.Index(p, "`bfc claim"); i < 0 || j < 0 || i > j {
+			t.Errorf("%s does not start the plan before the first Claim:\n%s", name, p)
+		}
 	}
 }
 
@@ -105,7 +126,7 @@ func TestRunPromptOpensThePullRequest(t *testing.T) {
 			t.Errorf("the run prompt lacks %q:\n%s", want, p)
 		}
 	}
-	for _, unwanted := range []string{"Do not open a pull request", "bfc start"} {
+	for _, unwanted := range []string{"Do not open a pull request"} {
 		if strings.Contains(p, unwanted) {
 			t.Errorf("the run prompt must not say %q:\n%s", unwanted, p)
 		}
@@ -193,18 +214,30 @@ func TestImplementPrepareNamesTheSettings(t *testing.T) {
 	}
 }
 
-// AC-2: Prepare refuses a plan that is not the Current plan, naming
-// bfc start, and a plan inside an agent.
-func TestImplementPrepareRefuses(t *testing.T) {
+// bfc-cvxz AC-3: Prepare accepts a plan that is not the Current plan and
+// names the branch bfc start would switch to; on the Current plan it names
+// none. Inside an agent it refuses.
+func TestImplementPrepareNamesTheBranchOfAnotherPlan(t *testing.T) {
 	t.Parallel()
 	dir, short, _, _ := implementRepo(t)
-	mustBfc(t, dir, "use", "--clear")
-	_, err := implementIn(t, dir).Prepare(context.Background(), short)
-	if !errors.Is(err, core.ErrNotCurrentPlan) || !strings.Contains(err.Error(), "bfc start "+short) {
-		t.Errorf("not the Current plan: %v", err)
+	r, err := implementIn(t, dir).Prepare(context.Background(), short)
+	if err != nil || r.Branch != "" || r.BranchKind != "" {
+		t.Errorf("Current plan: branch %q (%q), %v", r.Branch, r.BranchKind, err)
 	}
 
-	mustBfc(t, dir, "use", short)
+	mustBfc(t, dir, "use", "--clear")
+	head := gitIn(t, dir, "symbolic-ref", "--short", "HEAD")
+	r, err = implementIn(t, dir).Prepare(context.Background(), short)
+	if err != nil || r.Branch != short+"-payments" || r.BranchKind != "new" {
+		t.Errorf("not the Current plan: branch %q (%q), %v", r.Branch, r.BranchKind, err)
+	}
+	if got := gitIn(t, dir, "symbolic-ref", "--short", "HEAD"); got != head {
+		t.Errorf("Prepare switched to %s", got)
+	}
+	if branches := gitIn(t, dir, "branch", "--list", "*"+short+"*"); branches != "" {
+		t.Errorf("Prepare made a branch: %s", branches)
+	}
+
 	setEnv(t, agentEnv, "1")
 	if _, err := implementIn(t, dir).Prepare(context.Background(), short); !errors.Is(err, core.ErrGateForPeople) {
 		t.Errorf("inside an agent: %v", err)
@@ -292,28 +325,74 @@ func sameDir(t *testing.T, a, b string) bool {
 	return os.SameFile(fa, fb)
 }
 
-// AC-1, AC-2: the detail offers the run on the Current plan only, names
-// bfc start for another plan and offers nothing inside an agent.
-func TestDetailOffersImplementOnTheCurrentPlan(t *testing.T) {
+// AC-1, AC-2, bfc-cvxz AC-1, AC-2: the detail offers the run on the
+// Current plan without a branch, on another plan with the branch bfc start
+// would pick, and nothing inside an agent.
+func TestDetailOffersImplementWithTheBranch(t *testing.T) {
 	t.Parallel()
 	dir, short, _, _ := implementRepo(t)
+	commit(t, dir)
 	ctx := context.Background()
 	d, err := reviewAdapter(t, dir).Detail(ctx, short)
-	if err != nil || !d.CanImplement || d.ImplementHint != "" {
-		t.Errorf("Current plan: CanImplement %v, hint %q, %v", d.CanImplement, d.ImplementHint, err)
+	if err != nil || !d.CanImplement || d.ImplementHint != "" || d.ImplementBranch != "" || d.ImplementBranchKind != "" {
+		t.Errorf("Current plan: CanImplement %v, hint %q, branch %q (%q), %v", d.CanImplement, d.ImplementHint, d.ImplementBranch, d.ImplementBranchKind, err)
 	}
 
 	mustBfc(t, dir, "use", "--clear")
 	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
-	if d.CanImplement || !strings.Contains(d.ImplementHint, "run bfc start "+short+" first") {
-		t.Errorf("not the Current plan: CanImplement %v, hint %q", d.CanImplement, d.ImplementHint)
+	if !d.CanImplement || d.ImplementHint != "" || d.ImplementBranch != short+"-payments" || d.ImplementBranchKind != "new" {
+		t.Errorf("no branch yet: CanImplement %v, hint %q, branch %q (%q)", d.CanImplement, d.ImplementHint, d.ImplementBranch, d.ImplementBranchKind)
 	}
 
-	mustBfc(t, dir, "use", short)
+	gitIn(t, dir, "branch", "feat/"+short)
+	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
+	if !d.CanImplement || d.ImplementBranch != "feat/"+short || d.ImplementBranchKind != "local" {
+		t.Errorf("a local branch: CanImplement %v, branch %q (%q)", d.CanImplement, d.ImplementBranch, d.ImplementBranchKind)
+	}
+
+	// bfc-cvxz AC-9: several branches are the error bfc start shows.
+	gitIn(t, dir, "branch", "fix/"+short)
+	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
+	if d.CanImplement || !strings.Contains(d.ImplementHint, "several branches carry "+short) || d.ImplementBranch != "" {
+		t.Errorf("several branches: CanImplement %v, hint %q, branch %q", d.CanImplement, d.ImplementHint, d.ImplementBranch)
+	}
+	gitIn(t, dir, "branch", "-D", "fix/"+short)
+
 	setEnv(t, agentEnv, "1")
 	d, _ = reviewAdapter(t, dir).Detail(ctx, short)
-	if d.CanImplement || d.ImplementHint != "" {
-		t.Errorf("inside an agent: CanImplement %v, hint %q", d.CanImplement, d.ImplementHint)
+	if d.CanImplement || d.ImplementHint != "" || d.ImplementBranch != "" {
+		t.Errorf("inside an agent: CanImplement %v, hint %q, branch %q", d.CanImplement, d.ImplementHint, d.ImplementBranch)
+	}
+}
+
+// bfc-cvxz AC-2, AC-3: on a teammate's clone the detail names the
+// remote's branch of the plan, from what the clone knows: without a fetch
+// a branch pushed since is not seen, and the detail fetches nothing.
+func TestDetailNamesTheRemotesBranchWithoutFetching(t *testing.T) {
+	t.Parallel()
+	ana, ben, _ := twoClones(t)
+	commit(t, ana)
+	gitIn(t, ana, "push", "-q", "origin", "main")
+	short, _ := approvedTwoTasks(t, ana, "Payments")
+	mustBfc(t, ana, "start", short)
+	branch := gitIn(t, ana, "symbolic-ref", "--short", "HEAD")
+	gitIn(t, ana, "push", "-q", "-u", "origin", branch)
+	mustBfc(t, ana, "push")
+	mustBfc(t, ben, "pull")
+	ctx := context.Background()
+
+	d, err := reviewAdapter(t, ben).Detail(ctx, short)
+	if err != nil || !d.CanImplement || d.ImplementBranch != branch || d.ImplementBranchKind != "new" {
+		t.Errorf("before a fetch: CanImplement %v, branch %q (%q), %v", d.CanImplement, d.ImplementBranch, d.ImplementBranchKind, err)
+	}
+	if out, _ := gitTry(ben, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch); strings.TrimSpace(out) != "" {
+		t.Errorf("the detail fetched origin/%s", branch)
+	}
+
+	gitIn(t, ben, "fetch", "-q", "origin")
+	d, err = reviewAdapter(t, ben).Detail(ctx, short)
+	if err != nil || !d.CanImplement || d.ImplementBranch != branch || d.ImplementBranchKind != "from origin" {
+		t.Errorf("after a fetch: CanImplement %v, branch %q (%q), %v", d.CanImplement, d.ImplementBranch, d.ImplementBranchKind, err)
 	}
 }
 

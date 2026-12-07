@@ -33,6 +33,10 @@ type ImplementRun struct {
 	// command line are allowed; SettingsFound says whether it exists.
 	Settings      string
 	SettingsFound bool
+	// Branch and BranchKind are the branch the run switches to first, as
+	// in PlanDetail.ImplementBranch; "" on the Current plan.
+	Branch     string
+	BranchKind string
 }
 
 // ImplementEvent is what the TUI learns of a run: the agent's result text,

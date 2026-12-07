@@ -14,7 +14,7 @@ The **Current plan** is the plan that the work in a clone belongs to. `bfc prime
 
 **Resolution.** The Short ID in the current branch name wins; otherwise the file; otherwise there is no Current plan. A detached HEAD uses the file only. A Short ID in the branch name that names no plan is reported, not ignored, so a typo does not silently fall back to the file.
 
-**`bfc start` is the first command that changes the current branch.** It does so only because the user asked for it by running the command. The rule that reading and writing plans never touches the working tree, the index or the current branch still holds for every other command, and `bfc start` itself never touches the Plans ref.
+**`bfc start` is the first command that changes the current branch.** It does so only because the user asked for it by running the command. Pressing `p` or `i` on a plan in the tasks tab of the TUI is such a request too: the agent then runs `bfc start` (ADR 0025). The rule that reading and writing plans never touches the working tree, the index or the current branch still holds for every other command, and `bfc start` itself never touches the Plans ref.
 
 ## Considered
 
