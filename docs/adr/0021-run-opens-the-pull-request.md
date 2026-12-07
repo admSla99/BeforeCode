@@ -1,6 +1,6 @@
 # ADR 0021: A non-interactive run opens the pull request when every Task is done
 
-Date: 2026-12-01. Status: accepted. Decided by the maintainer in plan bfc-k4m7. Supersedes the pull request part of ADR 0020 decision 2 and extends ADR 0020 decision 3.
+Date: 2026-12-01. Status: accepted; the part of decision 2 that leaves the pull request of the ready-to-paste prompt (`p`) to the person is superseded by ADR 0024. Decided by the maintainer in plan bfc-k4m7. Supersedes the pull request part of ADR 0020 decision 2 and extends ADR 0020 decision 3.
 
 ## Context
 
