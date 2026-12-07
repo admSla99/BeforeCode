@@ -16,8 +16,12 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The Current plan is bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009). `bfc start` is the first command that changes the current branch, on the user's explicit request.
 - Gates (`submit`, `approve`, `request-changes`, `withdraw`, `close`, `done`) and `acknowledge` are for people and refuse to run inside an agent; a PreToolUse hook blocks edits unless the Current plan is `approved` or `in-progress` (ADR 0011).
 - Data format v2 (ADR 0013): Tasks `T-1`, `T-2`, … in `plan.md`; `claimed`, `released`, `completed` and `done` Events; Handoffs and plan check results as files. Two Claims on one Task: the earlier ULID wins. Upgrading a ref is the explicit `bfc migrate`.
-- The plan check runs locally in Claude Code when a developer asks for it, following `bfc prime check`; `bfc check record` stores the result and `bfc push` sends it. Nothing is written to the pull request: Findings are seen in `bfc`, and `bfc` writes nothing to GitHub (ADR 0015, which replaced the GitHub Actions run of ADR 0014). The `check` section of the config can require a passing check before `done` and start checks on its own; `bfc` then only reads the plan's pull requests through `gh` (`gh auth status`, `gh pr list`), never through a token or API of its own (ADR 0023).
+- The plan check runs locally in Claude Code when a developer asks for it, following `bfc prime check`; `bfc check record` stores the result and `bfc push` sends it. Nothing is written to the pull request: Findings are seen in `bfc`, and `bfc` writes nothing to GitHub (ADR 0015, which replaced the GitHub Actions run of ADR 0014). The `check` section of the config can require a passing check before `done` and start checks on its own; `bfc` then only reads the plan's pull requests through `gh` (`gh auth status`, `gh pr list`), never through a token or API of its own (`docs/adr/0023-required-and-automatic-plan-check.md`).
 - The Grill is stored as Messages (ADR 0002 section 7). Skills ship in the binary like the templates; the repository's copy wins.
+- Approval is by someone other than the plan author; `approval.required_approvals: 0` is self-approval, where the author's own Approval counts. An agent never approves (ADR 0016).
+- The Grill asks in rounds, at most 3 per plan, and a Question may carry options and a recommended answer (ADR 0017). A person may skip a Grill Question: the skip is a reply and unblocks approval (ADR 0019).
+- An approved plan is implemented from the TUI's tasks tab: `p` copies the Implementation prompt, `i` runs it with `claude -p` in the background (ADR 0020). The agent runs `bfc start` itself when needed (ADR 0025) and opens the pull request when every Task is done, never a Gate (ADR 0021, 0024).
+- Questions to `ai` in the Discussion are answered by a Claude Code turn that follows `bfc prime thread` and writes only its reply (ADR 0022).
 - Identity is the git commit author. No signing or extra trust rules yet.
 - Apache-2.0.
 
@@ -60,6 +64,7 @@ internal/store/   hidden-ref storage through git plumbing
 internal/index/   SQLite cache rebuilt from the ref
 internal/doctor/  bfc doctor: setup checks and safe fixes (ADR 0006, 0007)
 internal/update/  bfc update: find, download and install a release (ADR 0018)
+internal/install/ tests of install.sh and install.ps1 against a fake release
 internal/agent/   Agent interface and harness adapters
 internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote

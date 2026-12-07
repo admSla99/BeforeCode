@@ -427,6 +427,7 @@ internal/store/   hidden-ref storage through git plumbing
 internal/index/   SQLite cache rebuilt from the ref
 internal/doctor/  bfc doctor: setup checks and safe fixes (ADR 0006, 0007)
 internal/update/  bfc update: find, download and install a release (ADR 0018)
+internal/install/ tests of install.sh and install.ps1 against a fake release
 internal/agent/   Agent interface and harness adapters
 internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote
