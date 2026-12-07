@@ -61,10 +61,14 @@ bfc push                        # shares the plans ref
 
 ```
 bfc bootstrap                   # fetches the plans ref and sets up the fetch refspec
+bfc inbox                       # what waits on you: plans you may approve, Questions to you,
+                                # unacknowledged Findings on your plans (tab in the TUI)
 bfc list                        # newest activity first
+bfc search stripe refund        # plans whose title, intent.md or plan.md contain every word
 bfc show bfc-5v7x               # open Questions first, the whole discussion last
 bfc ask bfc-5v7x --to jana@example.com -m "EUR only?"   # prints the Question's ULID
 bfc reply <ULID> -m "Yes."      # Jana answers; an open Question blocks approval
+bfc wait <ULID>                 # or ask with --wait: pulls until the answer comes, then prints it
 bfc approve bfc-5v7x            # someone other than the plan author approves (the author
                                 # too when approval.required_approvals is 0, ADR 0016)
 bfc push
@@ -86,7 +90,28 @@ git push -u origin bfc-5v7x-payments-via-stripe   # once, so that others' bfc st
 bfc show                        # without an ID: the Current plan, the one named in the branch
 ```
 
-**Check pull requests against their plans.** A pull request names its plan by the Short ID in its branch (as `bfc start` makes it) or a line `Plan: bfc-5v7x` in its description. Ask Claude Code to check a pull request against its plan ("check PR #42 against its plan"): it follows `bfc prime check` and stores the result in the Plans ref. Where the pull request departs from the plan, the plan author sees the Finding in `bfc`, in the Inbox; nothing is written to the pull request.
+The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
+
+```
+bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note
+bfc claim bfc-5v7x T-2          # become the Task's holder; the first Claim wins in every clone
+bfc handoff bfc-5v7x T-2 --done -m "…"   # completed; without --done the Task is Paused for the next one
+bfc push
+bfc done bfc-5v7x               # a person marks the plan done when the work is finished; final
+bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a reviewer without bfc
+```
+
+**Implement from the TUI.** On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` starts the same work in the background with `claude -p` after you confirm the command; the run's log goes to `.git/beforecode/implement/`. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
+
+**Check pull requests against their plans.** A pull request names its plan by the Short ID in its branch (as `bfc start` makes it) or a line `Plan: bfc-5v7x` in its description. Ask Claude Code to check a pull request against its plan ("check PR #42 against its plan"): it follows `bfc prime check` and stores the result in the Plans ref. Where the pull request departs from the plan, the plan author sees the Finding in `bfc`, in the Inbox; nothing is written to the pull request. In the TUI, `v` on the plan detail starts the check, with Claude Code, of the plan's pull requests that lack a valid one (ADR 0023).
+
+```
+bfc check find --branch bfc-5v7x-payments-via-stripe   # names the plan of a pull request's branch
+bfc show bfc-5v7x               # lists the checks with their Findings
+bfc acknowledge <check-ULID> -m "Out of scope on purpose."   # accept the Findings, with the reason
+```
+
+A departure you accept on purpose is acknowledged (`K` in the Inbox or on the checks tab); otherwise change the code or the plan, and a clean newer check takes the Finding out of the Inbox.
 
 **With Claude Code.** `bfc setup claude` writes `.claude/settings.json` (a hook that blocks edits unless the Current plan is approved or in progress, and permissions that let Claude Code run `bfc` but not the Gates) and the `beforecode` skill, which sends Claude Code to `bfc prime` whenever you talk about plans. Commit `.claude` through a pull request so it reaches the whole team. Then:
 
