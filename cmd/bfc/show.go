@@ -94,10 +94,10 @@ type showJSON struct {
 	Refs []refJSON `json:"refs"`
 	// Viewer is the current git author and Actions what they may do now
 	// (bfc-e7ma).
-	Viewer  core.Person  `json:"viewer"`
+	Viewer core.Person `json:"viewer"`
 	// Created is the time of the plan's created Event, null for an
 	// invalid plan (bfc-9gfj).
-	Created *string `json:"created"`
+	Created *string      `json:"created"`
 	Actions []actionJSON `json:"actions"`
 	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
 	SkippedCheck *string `json:"skipped_check,omitempty"`
