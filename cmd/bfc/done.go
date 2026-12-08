@@ -38,7 +38,14 @@ a plan whose open or merged pull requests, read through gh, have no passing
 plan check: a newest check of the current plan.md and of the pull
 request's head, with no Findings or cannot-verify criteria that nobody
 acknowledged. --skip-check marks the plan done without one: the reason is
-stored as the plan's Message and bfc show says the check was skipped.`,
+stored as the plan's Message and bfc show says the check was skipped.
+
+bfc done does not read whether the pull requests are merged. When every
+counted pull request of a plan is merged, the plan detail of the TUI offers
+done for them (d, then enter), and under done.on_merge: auto bfc sync and
+the TUI's background sync take it on their own; that done names the merged
+pull requests, and bfc show says the plan was finished because they were
+merged (ADR 0026).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			skip := cmd.Flags().Changed("skip-check")
