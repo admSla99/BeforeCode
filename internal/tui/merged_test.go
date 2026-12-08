@@ -109,3 +109,28 @@ func TestDoneOffersNoMergeWhileAPullRequestIsOpenOrTheCheckIsMissing(t *testing.
 	waitFor(t, tm, "pull request #12 has no plan check")
 	screen(t, tm)
 }
+
+// Plan bfc-1qqj AC-4: after a sync that took the automatic done, the
+// screen names it; the next sync without one clears it.
+func TestTheAppShowsTheAutomaticDone(t *testing.T) {
+	f := newFakeTeam()
+	tm := startAppWith(t, f, AppOptions{Interval: time.Hour})
+	f.mu.Lock()
+	f.syncFn = func() SyncResult {
+		return SyncResult{Outcome: SyncOK, Changed: true, Notice: "bfc-5v7x done: pull requests #12 merged"}
+	}
+	f.mu.Unlock()
+	send(tm, "a") // a local change syncs at once
+	waitFor(t, tm, "bfc-5v7x done: pull requests #12 merged")
+	screen(t, tm)
+
+	s, _ := newSyncState(false).start()
+	s, _ = s.done(SyncResult{Outcome: SyncOK, Notice: "bfc-5v7x done: pull requests #12 merged"}, t0)
+	if !strings.Contains(s.hint(), "bfc-5v7x done") {
+		t.Errorf("hint = %q", s.hint())
+	}
+	s, _ = s.start()
+	if s, _ = s.done(SyncResult{Outcome: SyncOK}, t0); s.hint() != "" {
+		t.Errorf("hint after a sync without a notice = %q", s.hint())
+	}
+}

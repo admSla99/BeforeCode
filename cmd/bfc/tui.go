@@ -568,6 +568,9 @@ func (w *tuiWatcher) Tip(ctx context.Context) (string, error) {
 // remote of the config file.
 type tuiSyncer struct {
 	cmd *cobra.Command
+	// merges keeps the repository-wide gh pr list of the automatic done
+	// between syncs (plan bfc-1qqj).
+	merges mergeCache
 }
 
 // Sync pulls, then pushes, and reports how it went.
@@ -604,7 +607,16 @@ func (y *tuiSyncer) Sync(ctx context.Context) tui.SyncResult {
 		return offline(err)
 	}
 	changed := pulled.Outcome == store.PullCreated || pulled.Outcome == store.PullFastForward || pulled.Outcome == store.PullMerged
-	return tui.SyncResult{Outcome: tui.SyncOK, Changed: changed}
+	// Under done.on_merge: auto, finish the plans whose pull requests are
+	// all merged, and push them (plan bfc-1qqj).
+	lines, done := autoDone(ctx, y.cmd, s, &y.merges)
+	if done > 0 {
+		changed = true
+		if _, err := s.Push(ctx, set.remote); err != nil {
+			return offline(err)
+		}
+	}
+	return tui.SyncResult{Outcome: tui.SyncOK, Changed: changed, Notice: strings.Join(lines, "; ")}
 }
 
 func firstLine(s string) string {
