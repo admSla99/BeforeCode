@@ -1,5 +1,5 @@
 # BeforeCode configuration. Change it through a pull request.
-version: 4
+version: 5
 
 approval:
   # Approvals by people other than the plan author needed before a plan is approved.
@@ -13,3 +13,9 @@ sync:
   remote: origin
   # Seconds between background syncs while the TUI is open (5 to 3600).
   interval: 15
+
+check:
+  # true: bfc done refuses a plan whose pull requests have no passing plan check.
+  required: false
+  # manual: a plan check runs when someone asks for it. auto: bfc also starts one.
+  run: auto
