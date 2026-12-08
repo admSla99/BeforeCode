@@ -706,7 +706,7 @@ func TestAppDoneIsOfferedOnlyWhenAllowed(t *testing.T) {
 // the open view.
 func TestPlanListGroupsDonePlansWithClosed(t *testing.T) {
 	f := team()
-	f.plans = append(f.plans, PlanRow{"bfc-d0ne", core.StateDone, "Shipped plan", "ada@example.com", at(17, 11)})
+	f.plans = append(f.plans, PlanRow{ShortID: "bfc-d0ne", State: core.StateDone, Title: "Shipped plan", Author: "ada@example.com", LastActivity: at(17, 11)})
 	if out := run(t, f, 80, 30, "IN-REVIEW"); strings.Contains(out, "Shipped plan") {
 		t.Errorf("open view lists a done plan:\n%s", out)
 	}

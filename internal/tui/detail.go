@@ -896,6 +896,9 @@ func (m PlanDetailScreen) statusBar() string {
 		}
 		parts = append(parts, fmt.Sprintf("%d/%d tasks", completed, len(d.Tasks)))
 	}
+	if m := detailMerge(d); m != "" {
+		parts = append(parts, m)
+	}
 	if d.RequiredApprovals > 0 {
 		a := fmt.Sprintf("%d/%d approvals", len(d.Approvers), d.RequiredApprovals)
 		if len(d.Approvers) > 0 {
@@ -915,6 +918,34 @@ func (m PlanDetailScreen) statusBar() string {
 	left := truncate(" "+strings.Join(parts, " · "), max(m.width-lipgloss.Width(right), 1))
 	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 0)
 	return styleSelected.Render(truncate(left+strings.Repeat(" ", gap)+right, m.width))
+}
+
+// detailMerge names the merged pull requests of the plan (plan bfc-1qqj):
+// "#12 merged", "#12 merged (1/2)" when only some counted ones are, and
+// "finished: #12, #14 merged" for a plan done because they were merged.
+func detailMerge(d PlanDetail) string {
+	if len(d.MergedPRs) == 0 {
+		return ""
+	}
+	nums := prList(d.MergedPRs)
+	switch {
+	case d.State == core.StateDone:
+		return "finished: " + nums + " merged"
+	case d.State != core.StateInProgress:
+		return ""
+	case len(d.MergedPRs) < len(d.CountedPRs):
+		return fmt.Sprintf("%s merged (%d/%d)", nums, len(d.MergedPRs), len(d.CountedPRs))
+	}
+	return nums + " merged"
+}
+
+// prList is pull request numbers as "#12, #14".
+func prList(prs []int) string {
+	s := make([]string, len(prs))
+	for i, n := range prs {
+		s[i] = fmt.Sprintf("#%d", n)
+	}
+	return strings.Join(s, ", ")
 }
 
 // header is the Short ID and title, cut so that the tabs fit, and the

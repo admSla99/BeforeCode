@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/config"
@@ -29,28 +30,60 @@ type checkCache struct {
 type checkCacheEntry struct {
 	tip      string
 	at       time.Time
+	prs      []core.PullRequest
 	problems []core.RequirementProblem
 	err      error
 }
 
-// problems returns the plan check problems of v, from the cache while the
-// Plans ref is at the same tip and the entry is fresh.
-func (c *checkCache) problems(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.RequirementProblem, error) {
+// read returns the pull requests of v and its plan check problems, from
+// the cache while the Plans ref is at the same tip and the entry is fresh.
+func (c *checkCache) read(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, []core.RequirementProblem, error) {
 	tip, _ := s.Tip(ctx)
 	c.mu.Lock()
 	e, ok := c.entries[v.ShortID]
 	c.mu.Unlock()
 	if ok && e.tip == tip && time.Since(e.at) < checkCacheFor {
-		return e.problems, e.err
+		return e.prs, e.problems, e.err
 	}
-	problems, err := checkProblems(ctx, env, s, v)
+	prs, problems, err := planGhState(ctx, env, s, v)
 	c.mu.Lock()
 	if c.entries == nil {
 		c.entries = map[string]checkCacheEntry{}
 	}
-	c.entries[v.ShortID] = checkCacheEntry{tip: tip, at: time.Now(), problems: problems, err: err}
+	c.entries[v.ShortID] = checkCacheEntry{tip: tip, at: time.Now(), prs: prs, problems: problems, err: err}
 	c.mu.Unlock()
-	return problems, err
+	return prs, problems, err
+}
+
+// mergeCache keeps, for the plan list, the pull requests of every plan
+// from one repository-wide gh pr list (plan bfc-1qqj), for checkCacheFor
+// while the Plans ref stays at the same tip.
+type mergeCache struct {
+	mu     sync.Mutex
+	read   bool
+	tip    string
+	at     time.Time
+	byPlan map[ulid.ULID][]core.PullRequest
+	err    error
+}
+
+// pullRequests returns the pull requests of the plans by plan ULID, from
+// the cache while it is fresh.
+func (c *mergeCache) pullRequests(ctx context.Context, env []string, s *store.Store, views []index.Plan) (map[ulid.ULID][]core.PullRequest, error) {
+	tip, _ := s.Tip(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.read && c.tip == tip && time.Since(c.at) < checkCacheFor {
+		return c.byPlan, c.err
+	}
+	c.byPlan, c.err = nil, nil
+	g, err := ghFromEnv(env, s)
+	if err == nil {
+		_, plans := planHandles(views)
+		c.byPlan, err = repoPullRequests(ctx, g, plans)
+	}
+	c.read, c.tip, c.at, c.err = true, tip, time.Now(), err
+	return c.byPlan, c.err
 }
 
 // detailCheck fills what the plan detail shows of the plan check of v, an
@@ -61,7 +94,7 @@ func detailCheck(ctx context.Context, cache *checkCache, env []string, s *store.
 	if !cfg.CheckRequired && !cfg.AutoCheck() {
 		return
 	}
-	problems, err := cache.problems(ctx, env, s, v)
+	_, problems, err := cache.read(ctx, env, s, v)
 	if err != nil {
 		if cfg.CheckRequired {
 			d.CheckProblems = []string{"the pull requests cannot be read: " + firstLine(err.Error())}
@@ -75,6 +108,24 @@ func detailCheck(ctx context.Context, cache *checkCache, env []string, s *store.
 		if cfg.AutoCheck() && p.NeedsCheck && !slices.Contains(d.CheckablePRs, p.PR) {
 			d.CheckablePRs = append(d.CheckablePRs, p.PR)
 		}
+	}
+}
+
+// detailMerges fills the merged pull requests the detail shows of v (plan
+// bfc-1qqj): for an in-progress plan those gh reports, read through the
+// cache; for a plan finished by its merge, those of its done Event. Without
+// gh, or with gh logged out, it fills nothing.
+func detailMerges(ctx context.Context, cache *checkCache, env []string, s *store.Store, v index.Plan, d *tui.PlanDetail) {
+	switch v.Status.State {
+	case core.StateDone:
+		d.MergedPRs = v.Status.MergedPRs
+	case core.StateInProgress:
+		prs, _, err := cache.read(ctx, env, s, v)
+		if err != nil {
+			return
+		}
+		m := core.MergeState(prs)
+		d.MergedPRs, d.CountedPRs = m.Merged, m.Counted
 	}
 }
 

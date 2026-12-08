@@ -188,6 +188,31 @@ func checkRefusal(v index.Plan, problems []core.RequirementProblem) error {
 // v from done under a required plan check. env holds the variables of the
 // command's place.
 func checkProblems(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.RequirementProblem, error) {
+	_, problems, err := planGhState(ctx, env, s, v)
+	return problems, err
+}
+
+// planGhState reads the pull requests of v through gh, and says what keeps
+// v from done under a required plan check.
+func planGhState(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, []core.RequirementProblem, error) {
+	prs, err := readPlanPullRequests(ctx, env, s, v)
+	if err != nil {
+		return nil, nil, err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	checks, err := planChecks(ctx, s, v.ID, msgs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prs, core.CheckRequirement(prs, checks), nil
+}
+
+// readPlanPullRequests reads the pull requests of v through gh, found
+// with gh from env.
+func readPlanPullRequests(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, error) {
 	g, err := ghFromEnv(env, s)
 	if err != nil {
 		return nil, err
@@ -197,19 +222,7 @@ func checkProblems(ctx context.Context, env []string, s *store.Store, v index.Pl
 		return nil, err
 	}
 	_, plans := planHandles(views)
-	prs, err := planPullRequests(ctx, g, s, v, plans)
-	if err != nil {
-		return nil, err
-	}
-	msgs, err := readMessages(ctx, s, v.ID)
-	if err != nil {
-		return nil, err
-	}
-	checks, err := planChecks(ctx, s, v.ID, msgs)
-	if err != nil {
-		return nil, err
-	}
-	return core.CheckRequirement(prs, checks), nil
+	return planPullRequests(ctx, g, s, v, plans)
 }
 
 // runDone marks the plan done like runReview, with skipCheck written on

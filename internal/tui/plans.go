@@ -67,6 +67,10 @@ type PlanRow struct {
 	Title        string
 	Author       string // email; empty for an invalid plan
 	LastActivity time.Time
+	// MergedPRs and CountedPRs are the numbers of merged and of counted
+	// (open or merged) pull requests of an in-progress plan, as gh reports
+	// them (plan bfc-1qqj); 0 for other plans and without gh.
+	MergedPRs, CountedPRs int
 }
 
 // PlanDetail is what the plan detail shows of one Plan.
@@ -104,6 +108,12 @@ type PlanDetail struct {
 	// CheckablePRs are the pull requests a new plan check would bring up
 	// to date, filled only when check.run is auto.
 	CheckablePRs []int
+	// MergedPRs are, for an in-progress plan, the numbers of its merged
+	// pull requests as gh reports them, and CountedPRs those of its open
+	// and merged ones; for a done plan MergedPRs are the pull requests it
+	// was finished for (the merged_prs of its done Event). Both are nil
+	// without them, and without gh (plan bfc-1qqj).
+	MergedPRs, CountedPRs []int
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
 	// CanImplement is set when an agent may be started on the Tasks now
