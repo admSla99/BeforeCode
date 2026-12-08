@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestEventsParseBack(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParseEvent(%s): %v", e.Type, err)
 		}
-		if got != e {
+		if !reflect.DeepEqual(got, e) {
 			t.Errorf("round trip of %+v gave %+v", e, got)
 		}
 	}

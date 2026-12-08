@@ -410,7 +410,7 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 	}
 	switch a {
 	case tui.ActionDoneSkipCheck:
-		_, err = writeDone(ctx, s, shortID, reason, true)
+		_, err = writeDone(ctx, s, shortID, reason, true, nil)
 		return err
 	case tui.ActionDone:
 		// bfc done's rule, read again rather than from the detail's cache.

@@ -219,7 +219,7 @@ func runDone(cmd *cobra.Command, query, reason string, skipCheck bool) error {
 	if err != nil {
 		return err
 	}
-	after, err := writeDone(cmd.Context(), s, query, reason, skipCheck)
+	after, err := writeDone(cmd.Context(), s, query, reason, skipCheck, nil)
 	if err != nil {
 		return err
 	}
