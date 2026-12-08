@@ -1,0 +1,112 @@
+package service
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
+)
+
+var fakeBfc string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "fakebfc")
+	if err != nil {
+		panic(err)
+	}
+	fakeBfc = filepath.Join(dir, "bfc")
+	if runtime.GOOS == "windows" {
+		fakeBfc += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", fakeBfc, "../bfccli/testdata/fakebfc").CombinedOutput(); err != nil {
+		panic(string(out))
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func newService(t *testing.T, r *bfccli.Runner, chosen string) *Service {
+	t.Helper()
+	return New(r, filepath.Join(t.TempDir(), "BeforeCode", "settings.json"), func() (string, error) { return chosen, nil })
+}
+
+// AC-2: the version of bfc, or that it was not found and where to get it.
+func TestBfcStatus(t *testing.T) {
+	t.Parallel()
+	if st := newService(t, &bfccli.Runner{Path: fakeBfc}, "").Bfc(); !st.Found || st.Version != "v9.9.9" {
+		t.Errorf("found: %+v", st)
+	}
+	st := newService(t, nil, "").Bfc()
+	if st.Found || !strings.Contains(st.Error, "not found") || st.InstallURL == "" {
+		t.Errorf("missing: %+v", st)
+	}
+}
+
+// AC-3: the plans as bfc list --json prints them, in its order.
+func TestPlansInTheOrderOfBfc(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	list := `[{"id":"01","short_id":"bfc-2bbb","state":"in-review","title":"Second","labels":[],"author":{"name":"Ada","email":"ada@example.com"},"last_activity":"2026-12-08T10:00:00Z","approvals":0,"required_approvals":1,"tasks":[]},
+{"id":"02","short_id":"bfc-1aaa","state":"draft","title":"First","labels":["x"],"author":{"name":"Ben","email":"ben@example.com"},"last_activity":"2026-12-07T10:00:00Z","approvals":0,"required_approvals":1,"tasks":[]}]`
+	if err := os.WriteFile(filepath.Join(repo, "list_--json.json"), []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plans, err := newService(t, &bfccli.Runner{Path: fakeBfc}, "").Plans(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans) != 2 || plans[0].ShortID != "bfc-2bbb" || plans[0].Title != "Second" || plans[0].State != "in-review" ||
+		plans[0].Author.Name != "Ada" || plans[1].ShortID != "bfc-1aaa" || plans[1].Labels[0] != "x" {
+		t.Errorf("plans %+v", plans)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "list_--json.json"), []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if plans, err := newService(t, &bfccli.Runner{Path: fakeBfc}, "").Plans(repo); err != nil || plans == nil || len(plans) != 0 {
+		t.Errorf("no plans: %#v, %v", plans, err)
+	}
+}
+
+// AC-4: bfc's error text comes back as the error.
+func TestPlansCarryBfcsError(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "list_--json.err"), []byte("Error: not a git repository (or any of the parent directories)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := newService(t, &bfccli.Runner{Path: fakeBfc}, "").Plans(repo)
+	if err == nil || err.Error() != "not a git repository (or any of the parent directories)" {
+		t.Errorf("error %v", err)
+	}
+	if _, err := newService(t, nil, "").Plans(repo); !errors.Is(err, bfccli.ErrNotFound) {
+		t.Errorf("without bfc: %v", err)
+	}
+}
+
+// AC-5: the chosen repository is the last one on the next start; a
+// cancelled choice changes nothing.
+func TestTheLastRepositoryIsRemembered(t *testing.T) {
+	t.Parallel()
+	settings := filepath.Join(t.TempDir(), "BeforeCode", "settings.json")
+	chosen := "C:/work/shop"
+	s := New(nil, settings, func() (string, error) { return chosen, nil })
+	if s.LastRepository() != "" {
+		t.Error("a repository before any choice")
+	}
+	if got, err := s.ChooseRepository(); err != nil || got != chosen {
+		t.Fatalf("choose: %q, %v", got, err)
+	}
+	restarted := New(nil, settings, func() (string, error) { return "", nil })
+	if got := restarted.LastRepository(); got != chosen {
+		t.Errorf("after a restart: %q", got)
+	}
+	if got, err := restarted.ChooseRepository(); err != nil || got != "" || restarted.LastRepository() != chosen {
+		t.Errorf("cancelled: %q, %v, last %q", got, err, restarted.LastRepository())
+	}
+}

@@ -1,0 +1,53 @@
+// Command fakebfc stands in for bfc in the tests of bfccli and the desktop
+// service. It answers from files in the directory it runs in, never from a
+// plans ref:
+//
+//   - "version --json" prints {"version": "<FAKEBFC_VERSION or v9.9.9>"}.
+//   - any other command prints the file named by its arguments joined with
+//     "_" plus ".json" (such as list_--json.json) to stdout; a file
+//     <name>.err is printed to stderr with exit code 1 instead; without
+//     either it fails like bfc with an unknown command.
+//   - "args" prints its working directory and arguments, one per line.
+//   - "sleep" waits 10 seconds.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+func main() {
+	args := os.Args[1:]
+	switch {
+	case len(args) >= 1 && args[0] == "version":
+		v := os.Getenv("FAKEBFC_VERSION")
+		if v == "" {
+			v = "v9.9.9"
+		}
+		fmt.Printf("{\"version\": %q}\n", v)
+		return
+	case len(args) >= 1 && args[0] == "args":
+		wd, _ := os.Getwd()
+		fmt.Println(wd)
+		for _, a := range args[1:] {
+			fmt.Println(a)
+		}
+		return
+	case len(args) >= 1 && args[0] == "sleep":
+		time.Sleep(10 * time.Second)
+		return
+	}
+	name := strings.Join(args, "_")
+	if data, err := os.ReadFile(name + ".err"); err == nil {
+		os.Stderr.Write(data)
+		os.Exit(1)
+	}
+	if data, err := os.ReadFile(name + ".json"); err == nil {
+		os.Stdout.Write(data)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "Error: unknown command %q for \"bfc\"\n", strings.Join(args, " "))
+	os.Exit(1)
+}
