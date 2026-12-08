@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,18 +35,43 @@ without a config file) and stays fixed for this review round.`,
 }
 
 func newApproveCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "approve <id>",
+	var note string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "approve <id> [-m <note>] [--json]",
 		Short: "Approve the current plan.md of a plan in review",
 		Long: `Approve the current version of plan.md of a plan in review. The plan author
 cannot approve their own plan, unless it was submitted under self-approval
 (approval.required_approvals: 0). An Approval counts only while plan.md stays
-exactly as approved; after an edit the plan needs new Approvals.`,
+exactly as approved; after an edit the plan needs new Approvals.
+
+-m adds a note, stored as a Message of the plan in the same commit and named
+by the approved Event. --json prints the plan afterwards: its state, the
+Approvals, the required Approvals and the approvers.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runReview(cmd, args[0], core.Approved, "")
+			if !asJSON {
+				return runReview(cmd, args[0], core.Approved, note)
+			}
+			s, err := openPlans(cmd, forWriting)
+			if err != nil {
+				return err
+			}
+			after, err := writeReview(cmd.Context(), s, args[0], core.Approved, note)
+			if err != nil {
+				return err
+			}
+			enc := json.NewEncoder(cmd.OutOrStdout())
+			enc.SetIndent("", "  ")
+			return enc.Encode(struct {
+				planJSON
+				Approvers []string `json:"approvers"`
+			}{toPlanJSON(after), append([]string{}, after.Status.Approvers...)})
 		},
 	}
+	cmd.Flags().StringVarP(&note, "message", "m", "", "a note, stored as a Message of the plan")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the plan after the approval as JSON")
+	return cmd
 }
 
 func newRequestChangesCmd() *cobra.Command {
@@ -242,8 +268,8 @@ func writeEvent(ctx context.Context, s *store.Store, query string, typ core.Even
 	dir := core.PlanDir(v.ID)
 	files := map[string][]byte{}
 	// The reason is a Message: always for changes-requested, and for
-	// closed when one is given.
-	if typ == core.ChangesRequested || (typ == core.Closed || typ == core.Done) && strings.TrimSpace(reason) != "" {
+	// closed, done and approved (a note, bfc-e7ma) when one is given.
+	if typ == core.ChangesRequested || (typ == core.Closed || typ == core.Done || typ == core.Approved) && strings.TrimSpace(reason) != "" {
 		msg := ids.Next()
 		files[core.MessagePath(v.ID, msg)] = core.EncodeMessage(core.Message{Author: actor, At: now, Body: reason})
 		e.Message = msg.String()

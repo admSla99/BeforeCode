@@ -278,25 +278,18 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 			d.SkippableGrillQuestions++
 		}
 	}
-	if core.CheckSubmit(v.Status, actor, v.Plan) == nil {
-		d.Actions = append(d.Actions, tui.ActionSubmit)
-	}
-	if core.CheckApprove(v.Status, actor) == nil {
-		// An open Question blocks approval, as in writeReview.
-		if core.CheckOpenQuestions(v.Status, open) == nil {
-			d.Actions = append(d.Actions, tui.ActionApprove)
-		} else {
-			d.BlockingQuestions = len(open)
-			d.GrillBlocking = !slices.ContainsFunc(open, func(q core.Message) bool { return !core.IsGrillQuestion(q, author) })
+	actions := planActions(p.cmd, v, actor, open)
+	for _, a := range []tui.ReviewAction{tui.ActionSubmit, tui.ActionApprove, tui.ActionRequestChanges, tui.ActionClose} {
+		if allowed(actions, string(a)) {
+			d.Actions = append(d.Actions, a)
 		}
 	}
-	if core.CheckRequestChanges(v.Status, actor, "a reason") == nil {
-		d.Actions = append(d.Actions, tui.ActionRequestChanges)
+	if core.CheckApprove(v.Status, actor) == nil && !allowed(actions, actionApprove) {
+		// Only an open Question blocks it, as in writeEvent.
+		d.BlockingQuestions = len(open)
+		d.GrillBlocking = !slices.ContainsFunc(open, func(q core.Message) bool { return !core.IsGrillQuestion(q, author) })
 	}
-	if core.CheckClose(v.Status, actor) == nil {
-		d.Actions = append(d.Actions, tui.ActionClose)
-	}
-	if core.CheckDone(v.Status) == nil {
+	if allowed(actions, actionDone) {
 		d.Actions = append(d.Actions, tui.ActionDone)
 		if d.DoneWarnings, err = doneWarnings(ctx, s, v); err != nil {
 			return tui.PlanDetail{}, err
