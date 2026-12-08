@@ -32,6 +32,33 @@ type Plan struct {
 	LastActivity string   `json:"last_activity"`
 }
 
+// Ref is a part of the plan a Message may point at (bfc show --json refs).
+type Ref struct {
+	Label string `json:"label"`
+	Ref   string `json:"ref"`
+}
+
+// PlanDetail is one plan as bfc show --json prints it, with the fields the
+// plan view uses.
+type PlanDetail struct {
+	ID                 string   `json:"id"`
+	ShortID            string   `json:"short_id"`
+	Title              string   `json:"title"`
+	State              string   `json:"state"`
+	Author             Person   `json:"author"`
+	Labels             []string `json:"labels"`
+	Created            *string  `json:"created"`
+	LastActivity       string   `json:"last_activity"`
+	Approvals          int      `json:"approvals"`
+	RequiredApprovals  int      `json:"required_approvals"`
+	Intent             string   `json:"intent"`
+	Plan               *string  `json:"plan"`
+	AcceptanceCriteria []string `json:"acceptance_criteria"`
+	Refs               []Ref    `json:"refs"`
+	// Viewer is the current git author; empty from a bfc without it.
+	Viewer Person `json:"viewer"`
+}
+
 // BfcStatus says whether bfc can be run and its version, or why not.
 type BfcStatus struct {
 	Found      bool   `json:"found"`
@@ -132,4 +159,9 @@ func (s *Service) Plans(dir string) ([]Plan, error) {
 		plans = []Plan{}
 	}
 	return plans, nil
+}
+
+// Plan reads one plan of the repository in dir with bfc show --json.
+func (s *Service) Plan(dir, id string) (PlanDetail, error) {
+	return bfccli.JSON[PlanDetail](context.Background(), s.bfc, dir, "show", id, "--json")
 }

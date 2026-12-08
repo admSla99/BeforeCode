@@ -1,0 +1,95 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import PlanView from "./PlanView.svelte";
+import Outline from "./Outline.svelte";
+import type { PlanDetail } from "./api";
+
+function detail(over: Partial<PlanDetail> = {}): PlanDetail {
+  return {
+    id: "01", short_id: "bfc-1aaa", title: "Payments via Stripe", state: "in-review",
+    author: { name: "Ada Lovelace", email: "ada@example.com" }, labels: [], created: "2026-11-16T21:30:00Z",
+    last_activity: "", approvals: 0, required_approvals: 1,
+    intent: "---\ntitle: Payments via Stripe\nlabels: [pay]\n---\n\n## Problem\n\nCards fail.\n",
+    plan: "## Context\n\nStripe.\n\n## Acceptance criteria\n\n- AC-1: It works.\n\nSee [docs](https://example.com/docs).\n",
+    acceptance_criteria: ["AC-1"], refs: [], viewer: { name: "Ben", email: "ben@example.com" },
+    ...over,
+  };
+}
+
+const noop = () => {};
+
+describe("PlanView", () => {
+  // AC-2: created date, title, state and author.
+  it("shows the header", () => {
+    render(PlanView, { plan: detail(), onback: noop, openURL: noop });
+    expect(screen.getByRole("heading", { name: "Payments via Stripe" })).toBeTruthy();
+    expect(screen.getByText("in-review")).toBeTruthy();
+    expect(screen.getByText(/by Ada Lovelace/)).toBeTruthy();
+    expect(screen.getByText(/created .*2026/)).toBeTruthy();
+    expect(screen.queryByText("(You)")).toBeNull();
+  });
+
+  it("marks the author as You", () => {
+    render(PlanView, { plan: detail({ viewer: { name: "Ada", email: "ADA@example.com" } }), onback: noop, openURL: noop });
+    expect(screen.getByText("(You)")).toBeTruthy();
+  });
+
+  // AC-3: Plan document first, Intent through the switch, without its
+  // front matter.
+  it("switches between the Plan document and the Intent", async () => {
+    const { container } = render(PlanView, { plan: detail(), onback: noop, openURL: noop });
+    const doc = container.querySelector("article")!;
+    expect(doc.querySelector("#context")).toBeTruthy();
+    expect(doc.querySelector("li.criterion#AC-1")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("tab", { name: "Intent" }));
+    expect(doc.querySelector("#problem")).toBeTruthy();
+    expect(doc.textContent).toContain("Cards fail.");
+    expect(doc.textContent).not.toContain("labels:");
+    expect(doc.textContent).not.toContain("title: Payments");
+  });
+
+  // AC-4: without plan.md only the Intent.
+  it("opens on the Intent without plan.md", () => {
+    const { container } = render(PlanView, { plan: detail({ plan: null }), onback: noop, openURL: noop });
+    expect(screen.queryByRole("tab", { name: "Plan document" })).toBeNull();
+    expect(container.querySelector("article #problem")).toBeTruthy();
+  });
+
+  // AC-6: links open in the system browser.
+  it("opens links in the system browser", async () => {
+    const openURL = vi.fn();
+    render(PlanView, { plan: detail(), onback: noop, openURL });
+    await fireEvent.click(screen.getByText("docs"));
+    expect(openURL).toHaveBeenCalledWith("https://example.com/docs");
+  });
+
+  it("goes back to the list", async () => {
+    const onback = vi.fn();
+    render(PlanView, { plan: detail(), onback, openURL: noop });
+    await fireEvent.click(screen.getByRole("button", { name: "Back to the plans" }));
+    expect(onback).toHaveBeenCalled();
+  });
+
+  // AC-7: the outline lists the headings in order and scrolls on click.
+  it("lists the headings and scrolls to one", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id); };
+    render(PlanView, { plan: detail(), onback: noop, openURL: noop });
+    const outline = screen.getByRole("navigation", { name: "Outline" });
+    const links = Array.from(outline.querySelectorAll("a"));
+    expect(links.map((a) => a.textContent)).toEqual(["Context", "Acceptance criteria"]);
+    await fireEvent.click(links[1]);
+    expect(scrolled).toEqual(["acceptance-criteria"]);
+    expect(links[1].classList.contains("active")).toBe(true);
+  });
+});
+
+describe("Outline", () => {
+  // AC-7: the active entry is highlighted.
+  it("highlights the active heading", () => {
+    const headings = [{ level: 2, text: "A", id: "a" }, { level: 3, text: "B", id: "b" }];
+    render(Outline, { headings, active: "b", onselect: noop });
+    expect(screen.getByText("B").getAttribute("aria-current")).toBe("location");
+    expect(screen.getByText("A").getAttribute("aria-current")).toBeNull();
+  });
+});

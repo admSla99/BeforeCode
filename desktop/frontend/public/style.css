@@ -42,3 +42,5 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: 0.5; cursor: default; }
 a { color: var(--accent); }
 code, .mono { font-family: var(--mono); }
+html, body, #app { height: 100%; }
+#app { display: flex; flex-direction: column; }

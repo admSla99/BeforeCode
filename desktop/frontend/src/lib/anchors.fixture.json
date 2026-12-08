@@ -1,0 +1,15 @@
+{
+  "markdown": "# Plan: Pay & Ship!\n\n## Context\n\n## Approach (v2) — fast\n\n## Approach (v2) — fast\n\n## Approach (v2) — fast\n\n### Ďalšie kroky: čo ďalej?\n\n## Résumé — naïve café\n\n## `bfc show --json` and [links](https://example.com)\n\n## *Emphasis* and __strong__ 2026\n\n```\n## not a heading\n```\n\n## Acceptance criteria\n\n- AC-1: It works.\n",
+  "anchors": [
+    "plan-pay--ship",
+    "context",
+    "approach-v2--fast",
+    "approach-v2--fast-1",
+    "approach-v2--fast-2",
+    "ďalšie-kroky-čo-ďalej",
+    "résumé--naïve-café",
+    "bfc-show---json-and-linkshttpsexamplecom",
+    "emphasis-and-__strong__-2026",
+    "acceptance-criteria"
+  ]
+}
