@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 5). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 6). It works on bytes only.
 package config
 
 import (
@@ -17,7 +17,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 5
+const Version = 6
 
 // The values of check.run (version 5, ADR 0023).
 const (
@@ -26,6 +26,15 @@ const (
 	// CheckAuto: bfc starts a plan check after a non-interactive run and
 	// offers one when bfc done finds it missing.
 	CheckAuto = "auto"
+)
+
+// The values of done.on_merge (version 6, plan bfc-1qqj).
+const (
+	// DoneOffer: when every counted pull request of a plan is merged, bfc
+	// offers done and a person confirms it.
+	DoneOffer = "offer"
+	// DoneAuto: bfc takes done on its own after a sync.
+	DoneAuto = "auto"
 )
 
 // DefaultClaudeCommand is the command that starts Claude Code when
@@ -68,11 +77,27 @@ type Config struct {
 	// CheckRun is check.run: CheckManual or CheckAuto. Empty means not
 	// set, which is CheckManual.
 	CheckRun string
+	// OnMerge is done.on_merge: DoneOffer or DoneAuto. Empty means not
+	// set; use DoneOnMerge.
+	OnMerge string
 }
 
 // AutoCheck reports whether bfc starts plan checks on its own: check.run
 // is auto.
 func (c Config) AutoCheck() bool { return c.CheckRun == CheckAuto }
+
+// DoneOnMerge returns what bfc does when every counted pull request of a
+// plan is merged: OnMerge, or DoneOffer when it is not set.
+func (c Config) DoneOnMerge() string {
+	if c.OnMerge == "" {
+		return DoneOffer
+	}
+	return c.OnMerge
+}
+
+// AutoDone reports whether bfc takes done on its own when every counted
+// pull request of a plan is merged: done.on_merge is auto.
+func (c Config) AutoDone() bool { return c.DoneOnMerge() == DoneAuto }
 
 // Command returns the command that starts Claude Code: ClaudeCommand, or
 // DefaultClaudeCommand when it is not set.
@@ -115,6 +140,9 @@ type file struct {
 		Required yaml.Node `yaml:"required"`
 		Run      *string   `yaml:"run"`
 	} `yaml:"check"`
+	Done *struct {
+		OnMerge *string `yaml:"on_merge"`
+	} `yaml:"done"`
 }
 
 // Parse reads and validates a config file. Unknown keys are errors.
@@ -152,6 +180,10 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: the claude section needs version 3", Path)
 	case f.Claude != nil && f.Claude.Command != nil && *f.Claude.Command == "":
 		return Config{}, fmt.Errorf("%s: claude.command must not be empty", Path)
+	case f.Done != nil && *f.Version < 6:
+		return Config{}, fmt.Errorf("%s: the done section needs version 6", Path)
+	case f.Done != nil && f.Done.OnMerge != nil && *f.Done.OnMerge != DoneOffer && *f.Done.OnMerge != DoneAuto:
+		return Config{}, fmt.Errorf("%s: done.on_merge must be offer or auto, not %q", Path, *f.Done.OnMerge)
 	}
 	required, err := checkRequired(f)
 	if err != nil {
@@ -173,6 +205,9 @@ func Parse(data []byte) (Config, error) {
 	c.CheckRequired = required
 	if f.Check != nil && f.Check.Run != nil {
 		c.CheckRun = *f.Check.Run
+	}
+	if f.Done != nil && f.Done.OnMerge != nil {
+		c.OnMerge = *f.Done.OnMerge
 	}
 	return c, nil
 }
@@ -238,6 +273,13 @@ check:
 		if c.CheckRun != "" {
 			fmt.Fprintf(&b, "  # manual: a plan check runs when someone asks for it. auto: bfc also starts one.\n  run: %s\n", c.CheckRun)
 		}
+	}
+	if c.OnMerge != "" {
+		fmt.Fprintf(&b, `
+done:
+  # When every pull request of a plan is merged. offer: bfc offers done. auto: bfc takes it after a sync.
+  on_merge: %s
+`, c.OnMerge)
 	}
 	return b.Bytes()
 }
