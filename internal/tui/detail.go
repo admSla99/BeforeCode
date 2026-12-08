@@ -274,8 +274,13 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if cancelled || reason == "" && (a == ActionRequestChanges || skip) {
 			return m, nil
 		}
-		if skip {
+		switch {
+		case skip:
 			a = ActionDoneSkipCheck
+		case a == ActionDone && m.detail.AllMerged():
+			// Done for the merged pull requests takes no note (plan
+			// bfc-1qqj).
+			a, reason = ActionDoneMerged, ""
 		}
 		return m, m.review(a, reason)
 	}
@@ -772,6 +777,10 @@ func (m PlanDetailScreen) footer() []string {
 				lines = append(lines, styleWarn.Render(p))
 			}
 			lines = append(lines, "Mark "+m.shortID+" done without a plan check? Reason: "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
+			break
+		}
+		if m.detail.AllMerged() {
+			lines = append(lines, "Mark "+m.shortID+" done: pull requests "+prList(m.detail.MergedPRs)+" merged? "+styleDim.Render("(enter: done, esc: cancel)"))
 			break
 		}
 		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))

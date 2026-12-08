@@ -427,6 +427,18 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 	case tui.ActionDoneSkipCheck:
 		_, err = writeDone(ctx, s, shortID, reason, true, nil)
 		return err
+	case tui.ActionDoneMerged:
+		// The merges and bfc done's rule, read again rather than from the
+		// detail's cache (plan bfc-1qqj).
+		if err := tuiRequireCheck(ctx, extraEnv(p.cmd), s, shortID); err != nil {
+			return err
+		}
+		merged, err := mergedForDone(ctx, extraEnv(p.cmd), s, shortID)
+		if err != nil {
+			return err
+		}
+		_, err = writeDone(ctx, s, shortID, "", false, merged)
+		return err
 	case tui.ActionDone:
 		// bfc done's rule, read again rather than from the detail's cache.
 		if err := tuiRequireCheck(ctx, extraEnv(p.cmd), s, shortID); err != nil {

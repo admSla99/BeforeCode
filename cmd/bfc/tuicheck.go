@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -127,6 +128,39 @@ func detailMerges(ctx context.Context, cache *checkCache, env []string, s *store
 		m := core.MergeState(prs)
 		d.MergedPRs, d.CountedPRs = m.Merged, m.Counted
 	}
+}
+
+// mergedForDone reads the pull requests of the plan through gh and returns
+// the merged ones when every counted one is merged (plan bfc-1qqj), else
+// an error that says what is missing.
+func mergedForDone(ctx context.Context, env []string, s *store.Store, query string) ([]int, error) {
+	v, err := resolvePlan(ctx, s, query)
+	if err != nil {
+		return nil, err
+	}
+	prs, err := readPlanPullRequests(ctx, env, s, v)
+	if err != nil {
+		return nil, err
+	}
+	m := core.MergeState(prs)
+	if !m.AllMerged {
+		return nil, mergeMissing(v.ShortID, m)
+	}
+	return m.Merged, nil
+}
+
+// mergeMissing says why the plan short is not finished by its merge.
+func mergeMissing(short string, m core.Merges) error {
+	if len(m.Counted) == 0 {
+		return fmt.Errorf("%s has no open or merged pull request", short)
+	}
+	var open []int
+	for _, n := range m.Counted {
+		if !slices.Contains(m.Merged, n) {
+			open = append(open, n)
+		}
+	}
+	return fmt.Errorf("%s still has open pull requests: %s", short, pullRequestNumbers(open))
 }
 
 // tuiChecker is the Checker of the TUI: it runs plan checks with Claude

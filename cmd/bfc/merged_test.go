@@ -235,3 +235,73 @@ func TestShowSaysAPlanWasFinishedByItsMerge(t *testing.T) {
 		t.Errorf("bfc show of a done plan ran gh:\n%s", calls)
 	}
 }
+
+// Plan bfc-1qqj AC-3: the detail offers done for the merged pull requests,
+// and the TUI's done writes them on the done Event, read again from gh.
+func TestTheTUIDoneForMergedPullRequestsNamesThem(t *testing.T) {
+	t.Parallel()
+	dir, short, id := claimedPlan(t)
+	useFakeGh(t, mergedPR(short, 12, "MERGED"), mergedPR(short, 13, "CLOSED"))
+	p := tuiPlansIn(t, dir)
+	ctx := context.Background()
+	d, err := p.Detail(ctx, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.AllMerged() || !slices.Contains(d.Actions, tui.ActionDone) {
+		t.Fatalf("detail: merged %v of %v, actions %v", d.MergedPRs, d.CountedPRs, d.Actions)
+	}
+	if err := p.Review(ctx, short, tui.ActionDoneMerged, ""); err != nil {
+		t.Fatal(err)
+	}
+	if e := last(t, dir, id); e.Type != core.Done || !slices.Equal(e.MergedPRs, []int{12}) || e.Message != "" {
+		t.Errorf("event = %+v", e)
+	}
+}
+
+// Plan bfc-1qqj AC-6: with a pull request still open, or none merged, the
+// TUI's done for merges refuses and the plan stays in-progress.
+func TestTheTUIDoneForMergesRefusesUnmergedPlans(t *testing.T) {
+	t.Parallel()
+	for name, prs := range map[string][]fakePR{
+		"open":   {{Number: 12, State: "MERGED"}, {Number: 14, State: "OPEN"}},
+		"closed": {{Number: 13, State: "CLOSED"}},
+		"none":   nil,
+	} {
+		dir, short, _ := claimedPlan(t)
+		for i := range prs {
+			prs[i].HeadRefName, prs[i].HeadRefOid = fmt.Sprintf("%s-part-%d", short, prs[i].Number), prHead
+		}
+		useFakeGh(t, prs...)
+		p := tuiPlansIn(t, dir)
+		d, err := p.Detail(context.Background(), short)
+		if err != nil || d.AllMerged() {
+			t.Errorf("%s: detail offers done for merges: %v of %v, %v", name, d.MergedPRs, d.CountedPRs, err)
+		}
+		if err := p.Review(context.Background(), short, tui.ActionDoneMerged, ""); err == nil {
+			t.Errorf("%s: done for merges succeeded", name)
+		}
+		if got := state(t, dir, short); got != "in-progress" {
+			t.Errorf("%s: state = %s", name, got)
+		}
+	}
+}
+
+// Plan bfc-1qqj AC-8: an agent is offered no done, merged or not.
+func TestAnAgentIsOfferedNoDoneForMerges(t *testing.T) {
+	t.Parallel()
+	dir, short, id := claimedPlan(t)
+	useFakeGh(t, mergedPR(short, 12, "MERGED"))
+	setEnv(t, agentEnv, "1")
+	p := tuiPlansIn(t, dir)
+	d, err := p.Detail(context.Background(), short)
+	if err != nil || slices.Contains(d.Actions, tui.ActionDone) {
+		t.Errorf("agent detail actions %v, %v", d.Actions, err)
+	}
+	if err := p.Review(context.Background(), short, tui.ActionDoneMerged, ""); err == nil {
+		t.Error("an agent took done for merges")
+	}
+	if e := last(t, dir, id); e.Type == core.Done {
+		t.Errorf("event = %+v", e)
+	}
+}

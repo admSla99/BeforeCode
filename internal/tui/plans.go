@@ -140,6 +140,12 @@ type PlanDetail struct {
 	Checks []CheckRow
 }
 
+// AllMerged reports whether every counted pull request of an in-progress
+// plan is merged, with at least one (core.MergeState).
+func (d PlanDetail) AllMerged() bool {
+	return d.State == core.StateInProgress && len(d.CountedPRs) > 0 && len(d.MergedPRs) == len(d.CountedPRs)
+}
+
 // CheckRow is what the checks tab shows of the newest plan check of one
 // pull request.
 type CheckRow struct {
@@ -263,6 +269,10 @@ const (
 	// check, for the reason given (bfc done --skip-check, ADR 0023). No key
 	// starts it: done does when the check keeps the plan from done.
 	ActionDoneSkipCheck ReviewAction = "done --skip-check"
+	// ActionDoneMerged marks the plan done because every counted pull
+	// request is merged: the done Event names them (plan bfc-1qqj). No key
+	// starts it: done does when PlanDetail says they are all merged.
+	ActionDoneMerged ReviewAction = "done (merged)"
 )
 
 var reviewActionOrder = []ReviewAction{ActionSubmit, ActionApprove, ActionRequestChanges, ActionClose, ActionDone}
