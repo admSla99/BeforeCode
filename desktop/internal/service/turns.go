@@ -41,7 +41,7 @@ type turn struct {
 }
 
 // ErrTurnRunning is returned when Claude is already answering on a plan.
-var ErrTurnRunning = errors.New("Claude is already answering a Question on this plan; wait for it or stop it")
+var ErrTurnRunning = errors.New("another Question on this plan is being answered by Claude; wait for it or stop it")
 
 func (t *turns) send(e TurnEvent) {
 	t.mu.Lock()
