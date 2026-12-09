@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
@@ -18,7 +20,8 @@ import (
 
 // bfc reads a plan's pull requests through the GitHub CLI, started like git
 // as a subprocess, and never writes to GitHub (ADR 0023). These are the
-// only gh commands bfc runs: gh auth status, gh pr list and gh pr view.
+// only gh commands bfc runs: gh auth status, gh pr list and gh pr view. It
+// also reads them to show merged pull requests (plan bfc-1qqj).
 
 // ghEnv names the gh binary bfc runs instead of the gh on PATH. Tests set it
 // to a fake, so that no test goes to the network or changes PATH.
@@ -133,6 +136,29 @@ func planPullRequests(ctx context.Context, g gh, s *store.Store, v index.Plan, p
 		out = append(out, core.PullRequest{Number: pr.Number, Head: pr.HeadRefOid, State: pullRequestState(pr.State)})
 	}
 	slices.SortFunc(out, func(a, b core.PullRequest) int { return a.Number - b.Number })
+	return out, nil
+}
+
+// repoPullRequests returns the pull requests of every plan, by plan ULID,
+// from one gh pr list of the repository's newest pull requests (plan
+// bfc-1qqj), matched to plans by the rule of bfc check find. Older pull
+// requests are missing; planPullRequests finds those of one plan.
+func repoPullRequests(ctx context.Context, g gh, plans []core.PlanHandle) (map[ulid.ULID][]core.PullRequest, error) {
+	if err := g.loggedIn(ctx); err != nil {
+		return nil, err
+	}
+	found, err := g.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[ulid.ULID][]core.PullRequest{}
+	for _, pr := range found {
+		id, ok, err := core.PullRequestPlan(pr.HeadRefName, pr.Body, plans)
+		if err != nil || !ok {
+			continue
+		}
+		out[id] = append(out[id], core.PullRequest{Number: pr.Number, Head: pr.HeadRefOid, State: pullRequestState(pr.State)})
+	}
 	return out, nil
 }
 

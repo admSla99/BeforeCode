@@ -56,6 +56,10 @@ type Event struct {
 	// was marked done without a passing plan check, for the reason in its
 	// Message (ADR 0023). Older bfc ignore the field.
 	SkipCheck bool
+	// MergedPRs are the numbers of the merged pull requests that a done
+	// was taken for (plan bfc-1qqj); nil for an ordinary done. Older bfc
+	// ignore the field.
+	MergedPRs []int
 }
 
 // eventFile is the YAML layout: common fields first, then the fields of the
@@ -73,6 +77,7 @@ type eventFile struct {
 	Task              string    `yaml:"task,omitempty"`
 	Handoff           string    `yaml:"handoff,omitempty"`
 	SkipCheck         bool      `yaml:"skip_check,omitempty"`
+	MergedPRs         []int     `yaml:"merged_prs,omitempty"`
 }
 
 // EncodeEvent returns the file content of e.
@@ -100,11 +105,21 @@ func EncodeEvent(e Event) []byte {
 		Task:              e.Task,
 		Handoff:           e.Handoff,
 		SkipCheck:         e.SkipCheck && e.Type == Done,
+		MergedPRs:         doneOnly(e.Type, e.MergedPRs),
 	})
 	if err != nil {
 		panic(err) // plain strings and ints always encode
 	}
 	return b.Bytes()
+}
+
+// doneOnly is prs for a done Event and nil for any other type or an empty
+// list.
+func doneOnly(typ EventType, prs []int) []int {
+	if typ != Done || len(prs) == 0 {
+		return nil
+	}
+	return prs
 }
 
 // ParseEvent reads the event file named by id. Unknown fields are ignored,
@@ -131,6 +146,7 @@ func ParseEvent(id ulid.ULID, data []byte) (Event, error) {
 		ID: id, Type: f.Type, Plan: plan, Author: f.Author, At: f.At.UTC(), Agent: f.Agent,
 		ShortID: f.ShortID, PlanBlob: f.PlanBlob, Message: f.Message,
 		Task: f.Task, Handoff: f.Handoff, SkipCheck: f.SkipCheck && f.Type == Done,
+		MergedPRs: doneOnly(f.Type, f.MergedPRs),
 	}
 	if f.RequiredApprovals != nil {
 		e.RequiredApprovals = *f.RequiredApprovals

@@ -57,10 +57,11 @@ Questions and every Message.`,
 			if err != nil {
 				return err
 			}
+			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
 			if asJSON {
-				return printPlanJSON(cmd, v, msgs, checks, hs, hevents)
+				return printPlanJSON(cmd, v, msgs, checks, hs, hevents, merges)
 			}
-			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents)
+			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, merges)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
@@ -83,6 +84,38 @@ type showJSON struct {
 	Messages           []postJSON          `json:"messages"`
 	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
 	SkippedCheck *string `json:"skipped_check,omitempty"`
+	// MergedPRs are, for an in-progress plan, its merged pull requests as
+	// gh reports them, and CountedPRs its open and merged ones; for a done
+	// plan MergedPRs are those it was finished for (plan bfc-1qqj).
+	MergedPRs  []int `json:"merged_prs,omitempty"`
+	CountedPRs []int `json:"counted_prs,omitempty"`
+}
+
+// showMerges is what bfc show says of the merge of v (plan bfc-1qqj): for
+// an in-progress plan its pull requests as gh reports them, nothing when
+// gh is missing or logged out; for a done plan the merged pull requests
+// its done Event names. Other plans start no gh.
+func showMerges(ctx context.Context, env []string, s *store.Store, v index.Plan) core.Merges {
+	switch v.Status.State {
+	case core.StateDone:
+		return core.Merges{Merged: v.Status.MergedPRs}
+	case core.StateInProgress:
+		prs, err := readPlanPullRequests(ctx, env, s, v)
+		if err != nil {
+			return core.Merges{}
+		}
+		return core.MergeState(prs)
+	}
+	return core.Merges{}
+}
+
+// pullRequestNumbers is pull request numbers as "#12, #14".
+func pullRequestNumbers(prs []int) string {
+	s := make([]string, len(prs))
+	for i, n := range prs {
+		s[i] = fmt.Sprintf("#%d", n)
+	}
+	return strings.Join(s, ", ")
 }
 
 // taskJSON is a Task of plan.md in bfc show --json and bfc list --json,
@@ -118,9 +151,11 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
+		MergedPRs:          merges.Merged,
+		CountedPRs:         merges.Counted,
 		planJSON:           toPlanJSON(v),
 		Approvers:          append([]string{}, v.Status.Approvers...),
 		Intent:             string(v.Intent),
@@ -237,7 +272,7 @@ func candidates(amb *core.AmbiguousIDError, byID map[ulid.ULID]index.Plan) strin
 
 // printPlan prints the header of the plan with its open Questions, then its
 // documents and the Discussion of msgs, the plan's Messages.
-func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string) error {
+func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
 	open := core.OpenQuestions(msgs)
 	approvals := "-"
 	if v.Status.RequiredApprovals > 0 {
@@ -259,6 +294,15 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 	fmt.Fprintf(&b, "Activity:   %s\n", formatTime(v.LastActivity))
 	if reason, ok := skippedCheck(v, msgs); ok {
 		fmt.Fprintf(&b, "Check:      done without a plan check: %s\n", firstLine(reason))
+	}
+	switch {
+	case len(merges.Merged) == 0:
+	case v.Status.State == core.StateDone:
+		fmt.Fprintf(&b, "Done:       finished because pull requests %s were merged\n", pullRequestNumbers(merges.Merged))
+	case merges.AllMerged:
+		fmt.Fprintf(&b, "Merged:     %s\n", pullRequestNumbers(merges.Merged))
+	default:
+		fmt.Fprintf(&b, "Merged:     %s (%d of %d pull requests)\n", pullRequestNumbers(merges.Merged), len(merges.Merged), len(merges.Counted))
 	}
 	if len(v.Labels) > 0 {
 		fmt.Fprintf(&b, "Labels:     %s\n", strings.Join(v.Labels, ", "))

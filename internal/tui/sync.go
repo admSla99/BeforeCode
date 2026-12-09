@@ -36,6 +36,10 @@ type SyncResult struct {
 	// Message is git's message for SyncOffline, or the conflicting file
 	// names for SyncConflict.
 	Message string
+	// Notice says, after SyncOK, which plans bfc marked done because their
+	// pull requests are merged, or why it did not (plan bfc-1qqj); "" when
+	// there is nothing to say.
+	Notice string
 }
 
 // syncStatus is what the status bar says about sync (issue #17).
@@ -60,6 +64,7 @@ type syncState struct {
 	unpushed      int       // local changes not yet on the remote
 	lastOK        time.Time // end of the last good sync
 	message       string    // git's message, or the conflicting files
+	notice        string    // the automatic done of the last good sync (plan bfc-1qqj)
 }
 
 func newSyncState(local bool) syncState {
@@ -108,7 +113,7 @@ func (s syncState) done(r SyncResult, now time.Time) (syncState, bool) {
 	s.running = false
 	switch r.Outcome {
 	case SyncOK:
-		s.status, s.unpushed, s.lastOK, s.message = statusSynced, 0, now, ""
+		s.status, s.unpushed, s.lastOK, s.message, s.notice = statusSynced, 0, now, "", r.Notice
 		if s.pendingResync {
 			return s.start()
 		}
@@ -122,13 +127,18 @@ func (s syncState) done(r SyncResult, now time.Time) (syncState, bool) {
 	return s, false
 }
 
-// hint explains an offline or conflict status in one line, or is empty.
+// hint explains an offline or conflict status in one line; otherwise it
+// names the automatic done of the last good sync, styled as good news, or
+// is empty.
 func (s syncState) hint() string {
 	switch s.status {
 	case statusOffline:
 		return "Offline: " + s.message
 	case statusConflict:
 		return "Conflict: nothing was committed. Run bfc pull --keep local or --keep remote."
+	}
+	if s.notice != "" {
+		return styleOK.Render(s.notice)
 	}
 	return ""
 }

@@ -103,6 +103,13 @@ bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a re
 
 **Implement from the TUI.** On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` starts the same work in the background with `claude -p` after you confirm the command; the run's log goes to `.git/beforecode/implement/`. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
 
+**Finish plans when their pull requests are merged.** `bfc` reads a plan's pull requests through `gh`, only reading. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests. When every pull request of a plan is merged, `d` on the plan detail marks it done after one enter. With this in `.beforecode/config.yaml` (version 6), `bfc sync` and the TUI's background sync mark such plans done on their own and say so (ADR 0026):
+
+```yaml
+done:
+  on_merge: auto   # default: offer
+```
+
 **Check pull requests against their plans.** A pull request names its plan by the Short ID in its branch (as `bfc start` makes it) or a line `Plan: bfc-5v7x` in its description. Ask Claude Code to check a pull request against its plan ("check PR #42 against its plan"): it follows `bfc prime check` and stores the result in the Plans ref. Where the pull request departs from the plan, the plan author sees the Finding in `bfc`, in the Inbox; nothing is written to the pull request. In the TUI, `v` on the plan detail starts the check, with Claude Code, of the plan's pull requests that lack a valid one (ADR 0023).
 
 ```

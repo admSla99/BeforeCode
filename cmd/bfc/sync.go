@@ -90,7 +90,12 @@ func newSyncCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Pull, then push the plans ref",
-		Args:  cobra.NoArgs,
+		Long: `Pull, then push refs/beforecode/plans. Under done.on_merge: auto in
+` + config.Path + `, bfc then marks done every in-progress plan whose pull
+requests are all merged, as gh reports them, and pushes it; it prints one line
+per such plan. A plan that a required plan check keeps back stays in-progress,
+with the problem named. Inside an agent, and without gh, it takes no done.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, remote, keep, err := prepareSync(cmd, f)
 			if err != nil {
@@ -105,6 +110,21 @@ func newSyncCmd() *cobra.Command {
 				return syncError(cmd, s, err)
 			}
 			reportPush(cmd.OutOrStdout(), remote, pushed)
+			// Under done.on_merge: auto, finish the plans whose pull
+			// requests are all merged, and push them (plan bfc-1qqj).
+			lines, done := autoDone(cmd.Context(), cmd, s, nil)
+			for _, l := range lines {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), l); err != nil {
+					return err
+				}
+			}
+			if done > 0 {
+				pushed, err := s.Push(cmd.Context(), remote)
+				if err != nil {
+					return syncError(cmd, s, err)
+				}
+				reportPush(cmd.OutOrStdout(), remote, pushed)
+			}
 			return nil
 		},
 	}
