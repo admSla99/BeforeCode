@@ -31,6 +31,16 @@ export function Answering(plan: string): $CancellablePromise<string> {
 }
 
 /**
+ * Approve approves the plan id with bfc approve, the only Gate of the
+ * Desktop app (ADR 0026); a note that is not empty goes with -m. bfc
+ * decides whether the viewer may; its refusal is the error. A sync
+ * follows, so others see the Approval.
+ */
+export function Approve(dir: string, id: string, note: string): $CancellablePromise<$models.Approved> {
+    return $Call.ByID(1793169724, dir, id, note);
+}
+
+/**
  * Ask writes a new Thread that is a Question to the addressees (email
  * addresses or ai) on the plan id, about ref when it is not "" (bfc ask).
  */

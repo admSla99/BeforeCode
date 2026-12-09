@@ -11,7 +11,7 @@ function detail(over: Partial<PlanDetail> = {}): PlanDetail {
     last_activity: "", approvals: 0, required_approvals: 1,
     intent: "---\ntitle: Payments via Stripe\nlabels: [pay]\n---\n\n## Problem\n\nCards fail.\n",
     plan: "## Context\n\nStripe.\n\n## Acceptance criteria\n\n- AC-1: It works.\n\nSee [docs](https://example.com/docs).\n",
-    acceptance_criteria: ["AC-1"], refs: [], messages: [], viewer: { name: "Ben", email: "ben@example.com" },
+    acceptance_criteria: ["AC-1"], refs: [], messages: [], approvers: [], actions: [], viewer: { name: "Ben", email: "ben@example.com" },
     ...over,
   };
 }
@@ -109,5 +109,14 @@ describe("PlanView discussion", () => {
     await fireEvent.input(boxes[boxes.length - 1], { target: { value: "Criterion is vague." } });
     await fireEvent.click(screen.getByRole("button", { name: "Comment" }));
     expect(onsend).toHaveBeenCalledWith("plan.md#AC-1", "Criterion is vague.", []);
+  });
+});
+
+describe("PlanView approval", () => {
+  // bfc-gq0j AC-1: the header shows the state and the approval count.
+  it("shows the approvals in the header", () => {
+    render(PlanView, { plan: detail({ state: "approved", approvals: 1, required_approvals: 1 }), onback: noop, openURL: noop });
+    expect(screen.getByText("approved")).toBeTruthy();
+    expect(screen.getByText("1 of 1 approvals")).toBeTruthy();
   });
 });

@@ -121,7 +121,7 @@ describe("PlanView Ask Claude", () => {
     const plan: PlanDetail = {
       id: "01", short_id: "bfc-1aaa", title: "Pay", state: "in-review", author: ada, labels: [], created: null, last_activity: "",
       approvals: 0, required_approvals: 1, intent: "## Problem\n", plan: "## Context\n\nCards fail.\n", acceptance_criteria: [],
-      refs: [{ label: "## Context", ref: "plan.md#context" }], messages: [], viewer: ada,
+      refs: [{ label: "## Context", ref: "plan.md#context" }], messages: [], approvers: [], actions: [], viewer: ada,
     };
     const { container } = render(PlanView, { plan, onback: () => {}, openURL: () => {}, onaskclaude });
     await new Promise((r) => setTimeout(r, 0));

@@ -7,6 +7,8 @@ export {
 };
 
 export type {
+    Action,
+    Approved,
     BfcStatus,
     Message,
     Person,
