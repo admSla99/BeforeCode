@@ -13,6 +13,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "sync": service$0.SyncResult;
+            "turn": service$0.TurnEvent;
         }
     }
 }

@@ -111,3 +111,20 @@ export interface SyncResult {
     "conflict": boolean;
     "at": string;
 }
+
+/**
+ * TurnEvent reports a Claude turn on a Question to the window: Kind is
+ * "started", "text" (a line the agent wrote, in Text), "answered" (Reply
+ * is the reply Message), "stopped", or "failed" (Error is bfc's error;
+ * MissingClaude is set when the claude command is not installed).
+ */
+export interface TurnEvent {
+    "plan": string;
+    "question": string;
+    "kind": string;
+    "text": string;
+    "error": string;
+    "missingClaude": boolean;
+    "installURL": string;
+    "reply": Message | null;
+}

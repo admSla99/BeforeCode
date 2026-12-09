@@ -48,6 +48,22 @@ func main() {
 		fmt.Fprintln(f, strings.Join(args, "|"))
 		_ = f.Close()
 	}
+	// answer streams answer.stream to stderr, then hangs while
+	// answer.hang exists, then answers like any command.
+	if len(args) > 0 && args[0] == "answer" {
+		if data, err := os.ReadFile("answer.stream"); err == nil {
+			for _, l := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+				fmt.Fprintln(os.Stderr, l)
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		for {
+			if _, err := os.Stat("answer.hang"); err != nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	name := strings.Join(args, "_")
 	if data, err := os.ReadFile(name + ".err"); err == nil {
 		os.Stderr.Write(data)

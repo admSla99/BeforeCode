@@ -46,6 +46,14 @@ func SetSyncEmitter(s *Service, emit func(SyncResult)) {
 	s.sync.emit = emit
 }
 
+// SetTurnEmitter sets where s reports the progress of Claude turns; the
+// app emits it as the "turn" event to the window.
+func SetTurnEmitter(s *Service, emit func(TurnEvent)) {
+	s.turns.mu.Lock()
+	defer s.turns.mu.Unlock()
+	s.turns.emit = emit
+}
+
 // OpenRepository starts syncing dir: at once, then every SyncInterval
 // while the window is focused. It stops the sync of the repository opened
 // before.

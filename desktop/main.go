@@ -18,6 +18,8 @@ var assets embed.FS
 func init() {
 	// The service reports each bfc sync to the window as this event.
 	application.RegisterEvent[service.SyncResult]("sync")
+	// It reports the progress of each Claude turn as this one.
+	application.RegisterEvent[service.TurnEvent]("turn")
 }
 
 func main() {
@@ -45,11 +47,14 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		// Closing the window stops a running Claude turn first.
+		OnShutdown: svc.StopAll,
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
 	service.SetSyncEmitter(svc, func(r service.SyncResult) { app.Event.Emit("sync", r) })
+	service.SetTurnEmitter(svc, func(e service.TurnEvent) { app.Event.Emit("turn", e) })
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "BeforeCode",
 		Width:  1100,

@@ -5,6 +5,7 @@
   import Discussion from "./Discussion.svelte";
   import { counts } from "./threads";
   import { tick } from "svelte";
+  import { nearestRef, type ClaudeActions } from "./claude";
 
   // PlanView shows one plan for reading: header, the Plan document or the
   // Intent, and an outline. Nothing here edits the plan.
@@ -16,6 +17,8 @@
     onreply = async () => {},
     syncStatus = "",
     onrefresh,
+    claude = { turn: null, answer: async () => {}, stop: async () => {}, askAgain: async () => {} },
+    onaskclaude = async () => {},
   }: {
     plan: PlanDetail;
     onback: () => void;
@@ -24,7 +27,31 @@
     onreply?: (id: string, body: string, to: string[]) => Promise<void>;
     syncStatus?: string;
     onrefresh?: () => void;
+    claude?: ClaudeActions;
+    onaskclaude?: (ref: string, body: string) => Promise<void>;
   } = $props();
+
+  let askTarget: { ref: string; quote: string } | null = $state(null);
+  // The "Ask Claude" button over a text selection in the document.
+  let selectionAsk: { ref: string; quote: string; x: number; y: number } | null = $state(null);
+
+  function onmouseup() {
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() ?? "";
+    if (!sel || !text || !scroller || sel.rangeCount === 0 || !scroller.contains(sel.anchorNode)) {
+      selectionAsk = null;
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    selectionAsk = {
+      ref: nearestRef(scroller, range.startContainer, doc, refs),
+      quote: text,
+      x: rect.left - box.left + scroller.scrollLeft,
+      y: rect.bottom - box.top + scroller.scrollTop + 4,
+    };
+  }
 
   let selectedRef = $state("");
   const messages = $derived(plan.messages ?? []);
@@ -63,7 +90,7 @@
     const el = scroller;
     if (!el || doc !== "plan") return;
     void rendered;
-    el.querySelectorAll(".msg-count, .comment-on").forEach((x) => x.remove());
+    el.querySelectorAll(".msg-count, .comment-on, .ask-on").forEach((x) => x.remove());
     for (const target of el.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id], li.criterion")) {
       const ref = `plan.md#${target.id}`;
       if (!refs.some((r) => r.ref === ref)) continue;
@@ -80,6 +107,11 @@
       b.dataset.commentRef = ref;
       b.textContent = "Comment on this";
       target.appendChild(b);
+      const a = document.createElement("button");
+      a.className = "ask-on";
+      a.dataset.askRef = ref;
+      a.textContent = "Ask Claude";
+      target.appendChild(a);
     }
   });
 
@@ -105,6 +137,11 @@
   // Links: external ones open in the system browser, in-document ones
   // scroll; nothing navigates the app's own window.
   function onclick(e: MouseEvent) {
+    const askOn = (e.target as HTMLElement).closest<HTMLElement>("[data-ask-ref]");
+    if (askOn) {
+      askTarget = { ref: askOn.dataset.askRef ?? "", quote: "" };
+      return;
+    }
     const commentOn = (e.target as HTMLElement).closest<HTMLElement>("[data-comment-ref]");
     if (commentOn) {
       selectedRef = commentOn.dataset.commentRef ?? "";
@@ -147,11 +184,16 @@
     </aside>
     <!-- Clicks only reach links, which the keyboard follows too. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-    <article class="doc" bind:this={scroller} {onscroll} {onclick}>
+    <article class="doc" bind:this={scroller} {onscroll} {onclick} {onmouseup}>
       {@html rendered.html}
+      {#if selectionAsk}
+        <button class="selection-ask" style:left="{selectionAsk.x}px" style:top="{selectionAsk.y}px"
+          onmousedown={(e) => e.preventDefault()}
+          onclick={(e) => { e.stopPropagation(); askTarget = { ref: selectionAsk!.ref, quote: selectionAsk!.quote }; selectionAsk = null; }}>Ask Claude</button>
+      {/if}
     </article>
     <aside class="panel">
-      <Discussion {messages} {refs} bind:selectedRef onref={showRef} {onsend} {onreply} />
+      <Discussion {messages} {refs} bind:selectedRef bind:askTarget onref={showRef} {onsend} {onreply} {claude} {onaskclaude} />
     </aside>
   </div>
 </div>
@@ -166,6 +208,10 @@
   .sync { color: var(--muted); font-size: 12px; align-self: center; }
   .panel { width: 340px; flex: none; border-left: 1px solid var(--border); background: var(--panel); min-height: 0; }
   .doc :global(.msg-count) { margin-left: 8px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--accent); color: #fff; vertical-align: middle; font-family: var(--mono); }
+  .doc { position: relative; }
+  .selection-ask { position: absolute; z-index: 2; font-size: 12px; padding: 2px 8px; background: var(--accent); color: #fff; border-color: var(--accent); }
+  .doc :global(.ask-on) { margin-left: 4px; font-size: 11px; padding: 0 6px; opacity: 0; vertical-align: middle; }
+  .doc :global(:hover > .ask-on), .doc :global(.ask-on:focus) { opacity: 1; }
   .doc :global(.comment-on) { margin-left: 8px; font-size: 11px; padding: 0 6px; opacity: 0; vertical-align: middle; }
   .doc :global(:hover > .comment-on), .doc :global(.comment-on:focus) { opacity: 1; }
   .body { display: flex; flex: 1; min-height: 0; }

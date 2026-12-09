@@ -15,11 +15,43 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Answer starts bfc answer on an open Question to ai of the plan, in the
+ * background: it reports the agent's lines, then the reply or the error,
+ * and syncs after a reply. One turn runs per plan.
+ */
+export function Answer(dir: string, plan: string, question: string): $CancellablePromise<void> {
+    return $Call.ByID(1590869585, dir, plan, question);
+}
+
+/**
+ * Answering is the Question Claude is answering on the plan, or "".
+ */
+export function Answering(plan: string): $CancellablePromise<string> {
+    return $Call.ByID(811168207, plan);
+}
+
+/**
  * Ask writes a new Thread that is a Question to the addressees (email
  * addresses or ai) on the plan id, about ref when it is not "" (bfc ask).
  */
 export function Ask(dir: string, id: string, to: string[] | null, ref: string, body: string): $CancellablePromise<$models.Message> {
     return $Call.ByID(1569179704, dir, id, to, ref, body);
+}
+
+/**
+ * AskClaude writes a Question to ai on the plan, about ref ("" for the
+ * whole plan), and starts a turn that answers it.
+ */
+export function AskClaude(dir: string, plan: string, ref: string, body: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(2552438162, dir, plan, ref, body);
+}
+
+/**
+ * AskClaudeAgain replies to a Message of the AI with a new Question to ai
+ * in its Thread and starts a turn that answers it.
+ */
+export function AskClaudeAgain(dir: string, plan: string, messageID: string, body: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(3883982354, dir, plan, messageID, body);
 }
 
 /**
@@ -91,6 +123,21 @@ export function Reply(dir: string, messageID: string, to: string[] | null, body:
  */
 export function SetFocused(focused: boolean): $CancellablePromise<void> {
     return $Call.ByID(523512410, focused);
+}
+
+/**
+ * StopAll stops every running turn, for closing the window.
+ */
+export function StopAll(): $CancellablePromise<void> {
+    return $Call.ByID(1465661498);
+}
+
+/**
+ * StopAnswer stops the turn on the plan, if one runs, and waits for it to
+ * end; bfc answer writes nothing then.
+ */
+export function StopAnswer(plan: string): $CancellablePromise<void> {
+    return $Call.ByID(20830297, plan);
 }
 
 /**

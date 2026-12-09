@@ -4,6 +4,7 @@
 package bfccli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -80,6 +81,61 @@ func (r *Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, e
 	case errors.Is(err, exec.ErrNotFound):
 		return nil, fmt.Errorf("%w: %v", ErrNotFound, err)
 	case err != nil:
+		return nil, err
+	}
+	return stdout.Bytes(), nil
+}
+
+// Stream runs bfc with args in dir without a timeout, until it ends or
+// ctx is cancelled, and passes each line bfc writes to stderr to line as
+// it comes, up to bfc's error ("Error: …" and the lines after it). It
+// returns stdout; a non-zero exit is an *Error whose text is that error,
+// else all of stderr.
+func (r *Runner) Stream(ctx context.Context, dir string, line func(string), args ...string) ([]byte, error) {
+	if r == nil || r.Path == "" {
+		return nil, ErrNotFound
+	}
+	cmd := exec.CommandContext(ctx, r.Path, args...)
+	cmd.Dir = dir
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	pipe, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, fmt.Errorf("%w: %v", ErrNotFound, err)
+		}
+		return nil, err
+	}
+	var errLines, all []string
+	sc := bufio.NewScanner(pipe)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	inErr := false // bfc's error comes last; its lines are not passed on
+	for sc.Scan() {
+		l := sc.Text()
+		all = append(all, l)
+		inErr = inErr || strings.HasPrefix(l, "Error:")
+		if inErr {
+			errLines = append(errLines, l)
+			continue
+		}
+		line(l)
+	}
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		text := errLines
+		if len(text) == 0 {
+			text = all
+		}
+		return nil, &Error{Args: args, ExitCode: exit.ExitCode(), Stderr: strings.Join(text, "\n")}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return stdout.Bytes(), nil

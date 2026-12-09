@@ -3,6 +3,8 @@
   import { Events } from "@wailsio/runtime";
   import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult } from "./lib/api";
   import { syncText } from "./lib/sync";
+  import { applyTurn, type ClaudeActions, type Turn } from "./lib/claude";
+  import type { TurnEvent } from "./lib/api";
   import PlanView from "./lib/PlanView.svelte";
   import BfcVersion from "./lib/BfcVersion.svelte";
   import PlanList from "./lib/PlanList.svelte";
@@ -40,6 +42,31 @@
   async function onreply(id: string, body: string, to: string[]) {
     await Service.Reply(repository, id, to, body);
     await reload();
+  }
+
+  let turn: Turn | null = $state(null);
+  const claude: ClaudeActions = $derived({
+    turn,
+    answer: async (q: string) => { if (current) await Service.Answer(repository, current.short_id, q); },
+    stop: async () => { if (current) await Service.StopAnswer(current.short_id); },
+    askAgain: async (id: string, body: string) => {
+      if (!current) return;
+      await Service.AskClaudeAgain(repository, current.short_id, id, body);
+      await reload();
+    },
+  });
+
+  async function onaskclaude(ref: string, body: string) {
+    if (!current) return;
+    await Service.AskClaude(repository, current.short_id, ref, body);
+    await reload();
+  }
+
+  // Leaving the plan view stops its turn (AC-8).
+  async function back() {
+    if (current) await Service.StopAnswer(current.short_id);
+    turn = null;
+    current = null;
   }
 
   async function refresh() {
@@ -87,6 +114,12 @@
       lastSync = r;
       if (r.changed) void reload();
     });
+    Events.On("turn", (ev: { data: TurnEvent }) => {
+      const e = ev.data;
+      if (!current || e.plan !== current.short_id) return;
+      turn = applyTurn(turn, e);
+      if (e.kind === "answered" || e.kind === "stopped") void reload();
+    });
     window.addEventListener("focus", () => void Service.SetFocused(true));
     window.addEventListener("blur", () => void Service.SetFocused(false));
     setInterval(() => (now = new Date()), 5000);
@@ -97,7 +130,7 @@
 </script>
 
 {#if current}
-  <PlanView plan={current} onback={() => (current = null)} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} />
+  <PlanView plan={current} onback={back} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} />
 {:else}
 <header>
   <h1>BeforeCode</h1>
