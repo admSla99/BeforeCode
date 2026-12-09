@@ -41,20 +41,21 @@ type Ref struct {
 // PlanDetail is one plan as bfc show --json prints it, with the fields the
 // plan view uses.
 type PlanDetail struct {
-	ID                 string   `json:"id"`
-	ShortID            string   `json:"short_id"`
-	Title              string   `json:"title"`
-	State              string   `json:"state"`
-	Author             Person   `json:"author"`
-	Labels             []string `json:"labels"`
-	Created            *string  `json:"created"`
-	LastActivity       string   `json:"last_activity"`
-	Approvals          int      `json:"approvals"`
-	RequiredApprovals  int      `json:"required_approvals"`
-	Intent             string   `json:"intent"`
-	Plan               *string  `json:"plan"`
-	AcceptanceCriteria []string `json:"acceptance_criteria"`
-	Refs               []Ref    `json:"refs"`
+	ID                 string    `json:"id"`
+	ShortID            string    `json:"short_id"`
+	Title              string    `json:"title"`
+	State              string    `json:"state"`
+	Author             Person    `json:"author"`
+	Labels             []string  `json:"labels"`
+	Created            *string   `json:"created"`
+	LastActivity       string    `json:"last_activity"`
+	Approvals          int       `json:"approvals"`
+	RequiredApprovals  int       `json:"required_approvals"`
+	Intent             string    `json:"intent"`
+	Plan               *string   `json:"plan"`
+	AcceptanceCriteria []string  `json:"acceptance_criteria"`
+	Refs               []Ref     `json:"refs"`
+	Messages           []Message `json:"messages"`
 	// Viewer is the current git author; empty from a bfc without it.
 	Viewer Person `json:"viewer"`
 }
@@ -77,13 +78,18 @@ type Service struct {
 	bfc          *bfccli.Runner
 	settingsPath string
 	choose       func() (string, error)
+	sync         syncLoop
 }
 
 // New returns the service that runs bfc with r (nil when bfc was not
 // found), keeps its settings in the file settingsPath and asks for a folder
 // with choose.
 func New(r *bfccli.Runner, settingsPath string, choose func() (string, error)) *Service {
-	return &Service{bfc: r, settingsPath: settingsPath, choose: choose}
+	s := &Service{bfc: r, settingsPath: settingsPath, choose: choose}
+	s.sync.interval = SyncInterval
+	s.sync.focused = true
+	s.sync.run = s.runSync
+	return s
 }
 
 // SettingsPath is settings.json in the BeforeCode folder of the user's

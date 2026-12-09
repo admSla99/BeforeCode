@@ -8,8 +8,10 @@ export {
 
 export type {
     BfcStatus,
+    Message,
     Person,
     Plan,
     PlanDetail,
-    Ref
+    Ref,
+    SyncResult
 } from "./models.js";

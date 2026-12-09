@@ -12,7 +12,7 @@ import (
 	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
 )
 
-var fakeBfc string
+var fakeBfc, realBfc string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "fakebfc")
@@ -26,6 +26,25 @@ func TestMain(m *testing.M) {
 	if out, err := exec.Command("go", "build", "-o", fakeBfc, "../bfccli/testdata/fakebfc").CombinedOutput(); err != nil {
 		panic(string(out))
 	}
+	// The real bfc of this repository, for the tests in two clones.
+	realBfc = filepath.Join(dir, "realbfc")
+	if runtime.GOOS == "windows" {
+		realBfc += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", realBfc, "./cmd/bfc")
+	build.Dir = "../../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		panic(string(out))
+	}
+	// Git as in e2e/: no global or system config; the developers are
+	// people, not agents.
+	empty := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", empty)
+	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	_ = os.Unsetenv("CLAUDECODE")
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

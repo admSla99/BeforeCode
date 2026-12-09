@@ -11,7 +11,7 @@ function detail(over: Partial<PlanDetail> = {}): PlanDetail {
     last_activity: "", approvals: 0, required_approvals: 1,
     intent: "---\ntitle: Payments via Stripe\nlabels: [pay]\n---\n\n## Problem\n\nCards fail.\n",
     plan: "## Context\n\nStripe.\n\n## Acceptance criteria\n\n- AC-1: It works.\n\nSee [docs](https://example.com/docs).\n",
-    acceptance_criteria: ["AC-1"], refs: [], viewer: { name: "Ben", email: "ben@example.com" },
+    acceptance_criteria: ["AC-1"], refs: [], messages: [], viewer: { name: "Ben", email: "ben@example.com" },
     ...over,
   };
 }
@@ -91,5 +91,23 @@ describe("Outline", () => {
     render(Outline, { headings, active: "b", onselect: noop });
     expect(screen.getByText("B").getAttribute("aria-current")).toBe("location");
     expect(screen.getByText("A").getAttribute("aria-current")).toBeNull();
+  });
+});
+
+describe("PlanView discussion", () => {
+  // AC-4: "Comment on this" on a heading pre-fills its ref; AC-7 markers.
+  it("comments on a heading and counts its Messages", async () => {
+    const onsend = vi.fn(async () => {});
+    const refs = [{ label: "## Context", ref: "plan.md#context" }, { label: "## Acceptance criteria", ref: "plan.md#acceptance-criteria" }, { label: "AC-1: It works.", ref: "plan.md#AC-1" }];
+    const msg = { id: "01A", author: { name: "Ben", email: "ben@example.com" }, at: "2026-12-09T09:00:00Z", agent: "", to: null, reply_to: "", ref: "plan.md#context", options: [], recommended: null, skipped: false, body: "Hm.", answered: null, skipped_by: null };
+    const { container } = render(PlanView, { plan: detail({ refs, messages: [msg] }), onback: noop, openURL: noop, onsend });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.querySelector("#context .msg-count")?.textContent).toBe("1");
+    await fireEvent.click(container.querySelector('#AC-1 [data-comment-ref]')!);
+    expect(screen.getByText("AC-1: It works.", { selector: ".mono" })).toBeTruthy();
+    const boxes = screen.getAllByRole("textbox", { name: "Comment" });
+    await fireEvent.input(boxes[boxes.length - 1], { target: { value: "Criterion is vague." } });
+    await fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    expect(onsend).toHaveBeenCalledWith("plan.md#AC-1", "Criterion is vague.", []);
   });
 });

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail } from "./lib/api";
+  import { Events } from "@wailsio/runtime";
+  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult } from "./lib/api";
+  import { syncText } from "./lib/sync";
   import PlanView from "./lib/PlanView.svelte";
   import BfcVersion from "./lib/BfcVersion.svelte";
   import PlanList from "./lib/PlanList.svelte";
@@ -12,6 +14,37 @@
   let error = $state("");
   let loading = $state(false);
   let current: PlanDetail | null = $state(null);
+  let lastSync: SyncResult | null = $state(null);
+  let now = $state(new Date());
+  const syncStatus = $derived(syncText(lastSync, now));
+
+  // reload re-reads the list and the open plan, keeping what is shown when
+  // bfc fails (offline reading keeps working).
+  async function reload() {
+    if (!repository) return;
+    try {
+      plans = (await Service.Plans(repository)) ?? [];
+      if (current) current = await Service.Plan(repository, current.short_id);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function onsend(ref: string, body: string, to: string[]) {
+    if (!current) return;
+    if (to.length) await Service.Ask(repository, current.short_id, to, ref, body);
+    else await Service.Comment(repository, current.short_id, ref, body);
+    await reload();
+  }
+
+  async function onreply(id: string, body: string, to: string[]) {
+    await Service.Reply(repository, id, to, body);
+    await reload();
+  }
+
+  async function refresh() {
+    await Service.SyncNow(repository);
+  }
 
   async function openPlan(id: string) {
     error = "";
@@ -30,6 +63,7 @@
     loading = true;
     try {
       plans = (await Service.Plans(dir)) ?? [];
+      void Service.OpenRepository(dir);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -47,6 +81,15 @@
   }
 
   onMount(async () => {
+    Events.On("sync", (ev: { data: SyncResult }) => {
+      const r = ev.data;
+      if (r.repository !== repository) return;
+      lastSync = r;
+      if (r.changed) void reload();
+    });
+    window.addEventListener("focus", () => void Service.SetFocused(true));
+    window.addEventListener("blur", () => void Service.SetFocused(false));
+    setInterval(() => (now = new Date()), 5000);
     status = await Service.Bfc();
     const last = await Service.LastRepository();
     if (last && status.found) await open(last);
@@ -54,12 +97,14 @@
 </script>
 
 {#if current}
-  <PlanView plan={current} onback={() => (current = null)} {openURL} />
+  <PlanView plan={current} onback={() => (current = null)} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} />
 {:else}
 <header>
   <h1>BeforeCode</h1>
   <BfcVersion {status} />
   <span class="spacer"></span>
+  {#if repository}<span class="muted" role="status">{syncStatus}</span>
+    <button onclick={refresh} aria-label="Sync now">⟳</button>{/if}
   <button class="primary" onclick={choose} disabled={!status?.found}>Open repository…</button>
 </header>
 
