@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -30,6 +31,13 @@ type Release struct {
 	BadChecksum    bool // checksums.txt names a wrong sum for the archive
 	NoChecksumLine bool // checksums.txt lacks the archive's line
 	NoArchive      bool // the archive is missing from the release
+
+	// Desktop is the bfc-desktop binary of the Desktop archive, with
+	// Binary as its bfc; no Desktop archive when nil, or on a platform
+	// without a Desktop download.
+	Desktop            []byte
+	DesktopBadChecksum bool // checksums-desktop.txt names a wrong sum
+	NoDesktopArchive   bool // checksums-desktop.txt is there, the archive is not
 }
 
 // Server is a fake release server. Its URL is the base URL bfc update
@@ -82,6 +90,88 @@ func (s *Server) add(r Release) {
 	if !r.NoArchive {
 		s.assets[r.Tag+"/"+name] = archive
 	}
+	desktop, err := update.DesktopAsset(r.Tag, goos, goarch)
+	if r.Desktop == nil || err != nil {
+		return
+	}
+	archive = DesktopArchive(s.t, goos, r.Desktop, r.Binary)
+	sum = sha256.Sum256(archive)
+	hexSum = hex.EncodeToString(sum[:])
+	if r.DesktopBadChecksum {
+		hexSum = strings.Repeat("0", 64)
+	}
+	s.assets[r.Tag+"/"+update.DesktopChecksums] = []byte(hexSum + "  " + desktop + "\n")
+	if !r.NoDesktopArchive {
+		s.assets[r.Tag+"/"+desktop] = archive
+	}
+}
+
+// DesktopArchive packs a Desktop download as the release workflow does
+// (desktop/build/release/pack.sh): the app with bfc beside it, LICENSE and
+// README.md; on macOS the app is the bundle bfc-desktop.app with app as
+// Contents/MacOS/bfc-desktop and a symbolic link inside it.
+func DesktopArchive(t testing.TB, goos string, app, bfc []byte) []byte {
+	t.Helper()
+	type file struct {
+		name string
+		data []byte
+		mode int64
+		link string
+	}
+	files := []file{{"LICENSE", []byte("Apache-2.0\n"), 0o644, ""}, {"README.md", []byte("# bfc\n"), 0o644, ""}}
+	switch goos {
+	case "windows":
+		files = append(files, file{"bfc-desktop.exe", app, 0o755, ""}, file{"bfc.exe", bfc, 0o755, ""})
+	case "darwin":
+		files = append(files,
+			file{"bfc-desktop.app/Contents/MacOS/bfc-desktop", app, 0o755, ""},
+			file{"bfc-desktop.app/Contents/Info.plist", []byte("<plist/>\n"), 0o644, ""},
+			file{"bfc-desktop.app/Contents/Resources/current", nil, 0o777, "../MacOS"},
+			file{"bfc", bfc, 0o755, ""})
+	default:
+		files = append(files, file{"bfc-desktop", app, 0o755, ""}, file{"bfc", bfc, 0o755, ""})
+	}
+	var buf bytes.Buffer
+	if goos == "linux" {
+		gz := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gz)
+		for _, f := range files {
+			if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.data)), Typeflag: tar.TypeReg}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write(f.data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	zw := zip.NewWriter(&buf)
+	for _, f := range files {
+		h := &zip.FileHeader{Name: f.name, Method: zip.Deflate}
+		data := f.data
+		h.SetMode(os.FileMode(f.mode)) //nolint:gosec // a file mode
+		if f.link != "" {
+			h.SetMode(os.ModeSymlink | 0o777)
+			data = []byte(f.link)
+		}
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 // Archive packs binary as GoReleaser does: bfc in a .tar.gz, bfc.exe in
@@ -140,10 +230,11 @@ func (s *Server) Requests() []string {
 	return append([]string(nil), s.requests...)
 }
 
-// Downloaded reports whether an archive (not checksums.txt) was requested.
+// Downloaded reports whether an archive (not checksums.txt or
+// checksums-desktop.txt) was requested.
 func (s *Server) Downloaded() bool {
 	for _, p := range s.Requests() {
-		if strings.HasPrefix(p, "/releases/download/") && !strings.HasSuffix(p, "/checksums.txt") {
+		if strings.HasPrefix(p, "/releases/download/") && !strings.HasSuffix(p, "/checksums.txt") && !strings.HasSuffix(p, "/"+update.DesktopChecksums) {
 			return true
 		}
 	}
