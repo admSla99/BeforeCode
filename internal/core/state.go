@@ -28,6 +28,9 @@ type Status struct {
 	// SkippedCheck is the ULID of the Message with the reason when the
 	// plan was marked done with --skip-check (ADR 0023), else "".
 	SkippedCheck string
+	// MergedPRs are the numbers of the merged pull requests the plan was
+	// marked done for (plan bfc-1qqj), else nil.
+	MergedPRs []int
 }
 
 // TaskStatus is the state of a Task that was claimed.
@@ -176,6 +179,7 @@ func derive(plan ulid.ULID, events []Event, planBlob string) (Status, []ulid.ULI
 					if e.SkipCheck {
 						st.SkippedCheck = e.Message
 					}
+					st.MergedPRs = e.MergedPRs
 					skip(events[start+2+i:]...)
 					return st, skipped
 				}

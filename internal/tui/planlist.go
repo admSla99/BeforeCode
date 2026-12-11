@@ -335,11 +335,28 @@ func (m PlanList) body() ([]string, int) {
 			if author == "" {
 				author = "-"
 			}
-			lines = append(lines, title, "  "+styleDim.Render(p.ShortID+" · "+author+" · "+formatTime(p.LastActivity)))
+			facts := styleDim.Render(p.ShortID + " · ")
+			if mark := mergeMark(p); mark != "" {
+				facts += styleOK.Render(mark) + styleDim.Render(" · ")
+			}
+			lines = append(lines, title, "  "+facts+styleDim.Render(author+" · "+formatTime(p.LastActivity)))
 			i++
 		}
 	}
 	return lines, focus
+}
+
+// mergeMark is what the list shows of the merge of an in-progress plan:
+// "merged" when every counted pull request is merged, "1/2 merged" when
+// only some are, "" when none is (plan bfc-1qqj).
+func mergeMark(p PlanRow) string {
+	switch {
+	case p.State != core.StateInProgress || p.MergedPRs == 0:
+		return ""
+	case p.MergedPRs >= p.CountedPRs:
+		return "merged"
+	}
+	return fmt.Sprintf("%d/%d merged", p.MergedPRs, p.CountedPRs)
 }
 
 // notSetUp lists what to run in a repository without a Plans ref, and the
