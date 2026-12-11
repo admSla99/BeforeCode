@@ -6,10 +6,14 @@
 # release's checksums.txt and puts bfc.exe into %LOCALAPPDATA%\Programs\bfc,
 # which it adds to the user Path. It needs no admin rights and never calls
 # the GitHub API. It runs in Windows PowerShell 5.1 and PowerShell 7.
+# With BFC_DESKTOP=1 it also installs the Desktop app, bfc-desktop.exe, of
+# the same release next to bfc.exe, checked against checksums-desktop.txt
+# (ADR 0027).
 #
 # Options, as environment variables:
 #   BFC_VERSION      release tag to install, e.g. v0.1.5; default: latest
 #   BFC_INSTALL_DIR  directory for bfc.exe; default: %LOCALAPPDATA%\Programs\bfc
+#   BFC_DESKTOP      1 also installs the Desktop app
 #   BFC_SKIP_PATH    1 leaves the user Path as it is
 #   BFC_BASE_URL     repository URL; default: https://github.com/admSla99/BeforeCode
 
@@ -150,13 +154,79 @@
             throw "install.ps1: could not write $target`: $($_.Exception.Message)"
         }
         if ($movedAside) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+
+        # 6. Report the installed version.
+        Write-Host "Installed $target"
+        try { & $target version } catch { Write-Host "($target version did not run: $($_.Exception.Message))" }
+
+        # 7. The Desktop app of the same release, next to bfc.exe.
+        if ($env:BFC_DESKTOP -eq '1') {
+            if ($arch -ne 'amd64') {
+                throw "install.ps1: no Desktop app download for windows/$arch (bfc is installed): the Desktop app is released for windows/amd64, darwin/arm64 and linux/amd64; build it from desktop/ as desktop/README.md says"
+            }
+            $desktopArchive = "bfc-desktop_$($tag.Substring(1))_windows_$arch.zip"
+            Write-Host "Installing the Desktop app $tag for windows/$arch"
+            $desktopSums = Join-Path $tmp 'checksums-desktop.txt'
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri "$downloadUrl/checksums-desktop.txt" -OutFile $desktopSums
+            } catch {
+                throw "install.ps1: could not download checksums-desktop.txt of $tag; no Desktop app was installed"
+            }
+            $desktopZip = Join-Path $tmp $desktopArchive
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri "$downloadUrl/$desktopArchive" -OutFile $desktopZip
+            } catch {
+                throw "install.ps1: release $tag has no Desktop archive $desktopArchive; no Desktop app was installed"
+            }
+            $expected = $null
+            foreach ($line in Get-Content -LiteralPath $desktopSums) {
+                $fields = $line -split '\s+'
+                if ($fields.Count -ge 2 -and $fields[1] -eq $desktopArchive) { $expected = $fields[0].ToLowerInvariant(); break }
+            }
+            if (-not $expected) { throw "install.ps1: checksums-desktop.txt of $tag has no line for $desktopArchive; no Desktop app was installed" }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            $stream = [IO.File]::OpenRead($desktopZip)
+            try {
+                $actual = ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+            } finally {
+                $stream.Dispose()
+                $sha.Dispose()
+            }
+            if ($actual -ne $expected) {
+                throw "install.ps1: checksum mismatch for $desktopArchive`: checksums-desktop.txt says $expected, the download has $actual; no Desktop app was installed"
+            }
+            $newApp = Join-Path $tmp 'bfc-desktop.exe'
+            $reader = [IO.Compression.ZipFile]::OpenRead($desktopZip)
+            try {
+                $entry = $reader.Entries | Where-Object { $_.FullName -eq 'bfc-desktop.exe' } | Select-Object -First 1
+                if (-not $entry) { throw "install.ps1: $desktopArchive holds no bfc-desktop.exe" }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $newApp, $true)
+            } finally {
+                $reader.Dispose()
+            }
+            # A running bfc-desktop.exe is moved aside like bfc.exe.
+            $appTarget = Join-Path $installDir 'bfc-desktop.exe'
+            $appOld = "$appTarget.old"
+            if (Test-Path -LiteralPath $appOld) { Remove-Item -LiteralPath $appOld -Force -ErrorAction SilentlyContinue }
+            $appAside = $false
+            if (Test-Path -LiteralPath $appTarget) {
+                Move-Item -LiteralPath $appTarget -Destination $appOld -Force
+                $appAside = $true
+            }
+            try {
+                Move-Item -LiteralPath $newApp -Destination $appTarget -Force
+            } catch {
+                if ($appAside) { Move-Item -LiteralPath $appOld -Destination $appTarget -Force }
+                throw "install.ps1: could not write $appTarget`: $($_.Exception.Message)"
+            }
+            if ($appAside) { Remove-Item -LiteralPath $appOld -Force -ErrorAction SilentlyContinue }
+            Write-Host "Installed $appTarget"
+        }
     } finally {
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # 6. Report the installed version and put the directory on the user Path.
-    Write-Host "Installed $target"
-    try { & $target version } catch { Write-Host "($target version did not run: $($_.Exception.Message))" }
+    # 8. Put the directory on the user Path.
 
     $norm = { param($p) $p.Trim().TrimEnd('\').ToLowerInvariant() }
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
