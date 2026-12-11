@@ -23,6 +23,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - An approved plan is implemented from the TUI's tasks tab: `p` copies the Implementation prompt, `i` runs it with `claude -p` in the background (ADR 0020). The agent runs `bfc start` itself when needed (ADR 0025) and opens the pull request when every Task is done, never a Gate (ADR 0021, 0024).
 - Questions to `ai` in the Discussion are answered by a Claude Code turn that follows `bfc prime thread` and writes only its reply (ADR 0022).
 - Identity is the git commit author. No signing or extra trust rules yet.
+- The Desktop app (`desktop/`, a separate Go module and binary, Wails v3 with Svelte + TypeScript) is for review: it shows the Intent and Plan document, the Discussion, asks Claude Code about a part of the plan and approves, the only Gate it offers. It reaches plans only through `bfc … --json`, never `internal/store` (ADR 0026).
 - Apache-2.0.
 
 ## Workflow
@@ -68,6 +69,7 @@ internal/install/ tests of install.sh and install.ps1 against a fake release
 internal/agent/   Agent interface and harness adapters
 internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote
+desktop/          the Desktop app: its own Go module, Wails v3 + Svelte, runs bfc --json (ADR 0026)
 ```
 
 `core` must not import `store`, `agent` or `tui`. `core` does not know which harness is running.

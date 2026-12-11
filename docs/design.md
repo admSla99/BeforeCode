@@ -55,7 +55,7 @@ Plannotator (plan review UI with annotations fed back to the agent), GitHub Spec
 | Current plan | Bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009) |
 | Gates | `submit`, `approve`, `request-changes`, `withdraw`, `close` and `done` are for people and refuse to run inside an agent, like `acknowledge`. A Claude Code hook blocks edits unless the Current plan is approved or in progress (ADR 0011) |
 | AI usage | Everyone uses their own local Claude Code or API key, including for the AI in discussions and the plan check. There is no shared key |
-| Users | Developers with read and write access to the repository. Clients also use the TUI; a web view comes later |
+| Users | Developers with read and write access to the repository. Clients also use the TUI, or the Desktop app to review a plan (ADR 0026) |
 | Notifications | In the TUI (Inbox, the start screen) only. Email later |
 | Sensitive data | Plans are readable by everyone with repository access. Acceptable for internal use |
 
@@ -393,7 +393,7 @@ flowchart TB
     agents -.->|"reads (plan check on request)"| pr["Pull request"]
 ```
 
-Everything inside the `bfc` box runs locally for each team member; team members meet only through the GitHub remote. A sync server and a web view can be added later without changing the core.
+Everything inside the `bfc` box runs locally for each team member; team members meet only through the GitHub remote. The Desktop app (ADR 0026) is a separate binary that reviews plans by running `bfc … --json`, like an agent; a sync server can be added later without changing the core.
 
 ### Main flows
 
@@ -446,7 +446,7 @@ Each phase ends in a usable version with a clear exit criterion. Phases 0 to 2 a
 | **3. Team collaboration and plan check** | Decisions in ADR 0013, 0014 and 0015 (#99, #138). Data format v2 and `bfc migrate`. The plan check: `bfc check record`, the `plan-check` Skill, run locally in Claude Code on request (ADR 0015), `bfc acknowledge`, the Inbox. Tasks, `bfc ready`, `bfc claim`, `bfc handoff`, `bfc done`, the hook in `in-progress`. The Discussion in the plan detail, AI in Threads, `bfc ask --wait`, `bfc export`. Questions with addressees and configurable approval were done in phase 2 | A pull request outside the plan, checked in Claude Code on request, gives a Finding that the plan author sees in the Inbox |
 | **4. Harness independence** | Adapters for Codex, OpenCode, Gemini CLI and a generic adapter over ACP. Export of rules to `AGENTS.md`. The Build screen and worktrees (moved from phase 3) | The same plan is implemented by at least one other harness without changing the plan |
 | **5. Notifications and learning from the loop** | Email notifications. Archive of finished plans, metrics, proposed skill changes from recurring findings | A reviewer gets an email and a plan retro proposes a skill change |
-| **6. Web and server (later)** | Web view for clients, realtime chat, stricter identity, GitLab, multiple repositories | A client without the TUI answers a question on a plan |
+| **6. Desktop app** | Decisions in ADR 0026 (#83, #164). The Desktop app for review in `desktop/` (Wails v3, Svelte + TypeScript), reaching plans only through `bfc … --json`: the Intent and Plan document, the Discussion, Questions to `ai` about a part of the plan, and approve, the only Gate in the app. `bfc comment`, `bfc answer`, `viewer` and `actions` in `bfc show --json`, `bfc approve -m`. The sync server, realtime chat, stricter identity, GitLab and multiple repositories stay later (#24) | A developer reviews a plan in the Desktop app, discusses it with another developer, asks Claude Code about a part of it and approves it |
 
 The plan check part of phase 3 is implemented: `bfc check record`, `bfc prime check` with the `plan-check` Skill, `bfc acknowledge` and the Inbox (#100 to #106); since ADR 0015 (#138) the check runs locally in Claude Code on request. `e2e/plancheck_test.go` shows its exit criterion without the network: a check recorded in one clone puts a Finding in the plan author's Inbox in another, and an Acknowledgement or a clean newer check takes it out (#107). The manual run with Claude Code and a real pull request is #121.
 
