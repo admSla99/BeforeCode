@@ -26,5 +26,5 @@ Phase 6 of `docs/design.md` promised a web view for clients, next to a sync serv
 
 - `desktop/` appears in the repository as its own Go module, built and tested apart from `bfc`; CI for it is added with its first code.
 - The CLI grows the commands and `--json` fields the Desktop app needs, and they are usable by agents and scripts too.
-- The Desktop app needs `bfc` on `PATH` (or a configured path) and a clone to open; it shows what `bfc` reports and nothing more.
+- The Desktop app needs `bfc` and a clone to open; it shows what `bfc` reports and nothing more. ADR 0027 ships it in each release with the `bfc` of the same tag beside it, which it runs before the one on `PATH`.
 - The phase 6 exit criterion in `docs/design.md` becomes: a developer reviews a plan in the Desktop app, discusses it with another developer, asks Claude Code about a part of it and approves it.

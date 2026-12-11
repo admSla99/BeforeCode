@@ -26,9 +26,9 @@ Windows, in PowerShell (into `%LOCALAPPDATA%\Programs\bfc`, which it adds to you
 irm https://raw.githubusercontent.com/admSla99/BeforeCode/main/install.ps1 | iex
 ```
 
-Both scripts take environment variables: `BFC_VERSION` installs a given release (`v0.1.5`) instead of the latest, and `BFC_INSTALL_DIR` puts `bfc` into another directory. For example `curl -fsSL …/install.sh | BFC_VERSION=v0.1.5 sh`, or `$env:BFC_INSTALL_DIR = 'C:\tools'` before `irm … | iex`. On Windows, `BFC_SKIP_PATH=1` leaves the user `Path` as it is. Running a script again replaces the installed `bfc`. `bfc --version` (or `bfc version`) prints the installed version.
+Both scripts take environment variables: `BFC_VERSION` installs a given release (`v0.1.5`) instead of the latest, `BFC_INSTALL_DIR` puts `bfc` into another directory, and `BFC_DESKTOP=1` (or `install.sh --desktop`) also installs the [Desktop app](desktop/README.md#download-and-install) next to `bfc` (Windows amd64, macOS arm64, Linux amd64). For example `curl -fsSL …/install.sh | BFC_VERSION=v0.1.5 sh`, or `$env:BFC_INSTALL_DIR = 'C:\tools'` before `irm … | iex`. On Windows, `BFC_SKIP_PATH=1` leaves the user `Path` as it is. Running a script again replaces the installed `bfc`. `bfc --version` (or `bfc version`) prints the installed version.
 
-You can also download the archive for your system from the [latest release](https://github.com/admSla99/BeforeCode/releases/latest) (Linux, macOS and Windows, amd64 and arm64), unpack it and put `bfc` on your `PATH`; `checksums.txt` lets you verify the download.
+You can also download the archive for your system from the [latest release](https://github.com/admSla99/BeforeCode/releases/latest) (Linux, macOS and Windows, amd64 and arm64), unpack it and put `bfc` on your `PATH`; `checksums.txt` lets you verify the download. The `bfc-desktop_*` downloads hold the Desktop app with `bfc` beside it.
 
 With Go 1.27 or newer you can instead build it yourself:
 
@@ -42,9 +42,10 @@ go install github.com/admSla99/BeforeCode/cmd/bfc@latest
 bfc update                      # install the latest release in place of this binary
 bfc update --check              # only report: exit 0 latest, 1 newer release, 2 lookup failed
 bfc update v0.1.5               # install exactly that release, also an older one
+bfc update --desktop            # also install the Desktop app next to bfc
 ```
 
-`bfc update` downloads the archive for your system, checks it against `checksums.txt` and replaces the binary, on Windows too. It looks for a release only when you run it. A `bfc` built with `go install` is updated with `go install` again, and agents may run only `bfc update --check`.
+`bfc update` downloads the archive for your system, checks it against `checksums.txt` and replaces the binary, on Windows too. When the Desktop app is next to `bfc`, it updates both, or neither when one fails. It looks for a release only when you run it. A `bfc` built with `go install` is updated with `go install` again, and agents may run only `bfc update --check`.
 
 **Start using BeforeCode in a repository.** This writes `.beforecode/config.yaml` and the templates, which you commit like any other change, and creates the plans ref. Nothing is pushed until you push.
 
