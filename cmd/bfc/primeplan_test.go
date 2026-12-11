@@ -102,3 +102,19 @@ func TestPrimePlanCommandWithoutAPlan(t *testing.T) {
 		t.Errorf("bfc prime plan:\n%s", out)
 	}
 }
+
+// bfc-agh0 AC-7: outside the Grill, bfc prime plan and the write-plan skill
+// still tell an agent to ask before it replaces a written plan.md.
+func TestPrimePlanStillAsksBeforeReplacingOutsideTheGrill(t *testing.T) {
+	t.Parallel()
+	out := renderPlanTopicString(t, topicView{
+		Skill: testPlanSkill, Template: testPlanTemplate, Plan: paymentsPlan(core.StateInReview),
+	})
+	if !strings.Contains(out, "Ask the author before you change it") {
+		t.Errorf("bfc prime plan does not ask first:\n%s", out)
+	}
+	skill := readFile(t, filepath.Join(repoSkills, "write-plan", "SKILL.md"))
+	if !strings.Contains(skill, "changing it is the author's call") {
+		t.Errorf("the write-plan skill does not ask first:\n%s", skill)
+	}
+}
