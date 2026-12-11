@@ -54,6 +54,8 @@ A Task is a top-level list item in the `## Tasks` section, in the form `- T-<n>:
 | `completed` | `task`, `handoff` (ULID) | the holder of the Task | The Task is done |
 | `done` | `message` (optional), `plan_blob`; `skip_check` (optional, ADR 0023), `merged_prs` (optional list of pull request numbers, ADR 0026) | anyone, never with `agent` (a Gate) | `in-progress` → `done`, which is final |
 
+An `approved` Event may carry an optional `message`, the ULID of a note Message written in the same commit (`bfc approve -m`, plan bfc-e7ma). This needs no format bump: the Event decoder already reads `message` on any type, and an older reader ignores it.
+
 The reserved `checked` is dropped: a plan check does not change plan state, so its result is a file in `checks/` and not an Event.
 
 **At write time** `bfc` refuses a `claimed` unless the plan is `approved` or `in-progress`, the Task exists in the current `plan.md` and it is open or Paused. It refuses `released` and `completed` from anyone but the holder (compared by email), and `done` outside `in-progress`.

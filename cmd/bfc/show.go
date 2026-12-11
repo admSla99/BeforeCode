@@ -59,7 +59,11 @@ Questions and every Message.`,
 			}
 			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
 			if asJSON {
-				return printPlanJSON(cmd, v, msgs, checks, hs, hevents, merges)
+				viewer, err := currentUser(cmd.Context(), s)
+				if err != nil {
+					return err
+				}
+				return printPlanJSON(cmd, v, viewer, msgs, checks, hs, hevents, merges)
 			}
 			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, merges)
 		},
@@ -84,6 +88,10 @@ type showJSON struct {
 	Messages           []postJSON          `json:"messages"`
 	// Refs are the parts of the plan a Message may point at (bfc-xvv2).
 	Refs []refJSON `json:"refs"`
+	// Viewer is the current git author and Actions what they may do now
+	// (bfc-e7ma).
+	Viewer  core.Person  `json:"viewer"`
+	Actions []actionJSON `json:"actions"`
 	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
 	SkippedCheck *string `json:"skipped_check,omitempty"`
 	// MergedPRs are, for an in-progress plan, its merged pull requests as
@@ -118,6 +126,14 @@ func pullRequestNumbers(prs []int) string {
 		s[i] = fmt.Sprintf("#%d", n)
 	}
 	return strings.Join(s, ", ")
+}
+
+// actionJSON is an action in the actions of bfc show --json: whether the
+// viewer may take it now and, when not, why.
+type actionJSON struct {
+	Name    string `json:"name"`
+	Allowed bool   `json:"allowed"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // refJSON is a part of the plan a Message may point at, in the refs of
@@ -172,7 +188,7 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
 		MergedPRs:          merges.Merged,
@@ -188,6 +204,11 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks
 		OpenQuestions:      make([]messageJSON, 0, len(open)),
 		Messages:           make([]postJSON, 0, len(msgs)),
 		Refs:               toRefsJSON(v.Plan),
+		Viewer:             viewer,
+		Actions:            []actionJSON{},
+	}
+	for _, a := range planActions(cmd, v, viewer, open) {
+		out.Actions = append(out.Actions, actionJSON(a))
 	}
 	if v.Plan != nil {
 		plan := string(v.Plan)
