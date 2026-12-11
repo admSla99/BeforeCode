@@ -1,4 +1,4 @@
-# ADR 0003: `.beforecode/config.yaml` version 1 (and versions 2 and 3)
+# ADR 0003: `.beforecode/config.yaml` version 1 (and versions 2 to 6)
 
 Date: 2026-11-17. Status: accepted. Settled with the maintainer for issue #8 (`bfc init`).
 
@@ -117,3 +117,15 @@ An optional `check` section configures the plan check (ADR 0023).
 - The section is allowed only in version 5; in an older file it is an error that names version 5.
 - `bfc init` writes version 5 and no `check` section, so a new repository behaves as before; the section is added by hand through a pull request.
 - A version 4 binary stops on a version 5 file with "update bfc".
+
+## Version 6 (2026-12-08, plan bfc-1qqj)
+
+An optional `done` section says what `bfc` does when every counted pull request of a plan is merged (ADR 0026).
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `done.on_merge` | `offer` or `auto`, optional | Default `offer`: the plan detail offers `done` and a person confirms it with one key. `auto`: after each successful sync in the TUI and in `bfc sync`, `bfc` takes `done` on its own. Any other value is an error that names both. |
+
+- The section is allowed only in version 6; in an older file it is an error that names version 6.
+- `bfc init` writes version 6 and no `done` section, so a new repository behaves as `offer`.
+- A version 5 binary stops on a version 6 file with "update bfc".

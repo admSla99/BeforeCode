@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestNewPlanMakesTheIntentAndACreatedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := core.Event{ID: eventID, Type: core.Created, Plan: planID, Author: ada, At: at, ShortID: "bfc-5v7x9"}
-	if e != want {
+	if !reflect.DeepEqual(e, want) {
 		t.Errorf("event = %+v, want %+v", e, want)
 	}
 	if got := core.Derive(plan.ID, []core.Event{e}, "").State; got != core.StateDraft {

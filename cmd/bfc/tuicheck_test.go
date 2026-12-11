@@ -21,20 +21,20 @@ func tuiPlansIn(t *testing.T, dir string) *tuiPlans {
 
 // Plan bfc-6ds2 AC-12, AC-13: the detail of an in-progress plan carries
 // what keeps it from done under a required check, and under run: auto the
-// pull requests to check; without a check section it has neither and
-// starts no gh.
+// pull requests to check; without a check section it has neither. (It
+// reads gh anyway, for the merged pull requests of plan bfc-1qqj.)
 func TestTheDetailCarriesThePlanCheck(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := claimedPlan(t)
-	log := useFakeGh(t, openPR(short))
+	useFakeGh(t, openPR(short))
 	ctx := context.Background()
 
 	d, err := tuiPlansIn(t, dir).Detail(ctx, short)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.CheckProblems != nil || d.CheckablePRs != nil || ghCalls(t, log) != "" {
-		t.Errorf("without a check section: problems %q, checkable %v, gh calls %q", d.CheckProblems, d.CheckablePRs, ghCalls(t, log))
+	if d.CheckProblems != nil || d.CheckablePRs != nil {
+		t.Errorf("without a check section: problems %q, checkable %v", d.CheckProblems, d.CheckablePRs)
 	}
 
 	configCheck(t, dir, "  required: true\n  run: auto\n")
