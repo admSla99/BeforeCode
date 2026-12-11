@@ -1,0 +1,24 @@
+bfc-5v7x  Payments via Stri…   plan.md   intent.md   tasks   discussion   checks
+  ## Context                                                                    
+                                                                                
+  The checkout calls payments.Charge, which wraps the old provider.             
+                                                                                
+  ## Approach                                                                   
+                                                                                
+  Add a Stripe client behind the payments.Provider interface and switch EU      
+  traffic with a feature flag.                                                  
+                                                                                
+  ## Affected areas                                                             
+                                                                                
+  • payments/                                                                   
+  • checkout/handler.go                                                         
+                                                                                
+  ## Out of scope                                                               
+                                                                                
+  Refunds.                                                                      
+                                                                                
+  ## Tasks                                                                      
+                                                                                
+  • T-1: Add the Stripe client.                                                 
+ in-progress · 1/3 tasks · #12 merged (1/2) · jana@exam… local mode, not synced 
+tab switch • e edit • c close • ↑↓ scroll • esc back • q quit

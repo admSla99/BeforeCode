@@ -87,6 +87,9 @@ type tuiPlans struct {
 	cmd *cobra.Command
 	// checks keeps what gh said about the plans' pull requests (ADR 0023).
 	checks checkCache
+	// merges keeps the plan list's repository-wide gh pr list (plan
+	// bfc-1qqj).
+	merges mergeCache
 }
 
 // open opens the plans for reading, with a missing Plans ref as a
@@ -113,11 +116,22 @@ func (p *tuiPlans) Load(ctx context.Context) ([]tui.PlanRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	// One gh pr list for every plan, and only when a plan may have merged
+	// pull requests to show (plan bfc-1qqj). Without gh the list shows no
+	// merge, without an error.
+	var prs map[ulid.ULID][]core.PullRequest
+	if slices.ContainsFunc(views, func(v index.Plan) bool { return v.Status.State == core.StateInProgress }) {
+		prs, _ = p.merges.pullRequests(ctx, extraEnv(p.cmd), s, views)
+	}
 	plans := make([]tui.PlanRow, len(views))
 	for i, v := range views {
 		plans[i] = tui.PlanRow{
 			ShortID: v.ShortID, State: v.Status.State, Title: v.Title,
 			Author: v.Status.Author.Email, LastActivity: v.LastActivity,
+		}
+		if v.Status.State == core.StateInProgress {
+			m := core.MergeState(prs[v.ID])
+			plans[i].MergedPRs, plans[i].CountedPRs = len(m.Merged), len(m.Counted)
 		}
 	}
 	return plans, nil
@@ -251,6 +265,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		return tui.PlanDetail{}, err
 	}
 	d.Checks = tuiChecks(v.Status, actor, checks, checkPerson(p.cmd) == nil)
+	detailMerges(ctx, &p.checks, extraEnv(p.cmd), s, v, &d)
 	author := v.Status.Author.Email
 	for _, r := range core.GrillRounds(msgs, author) {
 		for _, q := range r {
@@ -403,7 +418,19 @@ func (p *tuiPlans) Review(ctx context.Context, shortID string, a tui.ReviewActio
 	}
 	switch a {
 	case tui.ActionDoneSkipCheck:
-		_, err = writeDone(ctx, s, shortID, reason, true)
+		_, err = writeDone(ctx, s, shortID, reason, true, nil)
+		return err
+	case tui.ActionDoneMerged:
+		// The merges and bfc done's rule, read again rather than from the
+		// detail's cache (plan bfc-1qqj).
+		if err := tuiRequireCheck(ctx, extraEnv(p.cmd), s, shortID); err != nil {
+			return err
+		}
+		merged, err := mergedForDone(ctx, extraEnv(p.cmd), s, shortID)
+		if err != nil {
+			return err
+		}
+		_, err = writeDone(ctx, s, shortID, "", false, merged)
 		return err
 	case tui.ActionDone:
 		// bfc done's rule, read again rather than from the detail's cache.
@@ -534,6 +561,9 @@ func (w *tuiWatcher) Tip(ctx context.Context) (string, error) {
 // remote of the config file.
 type tuiSyncer struct {
 	cmd *cobra.Command
+	// merges keeps the repository-wide gh pr list of the automatic done
+	// between syncs (plan bfc-1qqj).
+	merges mergeCache
 }
 
 // Sync pulls, then pushes, and reports how it went.
@@ -570,7 +600,16 @@ func (y *tuiSyncer) Sync(ctx context.Context) tui.SyncResult {
 		return offline(err)
 	}
 	changed := pulled.Outcome == store.PullCreated || pulled.Outcome == store.PullFastForward || pulled.Outcome == store.PullMerged
-	return tui.SyncResult{Outcome: tui.SyncOK, Changed: changed}
+	// Under done.on_merge: auto, finish the plans whose pull requests are
+	// all merged, and push them (plan bfc-1qqj).
+	lines, done := autoDone(ctx, y.cmd, s, &y.merges)
+	if done > 0 {
+		changed = true
+		if _, err := s.Push(ctx, set.remote); err != nil {
+			return offline(err)
+		}
+	}
+	return tui.SyncResult{Outcome: tui.SyncOK, Changed: changed, Notice: strings.Join(lines, "; ")}
 }
 
 func firstLine(s string) string {
