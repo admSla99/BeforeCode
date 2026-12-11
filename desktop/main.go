@@ -15,6 +15,11 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func init() {
+	// The service reports each bfc sync to the window as this event.
+	application.RegisterEvent[service.SyncResult]("sync")
+}
+
 func main() {
 	// A missing bfc is reported in the window, not here.
 	runner, _ := bfccli.New()
@@ -30,11 +35,12 @@ func main() {
 			CanChooseFiles(false).
 			PromptForSingleSelection()
 	}
+	svc := service.New(runner, settings, choose)
 	app = application.New(application.Options{
 		Name:        "BeforeCode",
 		Description: "Review BeforeCode plans",
 		Services: []application.Service{
-			application.NewService(service.New(runner, settings, choose)),
+			application.NewService(svc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -43,6 +49,7 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
+	service.SetSyncEmitter(svc, func(r service.SyncResult) { app.Event.Emit("sync", r) })
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "BeforeCode",
 		Width:  1100,

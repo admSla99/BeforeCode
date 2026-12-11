@@ -9,6 +9,11 @@
 //     either it fails like bfc with an unknown command.
 //   - "args" prints its working directory and arguments, one per line.
 //   - "sleep" waits 10 seconds.
+//
+// When the file <command>.json exists (the first argument only, such as
+// comment.json) it is the fallback for any arguments of that command.
+// Every call is appended to calls.log in the directory, one line of
+// arguments separated by "|".
 package main
 
 import (
@@ -39,6 +44,10 @@ func main() {
 		time.Sleep(10 * time.Second)
 		return
 	}
+	if f, err := os.OpenFile("calls.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintln(f, strings.Join(args, "|"))
+		_ = f.Close()
+	}
 	name := strings.Join(args, "_")
 	if data, err := os.ReadFile(name + ".err"); err == nil {
 		os.Stderr.Write(data)
@@ -47,6 +56,16 @@ func main() {
 	if data, err := os.ReadFile(name + ".json"); err == nil {
 		os.Stdout.Write(data)
 		return
+	}
+	if len(args) > 0 {
+		if data, err := os.ReadFile(args[0] + ".err"); err == nil {
+			os.Stderr.Write(data)
+			os.Exit(1)
+		}
+		if data, err := os.ReadFile(args[0] + ".json"); err == nil {
+			os.Stdout.Write(data)
+			return
+		}
 	}
 	fmt.Fprintf(os.Stderr, "Error: unknown command %q for \"bfc\"\n", strings.Join(args, " "))
 	os.Exit(1)

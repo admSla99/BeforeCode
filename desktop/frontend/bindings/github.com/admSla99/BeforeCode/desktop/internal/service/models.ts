@@ -12,6 +12,31 @@ export interface BfcStatus {
 }
 
 /**
+ * Message is a Message of the Discussion as bfc show --json prints it
+ * under messages, and as bfc comment, bfc ask and bfc reply print the one
+ * they wrote.
+ */
+export interface Message {
+    "id": string;
+    "author": Person;
+    "at": string;
+    "agent": string;
+    "to": string[] | null;
+    "reply_to": string;
+    "ref": string;
+    "options": string[] | null;
+    "recommended": string | null;
+    "skipped": boolean;
+    "body": string;
+
+    /**
+     * Answered is set for a Question only.
+     */
+    "answered": boolean | null;
+    "skipped_by": Person | null;
+}
+
+/**
  * Person is an author or a viewer as bfc prints them.
  */
 export interface Person {
@@ -50,6 +75,7 @@ export interface PlanDetail {
     "plan": string | null;
     "acceptance_criteria": string[] | null;
     "refs": Ref[] | null;
+    "messages": Message[] | null;
 
     /**
      * Viewer is the current git author; empty from a bfc without it.
@@ -63,4 +89,25 @@ export interface PlanDetail {
 export interface Ref {
     "label": string;
     "ref": string;
+}
+
+/**
+ * SyncResult is the outcome of one bfc sync.
+ */
+export interface SyncResult {
+    "repository": string;
+    "ok": boolean;
+
+    /**
+     * Changed is set when the pull brought something new.
+     */
+    "changed": boolean;
+
+    /**
+     * Error is the first line of bfc's error; Conflict is set when the
+     * local and remote plans differ in the same files.
+     */
+    "error": string;
+    "conflict": boolean;
+    "at": string;
 }

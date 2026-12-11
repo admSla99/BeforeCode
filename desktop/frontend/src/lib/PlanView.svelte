@@ -2,10 +2,33 @@
   import type { PlanDetail } from "./api";
   import { render, withoutFrontMatter, activeHeading } from "./markdown";
   import Outline from "./Outline.svelte";
+  import Discussion from "./Discussion.svelte";
+  import { counts } from "./threads";
+  import { tick } from "svelte";
 
   // PlanView shows one plan for reading: header, the Plan document or the
   // Intent, and an outline. Nothing here edits the plan.
-  let { plan, onback, openURL }: { plan: PlanDetail; onback: () => void; openURL: (url: string) => void } = $props();
+  let {
+    plan,
+    onback,
+    openURL,
+    onsend = async () => {},
+    onreply = async () => {},
+    syncStatus = "",
+    onrefresh,
+  }: {
+    plan: PlanDetail;
+    onback: () => void;
+    openURL: (url: string) => void;
+    onsend?: (ref: string, body: string, to: string[]) => Promise<void>;
+    onreply?: (id: string, body: string, to: string[]) => Promise<void>;
+    syncStatus?: string;
+    onrefresh?: () => void;
+  } = $props();
+
+  let selectedRef = $state("");
+  const messages = $derived(plan.messages ?? []);
+  const refs = $derived(plan.refs ?? []);
 
   type Doc = "plan" | "intent";
   let shown: Doc = $state("plan");
@@ -33,6 +56,46 @@
     active = activeHeading(tops, 0, 16);
   }
 
+  // Each heading and criterion of plan.md gets the number of its Messages
+  // and a "Comment on this" button; the ids are those of refs.
+  $effect(() => {
+    const n = counts(messages);
+    const el = scroller;
+    if (!el || doc !== "plan") return;
+    void rendered;
+    el.querySelectorAll(".msg-count, .comment-on").forEach((x) => x.remove());
+    for (const target of el.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id], li.criterion")) {
+      const ref = `plan.md#${target.id}`;
+      if (!refs.some((r) => r.ref === ref)) continue;
+      const c = n.get(ref);
+      if (c) {
+        const badge = document.createElement("span");
+        badge.className = "msg-count";
+        badge.title = `${c} Message${c === 1 ? "" : "s"}`;
+        badge.textContent = String(c);
+        target.appendChild(badge);
+      }
+      const b = document.createElement("button");
+      b.className = "comment-on";
+      b.dataset.commentRef = ref;
+      b.textContent = "Comment on this";
+      target.appendChild(b);
+    }
+  });
+
+  // showRef shows the part of the plan a Message points at.
+  async function showRef(ref: string) {
+    if (ref === "intent.md") {
+      shown = "intent";
+      return;
+    }
+    if (!ref.startsWith("plan.md")) return;
+    shown = "plan";
+    await tick();
+    const id = ref.slice("plan.md#".length);
+    if (id) select(id);
+  }
+
   function select(id: string) {
     const el = scroller?.querySelector(`[id="${CSS.escape(id)}"]`) as HTMLElement | null;
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -42,6 +105,11 @@
   // Links: external ones open in the system browser, in-document ones
   // scroll; nothing navigates the app's own window.
   function onclick(e: MouseEvent) {
+    const commentOn = (e.target as HTMLElement).closest<HTMLElement>("[data-comment-ref]");
+    if (commentOn) {
+      selectedRef = commentOn.dataset.commentRef ?? "";
+      return;
+    }
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
     e.preventDefault();
@@ -63,6 +131,9 @@
         {#if created}<span>created {created}</span>{/if}
       </div>
     </div>
+    <span class="spacer"></span>
+    {#if syncStatus}<span class="sync" role="status">{syncStatus}</span>{/if}
+    {#if onrefresh}<button onclick={onrefresh} aria-label="Sync now">⟳</button>{/if}
   </header>
   <div class="body">
     <aside>
@@ -79,6 +150,9 @@
     <article class="doc" bind:this={scroller} {onscroll} {onclick}>
       {@html rendered.html}
     </article>
+    <aside class="panel">
+      <Discussion {messages} {refs} bind:selectedRef onref={showRef} {onsend} {onreply} />
+    </aside>
   </div>
 </div>
 
@@ -88,6 +162,12 @@
   h2 { margin: 0 0 4px; font-size: 18px; }
   .meta { display: flex; gap: 12px; color: var(--muted); font-size: 13px; align-items: center; }
   .state { padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); font-size: 12px; }
+  .spacer { flex: 1; }
+  .sync { color: var(--muted); font-size: 12px; align-self: center; }
+  .panel { width: 340px; flex: none; border-left: 1px solid var(--border); background: var(--panel); min-height: 0; }
+  .doc :global(.msg-count) { margin-left: 8px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--accent); color: #fff; vertical-align: middle; font-family: var(--mono); }
+  .doc :global(.comment-on) { margin-left: 8px; font-size: 11px; padding: 0 6px; opacity: 0; vertical-align: middle; }
+  .doc :global(:hover > .comment-on), .doc :global(.comment-on:focus) { opacity: 1; }
   .body { display: flex; flex: 1; min-height: 0; }
   aside { width: 240px; flex: none; padding: 12px; border-right: 1px solid var(--border); overflow-y: auto; }
   .switch { display: flex; gap: 4px; margin-bottom: 12px; }

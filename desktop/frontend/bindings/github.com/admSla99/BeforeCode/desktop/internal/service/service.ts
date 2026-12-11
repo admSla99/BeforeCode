@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Ask writes a new Thread that is a Question to the addressees (email
+ * addresses or ai) on the plan id, about ref when it is not "" (bfc ask).
+ */
+export function Ask(dir: string, id: string, to: string[] | null, ref: string, body: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(1569179704, dir, id, to, ref, body);
+}
+
+/**
  * Bfc reports the version of bfc, or that it was not found and where to
  * get it.
  */
@@ -31,10 +39,27 @@ export function ChooseRepository(): $CancellablePromise<string> {
 }
 
 /**
+ * Comment writes a comment that addresses nobody on the plan id, on the
+ * part ref names or, with ref "", on the whole plan (bfc comment).
+ */
+export function Comment(dir: string, id: string, ref: string, body: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(2774539888, dir, id, ref, body);
+}
+
+/**
  * LastRepository is the repository chosen last, or "".
  */
 export function LastRepository(): $CancellablePromise<string> {
     return $Call.ByID(860761131);
+}
+
+/**
+ * OpenRepository starts syncing dir: at once, then every SyncInterval
+ * while the window is focused. It stops the sync of the repository opened
+ * before.
+ */
+export function OpenRepository(dir: string): $CancellablePromise<void> {
+    return $Call.ByID(680284191, dir);
 }
 
 /**
@@ -50,4 +75,27 @@ export function Plan(dir: string, id: string): $CancellablePromise<$models.PlanD
  */
 export function Plans(dir: string): $CancellablePromise<$models.Plan[] | null> {
     return $Call.ByID(2062597785, dir);
+}
+
+/**
+ * Reply replies to the Message with this ULID; with addressees the reply
+ * is also a Question in the Thread (bfc reply --to).
+ */
+export function Reply(dir: string, messageID: string, to: string[] | null, body: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(3579796193, dir, messageID, to, body);
+}
+
+/**
+ * SetFocused tells whether the window has the focus; the timer syncs only
+ * then.
+ */
+export function SetFocused(focused: boolean): $CancellablePromise<void> {
+    return $Call.ByID(523512410, focused);
+}
+
+/**
+ * SyncNow syncs dir now, reports the result and returns it.
+ */
+export function SyncNow(dir: string): $CancellablePromise<$models.SyncResult> {
+    return $Call.ByID(1657683880, dir);
 }
