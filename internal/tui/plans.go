@@ -67,6 +67,10 @@ type PlanRow struct {
 	Title        string
 	Author       string // email; empty for an invalid plan
 	LastActivity time.Time
+	// MergedPRs and CountedPRs are the numbers of merged and of counted
+	// (open or merged) pull requests of an in-progress plan, as gh reports
+	// them (plan bfc-1qqj); 0 for other plans and without gh.
+	MergedPRs, CountedPRs int
 }
 
 // PlanDetail is what the plan detail shows of one Plan.
@@ -104,6 +108,12 @@ type PlanDetail struct {
 	// CheckablePRs are the pull requests a new plan check would bring up
 	// to date, filled only when check.run is auto.
 	CheckablePRs []int
+	// MergedPRs are, for an in-progress plan, the numbers of its merged
+	// pull requests as gh reports them, and CountedPRs those of its open
+	// and merged ones; for a done plan MergedPRs are the pull requests it
+	// was finished for (the merged_prs of its done Event). Both are nil
+	// without them, and without gh (plan bfc-1qqj).
+	MergedPRs, CountedPRs []int
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
 	// CanImplement is set when an agent may be started on the Tasks now
@@ -128,6 +138,12 @@ type PlanDetail struct {
 	// Checks are the newest plan check of each pull request, by pull
 	// request number (core.PullRequestChecks).
 	Checks []CheckRow
+}
+
+// AllMerged reports whether every counted pull request of an in-progress
+// plan is merged, with at least one (core.MergeState).
+func (d PlanDetail) AllMerged() bool {
+	return d.State == core.StateInProgress && len(d.CountedPRs) > 0 && len(d.MergedPRs) == len(d.CountedPRs)
 }
 
 // CheckRow is what the checks tab shows of the newest plan check of one
@@ -253,6 +269,10 @@ const (
 	// check, for the reason given (bfc done --skip-check, ADR 0023). No key
 	// starts it: done does when the check keeps the plan from done.
 	ActionDoneSkipCheck ReviewAction = "done --skip-check"
+	// ActionDoneMerged marks the plan done because every counted pull
+	// request is merged: the done Event names them (plan bfc-1qqj). No key
+	// starts it: done does when PlanDetail says they are all merged.
+	ActionDoneMerged ReviewAction = "done (merged)"
 )
 
 var reviewActionOrder = []ReviewAction{ActionSubmit, ActionApprove, ActionRequestChanges, ActionClose, ActionDone}

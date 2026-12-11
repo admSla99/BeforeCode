@@ -31,7 +31,11 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		panic(err)
 	}
-	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1"} {
+	// No test runs the real gh, which would go to the network: bfc shows
+	// merged pull requests of every in-progress plan (plan bfc-1qqj), so a
+	// test that wants gh sets the fake with useFakeGh.
+	noGh := filepath.Join(dir, "no-gh-here")
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1", ghEnv: noGh} {
 		if err := os.Setenv(k, v); err != nil {
 			panic(err)
 		}

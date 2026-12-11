@@ -299,15 +299,16 @@ func checkClaude(_ context.Context, e *env) Result {
 const ghEnv = "BFC_GH"
 
 // checkGh looks for the GitHub CLI when the plan check is required or
-// automatic (ADR 0023): bfc reads the plan's pull requests with it. bfc
-// works without it otherwise, and bfc done --skip-check works without it,
-// so a missing or logged-out gh is only a warning.
+// automatic (ADR 0023), or when done.on_merge is auto (plan bfc-1qqj): bfc
+// reads the plan's pull requests with it. bfc works without it otherwise,
+// and bfc done --skip-check works without it, so a missing or logged-out
+// gh is only a warning.
 func checkGh(ctx context.Context, e *env) Result {
 	switch {
 	case e.cfgErr != nil:
 		return skip("needs a valid " + config.Path)
-	case !e.cfg.CheckRequired && !e.cfg.AutoCheck():
-		return skip("the plan check is neither required nor automatic (check in " + config.Path + ")")
+	case !e.cfg.CheckRequired && !e.cfg.AutoCheck() && !e.cfg.AutoDone():
+		return skip("the plan check is neither required nor automatic, and done.on_merge is not auto (check and done in " + config.Path + ")")
 	}
 	name := "gh"
 	for _, v := range e.vars {
@@ -317,7 +318,7 @@ func checkGh(ctx context.Context, e *env) Result {
 	}
 	path, err := lookPath(name, e.vars)
 	if err != nil {
-		return warn("gh not found; install the GitHub CLI (https://cli.github.com): bfc reads the plan's pull requests with it for the check section of %s", config.Path)
+		return warn("gh not found; install the GitHub CLI (https://cli.github.com): bfc reads the plan's pull requests with it for the check and done sections of %s", config.Path)
 	}
 	c := exec.CommandContext(ctx, path, "auth", "status")
 	c.Env = append(os.Environ(), e.vars...)

@@ -32,7 +32,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -111,6 +111,19 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ncheck:\n  when: push\n",
 			"when",
 		},
+		// Plan bfc-1qqj AC-10.
+		"done in version 5": {
+			"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone:\n  on_merge: auto\n",
+			"the done section needs version 6",
+		},
+		"done.on_merge unknown": {
+			"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone:\n  on_merge: always\n",
+			"done.on_merge must be offer or auto",
+		},
+		"unknown done key": {
+			"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone:\n  when: merged\n",
+			"when",
+		},
 		"not yaml": {"version: [", "config"},
 		"empty":    {"", "version"},
 	}
@@ -136,6 +149,8 @@ func TestRenderedFileParsesBackAndExplainsItself(t *testing.T) {
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRequired: true},
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRun: config.CheckAuto},
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRequired: true, CheckRun: config.CheckAuto},
+		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", OnMerge: config.DoneOffer},
+		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", OnMerge: config.DoneAuto},
 	} {
 		data := config.Render(c)
 		got, err := config.Parse(data)
@@ -160,8 +175,8 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 5\n") {
-		t.Errorf("Render does not write version 5:\n%s", data)
+	if data := config.Render(got); !strings.Contains(string(data), "version: 6\n") {
+		t.Errorf("Render does not write version 6:\n%s", data)
 	}
 }
 
@@ -189,7 +204,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 5\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 6\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}
@@ -265,6 +280,52 @@ func TestRenderWritesTheCheckSectionOnlyWhenSet(t *testing.T) {
 	}
 	set := string(config.Render(config.Config{RequiredApprovals: 1, CheckRequired: true, CheckRun: config.CheckAuto}))
 	for _, want := range []string{"check:\n", "  required: true\n", "  run: auto\n"} {
+		if !strings.Contains(set, want) {
+			t.Errorf("rendered file has no %q:\n%s", want, set)
+		}
+	}
+}
+
+// The done section (version 6, plan bfc-1qqj AC-3, AC-10): missing means
+// bfc offers done when the pull requests are merged and never takes it on
+// its own.
+func TestTheDoneSectionDefaultsToOffer(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"version: 5\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+		"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+		"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone: {}\n",
+		"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone:\n  on_merge: offer\n",
+	} {
+		got, err := config.Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.DoneOnMerge() != config.DoneOffer || got.AutoDone() {
+			t.Errorf("DoneOnMerge() = %q, AutoDone() = %t; want offer, false\n%s", got.DoneOnMerge(), got.AutoDone(), src)
+		}
+	}
+}
+
+func TestParseReadsAutomaticDone(t *testing.T) {
+	t.Parallel()
+	got, err := config.Parse([]byte("version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone:\n  on_merge: auto\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DoneOnMerge() != config.DoneAuto || !got.AutoDone() {
+		t.Errorf("DoneOnMerge() = %q, AutoDone() = %t; want auto, true", got.DoneOnMerge(), got.AutoDone())
+	}
+}
+
+// A config without on_merge renders without the done section.
+func TestRenderWritesTheDoneSectionOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+	if plain := string(config.Render(config.Config{RequiredApprovals: 1})); strings.Contains(plain, "done:") {
+		t.Errorf("rendered file without on_merge has a done section:\n%s", plain)
+	}
+	set := string(config.Render(config.Config{RequiredApprovals: 1, OnMerge: config.DoneAuto}))
+	for _, want := range []string{"\ndone:\n", "  on_merge: auto\n"} {
 		if !strings.Contains(set, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, set)
 		}

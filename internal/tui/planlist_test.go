@@ -135,14 +135,14 @@ func at(day, hour int) time.Time { return time.Date(2026, 11, day, hour, 0, 0, 0
 
 func team() *fakePlans {
 	return &fakePlans{plans: []PlanRow{
-		{"bfc-5v7x", core.StateInReview, "Payments via Stripe", "jana@example.com", at(17, 9)},
-		{"bfc-k2m9", core.StateApproved, "Rate-limit the public API", "peter@example.com", at(17, 8)},
-		{"bfc-q8r1", core.StateDraft, "Export plans to HTML", "ada@example.com", at(16, 21)},
-		{"bfc-a7c3", core.StateInReview, "Move the index to SQLite FTS5", "ada@example.com", at(16, 17)},
-		{"bfc-z0e4", core.StateDraft, "Dark mode for the TUI", "ben@example.com", at(15, 11)},
-		{"bfc-m3n6", core.StateClosed, "Replace Cobra with urfave/cli", "ben@example.com", at(14, 9)},
-		{"bfc-t5y2", core.StateApproved, "Retry pushes with backoff", "jana@example.com", at(13, 15)},
-		{"bfc-0bad", core.StateInvalid, "(unreadable intent.md)", "", at(12, 10)},
+		{ShortID: "bfc-5v7x", State: core.StateInReview, Title: "Payments via Stripe", Author: "jana@example.com", LastActivity: at(17, 9)},
+		{ShortID: "bfc-k2m9", State: core.StateApproved, Title: "Rate-limit the public API", Author: "peter@example.com", LastActivity: at(17, 8)},
+		{ShortID: "bfc-q8r1", State: core.StateDraft, Title: "Export plans to HTML", Author: "ada@example.com", LastActivity: at(16, 21)},
+		{ShortID: "bfc-a7c3", State: core.StateInReview, Title: "Move the index to SQLite FTS5", Author: "ada@example.com", LastActivity: at(16, 17)},
+		{ShortID: "bfc-z0e4", State: core.StateDraft, Title: "Dark mode for the TUI", Author: "ben@example.com", LastActivity: at(15, 11)},
+		{ShortID: "bfc-m3n6", State: core.StateClosed, Title: "Replace Cobra with urfave/cli", Author: "ben@example.com", LastActivity: at(14, 9)},
+		{ShortID: "bfc-t5y2", State: core.StateApproved, Title: "Retry pushes with backoff", Author: "jana@example.com", LastActivity: at(13, 15)},
+		{ShortID: "bfc-0bad", State: core.StateInvalid, Title: "(unreadable intent.md)", Author: "", LastActivity: at(12, 10)},
 	}}
 }
 
@@ -390,7 +390,7 @@ func TestPlanListCutsLongLines(t *testing.T) {
 // own group, after the approved plans.
 func TestPlanListShowsInProgressPlans(t *testing.T) {
 	f := team()
-	f.plans = append(f.plans, PlanRow{"bfc-w0rk", core.StateInProgress, "Stripe in progress", "ada@example.com", at(17, 10)})
+	f.plans = append(f.plans, PlanRow{ShortID: "bfc-w0rk", State: core.StateInProgress, Title: "Stripe in progress", Author: "ada@example.com", LastActivity: at(17, 10)})
 	out := run(t, f, 80, 40, "IN-PROGRESS (1)")
 	if !strings.Contains(out, "Stripe in progress") || strings.Index(out, "APPROVED") > strings.Index(out, "IN-PROGRESS") {
 		t.Errorf("in-progress plan not listed after the approved ones:\n%s", out)
