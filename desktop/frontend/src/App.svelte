@@ -62,6 +62,17 @@
     await reload();
   }
 
+  // onapprove approves through bfc; on a refusal the plan reloads too, so
+  // the box follows the current rules, and the error stays in the box.
+  async function onapprove(note: string) {
+    if (!current) return;
+    try {
+      await Service.Approve(repository, current.short_id, note);
+    } finally {
+      await reload();
+    }
+  }
+
   // Leaving the plan view stops its turn (AC-8).
   async function back() {
     if (current) await Service.StopAnswer(current.short_id);
@@ -130,7 +141,7 @@
 </script>
 
 {#if current}
-  <PlanView plan={current} onback={back} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} />
+  <PlanView plan={current} onback={back} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} />
 {:else}
 <header>
   <h1>BeforeCode</h1>

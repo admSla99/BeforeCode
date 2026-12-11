@@ -236,3 +236,61 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 	}
 	ben.message(short, "Because the shop already uses it.")
 }
+
+// bfc-gq0j AC-1, AC-2, AC-4, AC-5 with the real bfc: actions decide the
+// box, an open Question blocks it, and the Approval with its note reaches
+// the author's clone.
+func TestApproveInTwoClones(t *testing.T) {
+	t.Parallel()
+	ana, ben, short := twoClones(t)
+	ana.bfc("", "submit", short)
+	ana.sync()
+	ben.sync()
+
+	approve := func(c *clone) Action {
+		t.Helper()
+		p, err := c.s.Plan(c.dir, short)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range p.Actions {
+			if a.Name == "approve" {
+				return a
+			}
+		}
+		t.Fatalf("no approve in %+v", p.Actions)
+		return Action{}
+	}
+	if a := approve(ana); a.Allowed || a.Reason == "" {
+		t.Errorf("author: %+v", a)
+	}
+	q := strings.TrimSpace(ben.bfc("", "ask", short, "--to", "ana@example.com", "-m", "Refunds?"))
+	if a := approve(ben); a.Allowed || !strings.Contains(a.Reason, q) {
+		t.Errorf("with an open Question: %+v", a)
+	}
+	if _, err := ben.s.Approve(ben.dir, short, "x"); err == nil {
+		t.Error("approved with an open Question")
+	}
+	ben.sync()
+	ana.sync()
+	ana.bfc("", "reply", q, "-m", "Later.")
+	ana.sync()
+	ben.sync()
+	if a := approve(ben); !a.Allowed {
+		t.Fatalf("after the answer: %+v", a)
+	}
+	got, err := ben.s.Approve(ben.dir, short, "Looks good.")
+	if err != nil || got.State != "approved" || got.Approvals != 1 {
+		t.Fatalf("approve: %+v, %v", got, err)
+	}
+	ben.sync()
+	ana.sync()
+	p, err := ana.s.Plan(ana.dir, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.State != "approved" || len(p.Approvers) != 1 || p.Approvers[0] != "ben@example.com" {
+		t.Errorf("at ana: %s %v", p.State, p.Approvers)
+	}
+	ana.message(short, "Looks good.")
+}

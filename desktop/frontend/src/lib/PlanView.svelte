@@ -3,6 +3,7 @@
   import { render, withoutFrontMatter, activeHeading } from "./markdown";
   import Outline from "./Outline.svelte";
   import Discussion from "./Discussion.svelte";
+  import ApproveBox from "./ApproveBox.svelte";
   import { counts } from "./threads";
   import { tick } from "svelte";
   import { nearestRef, type ClaudeActions } from "./claude";
@@ -19,6 +20,7 @@
     onrefresh,
     claude = { turn: null, answer: async () => {}, stop: async () => {}, askAgain: async () => {} },
     onaskclaude = async () => {},
+    onapprove = async () => {},
   }: {
     plan: PlanDetail;
     onback: () => void;
@@ -29,6 +31,7 @@
     onrefresh?: () => void;
     claude?: ClaudeActions;
     onaskclaude?: (ref: string, body: string) => Promise<void>;
+    onapprove?: (note: string) => Promise<void>;
   } = $props();
 
   let askTarget: { ref: string; quote: string } | null = $state(null);
@@ -166,6 +169,7 @@
         <span class="state state-{plan.state}">{plan.state}</span>
         <span>by {plan.author.name || plan.author.email}{#if you} <strong>(You)</strong>{/if}</span>
         {#if created}<span>created {created}</span>{/if}
+        {#if plan.state === "in-review" || plan.state === "approved"}<span class="approvals">{plan.approvals} of {plan.required_approvals} approvals</span>{/if}
       </div>
     </div>
     <span class="spacer"></span>
@@ -184,6 +188,7 @@
     </aside>
     <!-- Clicks only reach links, which the keyboard follows too. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <div class="main">
     <article class="doc" bind:this={scroller} {onscroll} {onclick} {onmouseup}>
       {@html rendered.html}
       {#if selectionAsk}
@@ -192,6 +197,8 @@
           onclick={(e) => { e.stopPropagation(); askTarget = { ref: selectionAsk!.ref, quote: selectionAsk!.quote }; selectionAsk = null; }}>Ask Claude</button>
       {/if}
     </article>
+    <ApproveBox {plan} {onapprove} />
+    </div>
     <aside class="panel">
       <Discussion {messages} {refs} bind:selectedRef bind:askTarget onref={showRef} {onsend} {onreply} {claude} {onaskclaude} />
     </aside>
@@ -219,6 +226,7 @@
   .switch { display: flex; gap: 4px; margin-bottom: 12px; }
   .switch button { flex: 1; padding: 4px 6px; font-size: 12px; }
   .switch button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .doc { flex: 1; overflow-y: auto; padding: 8px 32px 64px; line-height: 1.55; }
   .doc :global(pre) { background: var(--bg); padding: 10px; border-radius: 6px; overflow-x: auto; }
   .doc :global(code) { font-family: var(--mono); font-size: 13px; }

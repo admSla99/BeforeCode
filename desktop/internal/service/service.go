@@ -56,8 +56,19 @@ type PlanDetail struct {
 	AcceptanceCriteria []string  `json:"acceptance_criteria"`
 	Refs               []Ref     `json:"refs"`
 	Messages           []Message `json:"messages"`
+	Approvers          []string  `json:"approvers"`
+	// Actions are what the viewer may do now, decided by bfc (bfc-e7ma).
+	Actions []Action `json:"actions"`
 	// Viewer is the current git author; empty from a bfc without it.
 	Viewer Person `json:"viewer"`
+}
+
+// Action is an action of bfc show --json: whether the viewer may take it
+// now and, when not, why.
+type Action struct {
+	Name    string `json:"name"`
+	Allowed bool   `json:"allowed"`
+	Reason  string `json:"reason"`
 }
 
 // BfcStatus says whether bfc can be run and its version, or why not.
