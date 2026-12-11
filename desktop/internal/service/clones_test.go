@@ -1,8 +1,11 @@
 package service
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -99,23 +102,32 @@ Refunds.
 // remote: a comment on a heading reaches the other clone after both sync,
 // a reply answers a Question, and an unreachable remote fails the sync
 // but not the writes.
-func TestDiscussionInTwoClones(t *testing.T) {
-	t.Parallel()
+// twoClones is Ana, who set up BeforeCode with one plan and pushed it,
+// and Ben, who joined; it returns them and the plan's Short ID.
+func twoClones(t *testing.T) (ana, ben *clone, short string) {
+	t.Helper()
 	bare := filepath.Join(t.TempDir(), "remote.git")
 	git(t, ".", "init", "-q", "--bare", "-b", "main", bare)
-	ana := newClone(t, bare, "Ana")
+	ana = newClone(t, bare, "Ana")
 	git(t, ana.dir, "checkout", "-q", "-b", "main")
 	git(t, ana.dir, "commit", "-q", "--allow-empty", "-m", "Start")
 	ana.bfc("", "init")
 	git(t, ana.dir, "add", ".beforecode")
 	git(t, ana.dir, "commit", "-q", "-m", "Set up BeforeCode")
 	git(t, ana.dir, "push", "-q", "origin", "main")
-	short := strings.Fields(ana.bfc("", "new", "--no-edit", "Payments"))[0]
+	short = strings.Fields(ana.bfc("", "new", "--no-edit", "Payments"))[0]
 	ana.bfc(planMD, "edit", short, "--stdin")
 	ana.sync()
 
-	ben := newClone(t, bare, "Ben")
+	ben = newClone(t, bare, "Ben")
 	ben.bfc("", "bootstrap")
+
+	return ana, ben, short
+}
+
+func TestDiscussionInTwoClones(t *testing.T) {
+	t.Parallel()
+	ana, ben, short := twoClones(t)
 
 	// AC-4: a comment on a heading, no addressee, seen by the other clone.
 	c, err := ana.s.Comment(ana.dir, short, "plan.md#approach", "Why Stripe?")
@@ -161,6 +173,7 @@ func TestDiscussionInTwoClones(t *testing.T) {
 
 	// AC-8: offline, the sync fails, reading and writing work; the next
 	// sync pushes.
+	bare := git(t, ana.dir, "remote", "get-url", "origin")
 	git(t, ana.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
 	if r := ana.s.SyncNow(ana.dir); r.OK || r.Error == "" {
 		t.Errorf("offline sync: %+v", r)
@@ -173,4 +186,53 @@ func TestDiscussionInTwoClones(t *testing.T) {
 	ana.sync()
 	ben.sync()
 	ben.message(short, "Written offline.")
+}
+
+// bfc-x8ak AC-3: the turn runs the real bfc answer (with the fake Claude
+// Code of the agent adapter writing the reply); the reply is reported and,
+// after sync, the second clone sees Question and reply.
+//
+// Not parallel: the fake Claude Code reads its script from the process
+// environment (t.Setenv).
+func TestClaudeAnswersInTwoClones(t *testing.T) {
+	ana, ben, short := twoClones(t)
+	claudeBin := filepath.Join(t.TempDir(), "claude")
+	if runtime.GOOS == "windows" {
+		claudeBin += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", claudeBin, "./internal/agent/claude/testdata/fakeclaude")
+	build.Dir = "../../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build fakeclaude: %v\n%s", err, out)
+	}
+	cfg := filepath.Join(ana.dir, ".beforecode", "config.yaml")
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// bfc init writes a claude section; point its command at the fake.
+	conf := regexp.MustCompile(`(?m)^claude:\r?\n(?:[ \t].*\r?\n)*`).ReplaceAllString(string(data), "")
+	if err := os.WriteFile(cfg, []byte(conf+"claude:\n  command: '"+filepath.ToSlash(claudeBin)+"'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture, _ := filepath.Abs("../../../internal/agent/claude/testdata/hello.jsonl")
+	t.Setenv("FAKECLAUDE_FIXTURE", fixture)
+
+	q := strings.TrimSpace(ana.bfc("", "ask", short, "--to", "ai", "--ref", "plan.md#approach", "-m", "Why Stripe?"))
+	t.Setenv("FAKECLAUDE_EXEC", "CLAUDECODE=1 '"+filepath.ToSlash(realBfc)+"' reply "+q+" -m 'Because the shop already uses it.'")
+	rec := record(ana.s)
+	if err := ana.s.Answer(ana.dir, short, q); err != nil {
+		t.Fatal(err)
+	}
+	evs := rec.wait(t, "answered")
+	last := evs[len(evs)-1]
+	if last.Reply == nil || last.Reply.Body != "Because the shop already uses it." || last.Reply.Agent != "claude-code" {
+		t.Fatalf("turn events %+v", evs)
+	}
+	ana.sync()
+	ben.sync()
+	if m := ben.message(short, "Why Stripe?"); m.Answered == nil || !*m.Answered || m.Ref != "plan.md#approach" {
+		t.Errorf("question at ben: %+v", m)
+	}
+	ben.message(short, "Because the shop already uses it.")
 }

@@ -79,6 +79,7 @@ type Service struct {
 	settingsPath string
 	choose       func() (string, error)
 	sync         syncLoop
+	turns        turns
 }
 
 // New returns the service that runs bfc with r (nil when bfc was not

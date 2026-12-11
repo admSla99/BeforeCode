@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
@@ -67,3 +68,5 @@ func (s *Service) write(dir string, args []string) (Message, error) {
 	go s.SyncNow(dir)
 	return m, nil
 }
+
+func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }

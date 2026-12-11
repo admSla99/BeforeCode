@@ -13,3 +13,8 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
  */
 export const Sync = "sync";
 
+/**
+ * Name of the custom event "turn".
+ */
+export const Turn = "turn";
+
