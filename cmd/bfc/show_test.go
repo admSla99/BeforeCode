@@ -223,3 +223,43 @@ func TestShowJSONListsEveryMessage(t *testing.T) {
 		t.Errorf("to = %v", q["to"])
 	}
 }
+
+// bfc-xvv2 AC-7: bfc show --json lists the refs a Message may point at:
+// intent.md, each heading of plan.md and each criterion, each with a label,
+// and bfc ask and bfc comment accept every one.
+func TestShowJSONListsRefs(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	var got struct {
+		Refs []struct {
+			Label string `json:"label"`
+			Ref   string `json:"ref"`
+		} `json:"refs"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, r := range got.Refs {
+		if r.Label == "" {
+			t.Errorf("ref %q has no label", r.Ref)
+		}
+		refs = append(refs, r.Ref)
+	}
+	want := []string{"intent.md", "plan.md#context", "plan.md#approach", "plan.md#affected-areas", "plan.md#out-of-scope", "plan.md#tasks", "plan.md#acceptance-criteria", "plan.md#AC-1"}
+	if strings.Join(refs, " ") != strings.Join(want, " ") {
+		t.Errorf("refs %q\nwant %q", refs, want)
+	}
+	for _, r := range refs {
+		mustBfc(t, dir, "comment", short, "--ref", r, "-m", "on "+r)
+		mustBfc(t, dir, "ask", short, "--to", "ai", "--ref", r, "-m", "about "+r)
+	}
+
+	// Without plan.md only intent.md; never null.
+	dir = newLocalRepo(t)
+	short, _ = newPlan(t, dir, "Payments")
+	out := mustBfc(t, dir, "show", short, "--json")
+	if !strings.Contains(out, `"refs": [`) || !strings.Contains(out, `"ref": "intent.md"`) {
+		t.Errorf("refs without plan.md:\n%s", out)
+	}
+}

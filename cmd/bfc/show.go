@@ -82,6 +82,8 @@ type showJSON struct {
 	Findings           []findingJSON       `json:"findings"`
 	OpenQuestions      []messageJSON       `json:"open_questions"`
 	Messages           []postJSON          `json:"messages"`
+	// Refs are the parts of the plan a Message may point at (bfc-xvv2).
+	Refs []refJSON `json:"refs"`
 	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
 	SkippedCheck *string `json:"skipped_check,omitempty"`
 	// MergedPRs are, for an in-progress plan, its merged pull requests as
@@ -116,6 +118,25 @@ func pullRequestNumbers(prs []int) string {
 		s[i] = fmt.Sprintf("#%d", n)
 	}
 	return strings.Join(s, ", ")
+}
+
+// refJSON is a part of the plan a Message may point at, in the refs of
+// bfc show --json: its ref for --ref and a label to show.
+type refJSON struct {
+	Label string `json:"label"`
+	Ref   string `json:"ref"`
+}
+
+// toRefsJSON returns the refs of refChoices without the whole plan, whose
+// ref is empty: intent.md, each heading of plan.md, each criterion.
+func toRefsJSON(plan []byte) []refJSON {
+	out := []refJSON{}
+	for _, c := range refChoices(plan) {
+		if c.Ref != "" {
+			out = append(out, refJSON{Label: c.Label, Ref: c.Ref})
+		}
+	}
+	return out
 }
 
 // taskJSON is a Task of plan.md in bfc show --json and bfc list --json,
@@ -166,6 +187,7 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, msgs []core.Message, checks
 		Findings:           []findingJSON{},
 		OpenQuestions:      make([]messageJSON, 0, len(open)),
 		Messages:           make([]postJSON, 0, len(msgs)),
+		Refs:               toRefsJSON(v.Plan),
 	}
 	if v.Plan != nil {
 		plan := string(v.Plan)

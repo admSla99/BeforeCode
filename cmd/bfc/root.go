@@ -28,7 +28,7 @@ func newRootCmd(version string) *cobra.Command {
 	}
 	root.AddCommand(newVersionCmd(version), newInitCmd(), newNewCmd(), newListCmd(), newShowCmd(), newStartCmd(), newUseCmd(), newEditCmd(),
 		newSubmitCmd(), newApproveCmd(), newRequestChangesCmd(), newWithdrawCmd(),
-		newAskCmd(), newReplyCmd(), newWaitCmd(), newPrimeCmd(),
+		newAskCmd(), newCommentCmd(), newReplyCmd(), newAnswerCmd(), newWaitCmd(), newPrimeCmd(),
 		newSearchCmd(), newBootstrapCmd(), newPullCmd(), newPushCmd(), newSyncCmd(), newDoctorCmd(), newMigrateCmd(), newCheckCmd(), newAcknowledgeCmd(), newInboxCmd(), newReadyCmd(), newClaimCmd(), newHandoffCmd(), newCloseCmd(), newDoneCmd(), newExportCmd(), newHookCmd(), newSetupCmd(), newUpdateCmd(version), newTUICmd())
 	root.SetVersionTemplate("bfc {{.Version}}\n")
 	guardGates(root) // the Gates are for people (ADR 0011)

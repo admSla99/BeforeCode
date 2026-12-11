@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
@@ -11,6 +12,7 @@ import (
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
 	"github.com/admSla99/BeforeCode/internal/tui"
 )
@@ -39,40 +41,56 @@ func (a *tuiThread) Turn(ctx context.Context, questionID string) (<-chan tui.Thr
 	if err != nil {
 		return nil, fmt.Errorf("not the ULID of a Question: %q", questionID)
 	}
-	s, err := openPlans(a.cmd, forReading)
-	if err != nil {
-		return nil, err
-	}
-	planID, err := findMessage(ctx, s, id)
-	if err != nil {
-		return nil, err
-	}
-	v, err := loadPlan(ctx, s, planID)
-	if err != nil {
-		return nil, err
-	}
-	wd, err := workDir(a.cmd)
-	if err != nil {
-		return nil, err
-	}
-	loc, err := store.Locate(ctx, wd, extraEnv(a.cmd)...)
-	if err != nil {
-		return nil, err
-	}
-	command := "claude"
-	if cfg, found, err := readConfig(s); err != nil {
-		return nil, err
-	} else if found {
-		command = cfg.Command()
-	}
-	ag := claude.New(claude.Options{Command: command, Env: extraEnv(a.cmd)})
-	events, err := ag.Run(ctx, agent.Task{Prompt: threadPrompt(id, v.ShortID), AllowedTools: threadTools, Dir: loc.Root})
+	v, events, err := startThreadTurn(ctx, a.cmd, id)
 	if err != nil {
 		return nil, err
 	}
 	out := make(chan tui.ThreadEvent)
-	go a.relay(ctx, id, planID, events, out)
+	go a.relay(ctx, id, v.ID, events, out)
 	return out, nil
+}
+
+// startThreadTurn starts Claude Code headless in this clone for one thread
+// turn on the Question with this ULID: the prompt of threadPrompt, the tools
+// of threadTools, the command of the config. It returns the plan that holds
+// the Question and the agent's events. The TUI's thread turn and bfc answer
+// both start the agent through it (ADR 0022).
+func startThreadTurn(ctx context.Context, cmd *cobra.Command, id ulid.ULID) (index.Plan, <-chan agent.Event, error) {
+	s, err := openPlans(cmd, forReading)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	planID, err := findMessage(ctx, s, id)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	v, err := loadPlan(ctx, s, planID)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	wd, err := workDir(cmd)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	loc, err := store.Locate(ctx, wd, extraEnv(cmd)...)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	command := "claude"
+	if cfg, found, err := readConfig(s); err != nil {
+		return index.Plan{}, nil, err
+	} else if found {
+		command = cfg.Command()
+	}
+	ag := claude.New(claude.Options{Command: command, Env: extraEnv(cmd)})
+	events, err := ag.Run(ctx, agent.Task{Prompt: threadPrompt(id, v.ShortID), AllowedTools: threadTools, Dir: loc.Root})
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return index.Plan{}, nil, fmt.Errorf("cannot start Claude Code: %q is not installed or not on PATH (the claude.command of .beforecode/config.yaml names it): %w", command, err)
+		}
+		return index.Plan{}, nil, fmt.Errorf("cannot start Claude Code (%s): %w", command, err)
+	}
+	return v, events, nil
 }
 
 // relay passes the agent's events on and, once the turn ended without an
