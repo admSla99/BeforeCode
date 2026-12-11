@@ -38,7 +38,14 @@ a plan whose open or merged pull requests, read through gh, have no passing
 plan check: a newest check of the current plan.md and of the pull
 request's head, with no Findings or cannot-verify criteria that nobody
 acknowledged. --skip-check marks the plan done without one: the reason is
-stored as the plan's Message and bfc show says the check was skipped.`,
+stored as the plan's Message and bfc show says the check was skipped.
+
+bfc done does not read whether the pull requests are merged. When every
+counted pull request of a plan is merged, the plan detail of the TUI offers
+done for them (d, then enter), and under done.on_merge: auto bfc sync and
+the TUI's background sync take it on their own; that done names the merged
+pull requests, and bfc show says the plan was finished because they were
+merged (ADR 0026).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			skip := cmd.Flags().Changed("skip-check")
@@ -188,6 +195,31 @@ func checkRefusal(v index.Plan, problems []core.RequirementProblem) error {
 // v from done under a required plan check. env holds the variables of the
 // command's place.
 func checkProblems(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.RequirementProblem, error) {
+	_, problems, err := planGhState(ctx, env, s, v)
+	return problems, err
+}
+
+// planGhState reads the pull requests of v through gh, and says what keeps
+// v from done under a required plan check.
+func planGhState(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, []core.RequirementProblem, error) {
+	prs, err := readPlanPullRequests(ctx, env, s, v)
+	if err != nil {
+		return nil, nil, err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	checks, err := planChecks(ctx, s, v.ID, msgs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prs, core.CheckRequirement(prs, checks), nil
+}
+
+// readPlanPullRequests reads the pull requests of v through gh, found
+// with gh from env.
+func readPlanPullRequests(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, error) {
 	g, err := ghFromEnv(env, s)
 	if err != nil {
 		return nil, err
@@ -197,19 +229,7 @@ func checkProblems(ctx context.Context, env []string, s *store.Store, v index.Pl
 		return nil, err
 	}
 	_, plans := planHandles(views)
-	prs, err := planPullRequests(ctx, g, s, v, plans)
-	if err != nil {
-		return nil, err
-	}
-	msgs, err := readMessages(ctx, s, v.ID)
-	if err != nil {
-		return nil, err
-	}
-	checks, err := planChecks(ctx, s, v.ID, msgs)
-	if err != nil {
-		return nil, err
-	}
-	return core.CheckRequirement(prs, checks), nil
+	return planPullRequests(ctx, g, s, v, plans)
 }
 
 // runDone marks the plan done like runReview, with skipCheck written on
@@ -219,7 +239,7 @@ func runDone(cmd *cobra.Command, query, reason string, skipCheck bool) error {
 	if err != nil {
 		return err
 	}
-	after, err := writeDone(cmd.Context(), s, query, reason, skipCheck)
+	after, err := writeDone(cmd.Context(), s, query, reason, skipCheck, nil)
 	if err != nil {
 		return err
 	}
