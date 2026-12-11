@@ -91,6 +91,7 @@ var checks = []check{
 	{name: "claude hook", run: checkClaudeHook},
 	{name: "claude skill", run: checkClaudeSkill},
 	{name: "old plan check workflow", run: checkOldWorkflow},
+	{name: "Desktop app's bfc", run: func(ctx context.Context, e *env) Result { return checkDesktop(ctx, e.self) }},
 }
 
 // Run checks the setup of the repository around dir and returns one Result
@@ -99,9 +100,10 @@ var checks = []check{
 // when it is behind or diverged, rebuild the index, add a missing
 // format-version (ADR 0007). Without fix, the Fix of such a check names
 // bfc doctor --fix and what it would do.
-// vars are passed to store.Open as its extra environment.
-func Run(ctx context.Context, dir string, fix bool, vars ...string) []Result {
-	e := &env{dir: dir, vars: vars}
+// self is the running bfc, for the Desktop app's check. vars are passed to
+// store.Open as its extra environment.
+func Run(ctx context.Context, dir string, fix bool, self Self, vars ...string) []Result {
+	e := &env{dir: dir, vars: vars, self: self}
 	results := make([]Result, 0, len(checks))
 	for _, c := range checks {
 		r := c.run(ctx, e)
@@ -149,6 +151,7 @@ type fixHint struct {
 
 // env is what the checks learn about the repository, shared between them.
 type env struct {
+	self  Self
 	dir   string
 	vars  []string // extra environment of git, see store.Open
 	gitOK bool

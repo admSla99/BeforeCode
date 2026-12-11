@@ -2,7 +2,7 @@
 
 A release is a pushed `v*` tag: `.github/workflows/release.yml` builds the archives and `checksums.txt` with GoReleaser and publishes them. After the workflow is done, check the release by hand. Pre-releases (`v0.3.0-rc.1`) skip step 2, because the scripts and `bfc update` never take them as the latest release.
 
-1. **The release page** lists `bfc_<version>_<os>_<arch>` for linux, darwin and windows on amd64 and arm64 (`.tar.gz`, `.zip` for Windows) and `checksums.txt`.
+1. **The release page** lists `bfc_<version>_<os>_<arch>` for linux, darwin and windows on amd64 and arm64 (`.tar.gz`, `.zip` for Windows) and `checksums.txt`, plus `bfc-desktop_<version>_windows_amd64.zip`, `bfc-desktop_<version>_darwin_arm64.zip`, `bfc-desktop_<version>_linux_amd64.tar.gz` and `checksums-desktop.txt` (ADR 0027). A release stuck as a draft means a Desktop job failed: see the workflow run.
 2. **The install scripts against the real latest release** (plan bfc-7eck, AC-12). On a Linux or macOS machine without `bfc`:
 
    ```
@@ -19,3 +19,4 @@ A release is a pushed `v*` tag: `.github/workflows/release.yml` builds the archi
 
    Then, in a new terminal: `bfc version` prints the new tag, `bfc update --check` exits 0, and `%LOCALAPPDATA%\Programs\bfc` is in the user `Path` once (`[Environment]::GetEnvironmentVariable('Path', 'User')`), with the other entries unchanged. Running the script a second time adds nothing to the `Path`.
 3. **`bfc update`** from the previous release installs the new one: `bfc update` prints `updated bfc <old> -> <new>`.
+4. **The Desktop app** (plan bfc-bmqj, AC-7). On a Windows machine without `bfc` on `PATH` and without Go, unzip `bfc-desktop_<version>_windows_amd64.zip` and start `bfc-desktop.exe`: open a clone, see its plans and open one, with no "bfc was not found" message. With `bfc` of the previous release installed, `bfc update --desktop` installs the app next to it.

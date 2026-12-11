@@ -10,7 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -19,7 +22,7 @@ import (
 const DefaultTimeout = 30 * time.Second
 
 // ErrNotFound is returned when there is no bfc command to run.
-var ErrNotFound = errors.New("bfc was not found on PATH")
+var ErrNotFound = errors.New("bfc was not found next to the app or on PATH")
 
 // Runner runs one bfc executable.
 type Runner struct {
@@ -27,15 +30,81 @@ type Runner struct {
 	Path string
 	// Timeout bounds each call; 0 means DefaultTimeout.
 	Timeout time.Duration
+	// NotFound is the error New met when it found no bfc; Run and Stream
+	// return it while Path is empty.
+	NotFound error
 }
 
-// New returns a Runner for the bfc found on PATH, or ErrNotFound.
+// New returns a Runner for the bfc next to the running executable, on
+// macOS also beside its .app bundle, else the one on PATH. When there is
+// none it returns ErrNotFound, naming the places it looked, and a Runner
+// whose calls return that error.
 func New() (*Runner, error) {
-	p, err := exec.LookPath("bfc")
+	exe, err := os.Executable()
+	if err == nil {
+		if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+			exe = resolved
+		}
+	} else {
+		exe = ""
+	}
+	p, err := find(exe, runtime.GOOS, exec.LookPath)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotFound, err)
+		return &Runner{NotFound: err}, err
 	}
 	return &Runner{Path: p}, nil
+}
+
+// find looks for bfc in the directory of the executable exe, on macOS
+// (goos "darwin") also in the directory that holds its .app bundle, then
+// with lookPath. A candidate must be a regular file, and outside Windows
+// executable. The error wraps ErrNotFound and names the places it looked.
+func find(exe, goos string, lookPath func(string) (string, error)) (string, error) {
+	name := "bfc"
+	if goos == "windows" {
+		name = "bfc.exe"
+	}
+	var dirs []string
+	if exe != "" {
+		dir := filepath.Dir(exe)
+		dirs = append(dirs, dir)
+		// bfc-desktop.app/Contents/MacOS/bfc-desktop: look beside the bundle.
+		contents := filepath.Dir(dir)
+		bundle := filepath.Dir(contents)
+		if goos == "darwin" && filepath.Base(dir) == "MacOS" && filepath.Base(contents) == "Contents" &&
+			strings.HasSuffix(bundle, ".app") {
+			dirs = append(dirs, filepath.Dir(bundle))
+		}
+	}
+	for _, dir := range dirs {
+		if p := filepath.Join(dir, name); isExecutable(p) {
+			return p, nil
+		}
+	}
+	p, err := lookPath("bfc")
+	if err == nil {
+		return p, nil
+	}
+	return "", fmt.Errorf("%w: looked in %s", ErrNotFound, strings.Join(append(dirs[:len(dirs):len(dirs)], "PATH"), ", "))
+}
+
+// isExecutable says whether path is a regular file that this system can
+// run: on Windows any regular file, elsewhere one with an executable bit.
+// It asks the file system the process runs on, whatever goos find was given.
+func isExecutable(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	return runtime.GOOS == "windows" || fi.Mode().Perm()&0o111 != 0
+}
+
+// notFound is the error of a call on a Runner without a bfc.
+func (r *Runner) notFound() error {
+	if r != nil && r.NotFound != nil {
+		return r.NotFound
+	}
+	return ErrNotFound
 }
 
 // Error is a bfc run that exited with an error. Its text is what bfc wrote
@@ -58,7 +127,7 @@ func (e *Error) Error() string {
 // becomes an *Error with bfc's stderr; a run past the timeout is stopped.
 func (r *Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	if r == nil || r.Path == "" {
-		return nil, ErrNotFound
+		return nil, r.notFound()
 	}
 	timeout := r.Timeout
 	if timeout == 0 {
@@ -93,7 +162,7 @@ func (r *Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, e
 // else all of stderr.
 func (r *Runner) Stream(ctx context.Context, dir string, line func(string), args ...string) ([]byte, error) {
 	if r == nil || r.Path == "" {
-		return nil, ErrNotFound
+		return nil, r.notFound()
 	}
 	cmd := exec.CommandContext(ctx, r.Path, args...)
 	cmd.Dir = dir

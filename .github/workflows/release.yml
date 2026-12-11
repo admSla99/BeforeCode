@@ -1,5 +1,11 @@
 name: Release
 
+# A v* tag builds the bfc archives with GoReleaser as a draft release, then
+# the Desktop downloads on each OS with the bfc of the same tag beside the
+# app (ADR 0027), and publishes the release only when all of them are
+# attached. Any failure leaves a draft, which releases/latest, bfc update
+# and the install scripts do not see.
+
 on:
   push:
     tags: ["v*"]
@@ -20,9 +26,93 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      # .goreleaser.yaml creates the release as a draft.
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The desktop job takes bfc from these archives.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/bfc_*.tar.gz
+            dist/bfc_*.zip
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop app (${{ matrix.goos }})
+    needs: release
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            goos: windows
+            app: bin/bfc-desktop.exe
+          - os: macos-latest
+            goos: darwin
+            app: bin/bfc-desktop.app
+          - os: ubuntu-latest
+            goos: linux
+            app: bin/bfc-desktop
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+      # Wails v3 uses GTK 4 and WebKitGTK 6.0 on Linux.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - run: go test ./...
+      - run: npm ci
+        working-directory: desktop/frontend
+      # On macOS, package also makes bin/bfc-desktop.app.
+      - run: wails3 ${{ matrix.goos == 'darwin' && 'package' || 'build' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      # Puts the tag's bfc beside the app and fails unless its
+      # bfc version prints the tag.
+      - id: pack
+        run: echo "archive=$(sh build/release/pack.sh "$GITHUB_REF_NAME" ${{ matrix.goos }} ${{ matrix.app }} ../dist ../out)" >> "$GITHUB_OUTPUT"
+      - run: gh release upload "$GITHUB_REF_NAME" "${{ steps.pack.outputs.archive }}" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    name: Publish the release
+    needs: desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write checksums-desktop.txt
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern 'bfc-desktop_*' --dir desktop-dist
+          n=$(ls desktop-dist | wc -l)
+          if [ "$n" -ne 3 ]; then
+            echo "want 3 Desktop downloads, the release has $n" >&2
+            exit 1
+          fi
+          (cd desktop-dist && sha256sum bfc-desktop_*) > checksums-desktop.txt
+          cat checksums-desktop.txt
+          gh release upload "$GITHUB_REF_NAME" checksums-desktop.txt --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -29,3 +29,4 @@ Date: 2026-11-29. Status: accepted. Decided by the maintainer in the Grill of pl
 - A `bfc` installed by a package manager would be replaced behind its back; package managers are out of scope, and such a `bfc` should be updated by its manager.
 - A roll back to a release older than the plans ref's `format-version` succeeds; that `bfc` then refuses to write the ref, and `bfc doctor` says so.
 - After an update on Windows, `bfc.exe.old` stays next to the binary until the next update.
+- ADR 0027 extends `bfc update` to the Desktop app next to `bfc` (`--desktop`, `checksums-desktop.txt`, both replaced or neither).

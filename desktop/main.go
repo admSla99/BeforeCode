@@ -5,6 +5,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -23,8 +24,10 @@ func init() {
 }
 
 func main() {
-	// A missing bfc is reported in the window, not here.
+	// A missing bfc is reported in the window, not here: the runner carries
+	// the places New looked.
 	runner, _ := bfccli.New()
+	recordBfc(runner)
 	settings, err := service.SettingsPath()
 	if err != nil {
 		log.Fatal(err)
@@ -63,5 +66,20 @@ func main() {
 	})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// recordBfc adds the bfc the app found to the per-user list that bfc
+// doctor reads. It never stops the start: an error is only logged.
+func recordBfc(r *bfccli.Runner) {
+	if r.Path == "" {
+		return
+	}
+	dir, err := os.UserConfigDir()
+	if err == nil {
+		err = bfccli.Record(dir, r.Path)
+	}
+	if err != nil {
+		log.Printf("could not record the bfc in use: %v", err)
 	}
 }
