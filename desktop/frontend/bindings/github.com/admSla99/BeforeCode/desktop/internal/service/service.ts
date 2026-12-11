@@ -32,7 +32,7 @@ export function Answering(plan: string): $CancellablePromise<string> {
 
 /**
  * Approve approves the plan id with bfc approve, the only Gate of the
- * Desktop app (ADR 0026); a note that is not empty goes with -m. bfc
+ * Desktop app (ADR 0027); a note that is not empty goes with -m. bfc
  * decides whether the viewer may; its refusal is the error. A sync
  * follows, so others see the Approval.
  */

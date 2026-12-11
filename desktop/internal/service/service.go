@@ -1,6 +1,6 @@
 // Package service is the Wails service of the Desktop app: the methods the
 // frontend calls. It reaches plans only by running bfc through bfccli
-// (ADR 0026).
+// (ADR 0027).
 package service
 
 import (

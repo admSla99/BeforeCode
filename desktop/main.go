@@ -1,5 +1,5 @@
 // Command bfc-desktop is the BeforeCode Desktop app: it reviews plans by
-// running bfc with --json (ADR 0026).
+// running bfc with --json (ADR 0027).
 package main
 
 import (

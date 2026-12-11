@@ -23,7 +23,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - An approved plan is implemented from the TUI's tasks tab: `p` copies the Implementation prompt, `i` runs it with `claude -p` in the background (ADR 0020). The agent runs `bfc start` itself when needed (ADR 0025) and opens the pull request when every Task is done, never a Gate (ADR 0021, 0024).
 - Questions to `ai` in the Discussion are answered by a Claude Code turn that follows `bfc prime thread` and writes only its reply (ADR 0022).
 - Identity is the git commit author. No signing or extra trust rules yet.
-- The Desktop app (`desktop/`, a separate Go module and binary, Wails v3 with Svelte + TypeScript) is for review: it shows the Intent and Plan document, the Discussion, asks Claude Code about a part of the plan and approves, the only Gate it offers. It reaches plans only through `bfc … --json`, never `internal/store` (ADR 0026).
+- The Desktop app (`desktop/`, a separate Go module and binary, Wails v3 with Svelte + TypeScript) is for review: it shows the Intent and Plan document, the Discussion, asks Claude Code about a part of the plan and approves, the only Gate it offers. It reaches plans only through `bfc … --json`, never `internal/store` (ADR 0027).
 - Apache-2.0.
 
 ## Workflow
@@ -50,7 +50,7 @@ go run ./cmd/bfc version                                  # prints "bfc dev"
 go build -ldflags "-X main.version=v0.1.0" ./cmd/bfc      # inject the version
 ```
 
-The Desktop app is a separate module in `desktop/` (ADR 0026); see `desktop/README.md`. It needs Node.js 24 and the Wails v3 CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`):
+The Desktop app is a separate module in `desktop/` (ADR 0027); see `desktop/README.md`. It needs Node.js 24 and the Wails v3 CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`):
 
 ```
 cd desktop && go test ./... && golangci-lint run --config ../.golangci.yml ./...
@@ -77,7 +77,7 @@ internal/install/ tests of install.sh and install.ps1 against a fake release
 internal/agent/   Agent interface and harness adapters
 internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote
-desktop/          the Desktop app: its own Go module, Wails v3 + Svelte, runs bfc --json (ADR 0026)
+desktop/          the Desktop app: its own Go module, Wails v3 + Svelte, runs bfc --json (ADR 0027)
 ```
 
 `core` must not import `store`, `agent` or `tui`. `core` does not know which harness is running.

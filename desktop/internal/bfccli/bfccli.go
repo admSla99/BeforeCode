@@ -1,5 +1,5 @@
 // Package bfccli runs the bfc command line for the Desktop app. The app
-// reaches plans only through bfc with --json (ADR 0008, ADR 0026): every
+// reaches plans only through bfc with --json (ADR 0008, ADR 0027): every
 // call to bfc goes through this package.
 package bfccli
 
