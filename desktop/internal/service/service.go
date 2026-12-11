@@ -1,0 +1,135 @@
+// Package service is the Wails service of the Desktop app: the methods the
+// frontend calls. It reaches plans only by running bfc through bfccli
+// (ADR 0026).
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
+)
+
+// InstallURL is where the README says how to install bfc.
+const InstallURL = "https://github.com/admSla99/BeforeCode#getting-started"
+
+// Person is an author or a viewer as bfc prints them.
+type Person struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// Plan is one plan of bfc list --json, with the fields the list shows.
+type Plan struct {
+	ShortID      string   `json:"short_id"`
+	Title        string   `json:"title"`
+	State        string   `json:"state"`
+	Author       Person   `json:"author"`
+	Labels       []string `json:"labels"`
+	LastActivity string   `json:"last_activity"`
+}
+
+// BfcStatus says whether bfc can be run and its version, or why not.
+type BfcStatus struct {
+	Found      bool   `json:"found"`
+	Version    string `json:"version"`
+	Error      string `json:"error"`
+	InstallURL string `json:"installURL"`
+}
+
+// settings are kept between starts of the app.
+type settings struct {
+	Repository string `json:"repository"`
+}
+
+// Service is bound to the frontend.
+type Service struct {
+	bfc          *bfccli.Runner
+	settingsPath string
+	choose       func() (string, error)
+}
+
+// New returns the service that runs bfc with r (nil when bfc was not
+// found), keeps its settings in the file settingsPath and asks for a folder
+// with choose.
+func New(r *bfccli.Runner, settingsPath string, choose func() (string, error)) *Service {
+	return &Service{bfc: r, settingsPath: settingsPath, choose: choose}
+}
+
+// SettingsPath is settings.json in the BeforeCode folder of the user's
+// config directory.
+func SettingsPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "BeforeCode", "settings.json"), nil
+}
+
+// Bfc reports the version of bfc, or that it was not found and where to
+// get it.
+func (s *Service) Bfc() BfcStatus {
+	st := BfcStatus{InstallURL: InstallURL}
+	v, err := bfccli.JSON[struct {
+		Version string `json:"version"`
+	}](context.Background(), s.bfc, "", "version", "--json")
+	switch {
+	case errors.Is(err, bfccli.ErrNotFound):
+		st.Error = "bfc was not found on PATH."
+	case err != nil:
+		st.Error = err.Error()
+	default:
+		st.Found, st.Version = true, v.Version
+	}
+	return st
+}
+
+// LastRepository is the repository chosen last, or "".
+func (s *Service) LastRepository() string {
+	data, err := os.ReadFile(s.settingsPath)
+	if err != nil {
+		return ""
+	}
+	var st settings
+	if json.Unmarshal(data, &st) != nil {
+		return ""
+	}
+	return st.Repository
+}
+
+// ChooseRepository asks for a folder and remembers it for the next start.
+// It returns "" when the person cancelled.
+func (s *Service) ChooseRepository() (string, error) {
+	dir, err := s.choose()
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return dir, s.remember(dir)
+}
+
+func (s *Service) remember(dir string) error {
+	data, err := json.MarshalIndent(settings{Repository: dir}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.settingsPath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(s.settingsPath, data, 0o644)
+}
+
+// Plans lists the plans of the repository in dir as bfc list --json does,
+// in its order. An error carries bfc's own text.
+func (s *Service) Plans(dir string) ([]Plan, error) {
+	plans, err := bfccli.JSON[[]Plan](context.Background(), s.bfc, dir, "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	if plans == nil {
+		plans = []Plan{}
+	}
+	return plans, nil
+}

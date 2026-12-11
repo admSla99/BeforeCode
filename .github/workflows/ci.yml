@@ -64,3 +64,47 @@ jobs:
       # install.sh runs as `curl | sh` under any POSIX sh (plan bfc-7eck).
       # ShellCheck is preinstalled on the Ubuntu runner.
       - run: shellcheck --shell=sh install.sh
+
+  # The Desktop app (ADR 0026, plan bfc-0nec) is its own Go module in
+  # desktop/, so the jobs above never build it and bfc gets no Wails
+  # dependency.
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+      # Wails v3 uses GTK 4 and WebKitGTK 6.0 on Linux.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - run: go vet ./...
+      - run: go test ./...
+      - run: npm ci
+        working-directory: desktop/frontend
+      - run: npm run check
+        working-directory: desktop/frontend
+      - run: npm test
+        working-directory: desktop/frontend
+      - run: wails3 build
+      - if: runner.os == 'Linux'
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: desktop
+          args: --config=../.golangci.yml

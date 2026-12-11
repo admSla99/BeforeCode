@@ -1,0 +1,8 @@
+.task
+.wails
+bin
+frontend/node_modules
+# The build output; .gitkeep keeps the folder, which go:embed needs for
+# go vet and go test before the first build.
+frontend/dist/*
+!frontend/dist/.gitkeep

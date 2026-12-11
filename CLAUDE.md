@@ -50,9 +50,17 @@ go run ./cmd/bfc version                                  # prints "bfc dev"
 go build -ldflags "-X main.version=v0.1.0" ./cmd/bfc      # inject the version
 ```
 
+The Desktop app is a separate module in `desktop/` (ADR 0026); see `desktop/README.md`. It needs Node.js 24 and the Wails v3 CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`):
+
+```
+cd desktop && go test ./... && golangci-lint run --config ../.golangci.yml ./...
+cd desktop/frontend && npm ci && npm run check && npm test
+cd desktop && wails3 build                                # bin/bfc-desktop
+```
+
 The CLI uses Cobra (`github.com/spf13/cobra`). Commands live in `cmd/bfc/`.
 
-CI (`.github/workflows/ci.yml`) runs build (also with `CGO_ENABLED=0`) and `go test -race` on Linux and macOS, build and `go test` on Windows, and `golangci-lint` with the linter set in `.golangci.yml` on every pull request and push to `main`. `.github/workflows/release-config.yml` runs `goreleaser check` on `.goreleaser.yaml`, only when `.goreleaser.yaml`, `go.mod`, `cmd/bfc/**` or that workflow change. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the release binaries with GoReleaser (the tag becomes `main.version`). `.gitattributes` keeps LF line endings on Windows so gofmt passes there too.
+CI (`.github/workflows/ci.yml`) runs build (also with `CGO_ENABLED=0`) and `go test -race` on Linux and macOS, build and `go test` on Windows, and `golangci-lint` with the linter set in `.golangci.yml` on every pull request and push to `main`. `.github/workflows/release-config.yml` runs `goreleaser check` on `.goreleaser.yaml`, only when `.goreleaser.yaml`, `go.mod`, `cmd/bfc/**` or that workflow change. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the release binaries with GoReleaser (the tag becomes `main.version`). The `desktop` job builds and tests the Desktop app on Linux, macOS and Windows and lints `desktop/`. `.gitattributes` keeps LF line endings on Windows so gofmt passes there too.
 
 ## Package layout (target)
 
