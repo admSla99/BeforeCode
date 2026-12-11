@@ -123,7 +123,7 @@ func (s *Service) Bfc() BfcStatus {
 	}](context.Background(), s.bfc, "", "version", "--json")
 	switch {
 	case errors.Is(err, bfccli.ErrNotFound):
-		st.Error = "bfc was not found on PATH."
+		st.Error = err.Error() + "."
 	case err != nil:
 		st.Error = err.Error()
 	default:

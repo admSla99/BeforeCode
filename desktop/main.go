@@ -23,7 +23,8 @@ func init() {
 }
 
 func main() {
-	// A missing bfc is reported in the window, not here.
+	// A missing bfc is reported in the window, not here: the runner carries
+	// the places New looked.
 	runner, _ := bfccli.New()
 	settings, err := service.SettingsPath()
 	if err != nil {
