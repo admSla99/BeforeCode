@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +24,36 @@ type PullRequest struct {
 	Number int
 	Head   string // the object ID of its head commit
 	State  PullRequestState
+}
+
+// Merges is what a plan's pull requests say about its merge: the numbers
+// of the merged and of the counted pull requests, each sorted, and whether
+// every counted one is merged.
+type Merges struct {
+	Merged  []int
+	Counted []int
+	// AllMerged needs at least one counted pull request and none open.
+	AllMerged bool
+}
+
+// MergeState reads the merge of a plan from its pull requests. Counted
+// pull requests are the open and merged ones; one closed without merging
+// does not count, as for the required check (ADR 0023).
+func MergeState(prs []PullRequest) Merges {
+	var m Merges
+	for _, pr := range prs {
+		switch pr.State {
+		case PullRequestMerged:
+			m.Merged = append(m.Merged, pr.Number)
+			m.Counted = append(m.Counted, pr.Number)
+		case PullRequestOpen:
+			m.Counted = append(m.Counted, pr.Number)
+		}
+	}
+	slices.Sort(m.Merged)
+	slices.Sort(m.Counted)
+	m.AllMerged = len(m.Counted) > 0 && len(m.Merged) == len(m.Counted)
+	return m
 }
 
 // RequirementProblem is one thing that keeps a plan from done when its

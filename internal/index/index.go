@@ -27,7 +27,7 @@ import (
 // meaning of a column changes, and whenever reading a plan gives another
 // result for the same files (core.Derive, core.ParseIntent, searchText):
 // plans whose directory did not change are not read again.
-const schemaVersion = 6
+const schemaVersion = 7
 
 // File is where the index lives, relative to the git common directory.
 const File = "beforecode/index.db"
@@ -288,6 +288,7 @@ CREATE TABLE plans (
 	approvers          TEXT NOT NULL,    -- JSON array
 	tasks              TEXT NOT NULL,    -- JSON object: Task ID -> core.TaskStatus
 	skipped_check      TEXT NOT NULL,    -- ULID of the reason of a done without a plan check (ADR 0023); '' otherwise
+	merged_prs         TEXT NOT NULL,    -- JSON array: the merged pull requests a done names (plan bfc-1qqj)
 	last_activity      INTEGER NOT NULL, -- Unix seconds; 0 when unknown
 	intent             TEXT,             -- NULL when missing
 	plan               TEXT              -- NULL when missing
@@ -299,7 +300,7 @@ CREATE VIRTUAL TABLE plan_text USING fts5(title, intent, plan, tokenize = 'unico
 // documents, which only Plan returns.
 const (
 	headerColumns = `p.id, p.short_id, p.state, p.title, p.labels, p.author_name, p.author_email,
-	p.required_approvals, p.self_approval, p.approvers, p.tasks, p.skipped_check, p.last_activity`
+	p.required_approvals, p.self_approval, p.approvers, p.tasks, p.skipped_check, p.merged_prs, p.last_activity`
 	docColumns = headerColumns + `, p.intent, p.plan`
 )
 
@@ -598,22 +599,30 @@ func upsert(ctx context.Context, tx *sql.Tx, p Plan, tree string) error {
 	if err != nil {
 		return err
 	}
+	merged := p.Status.MergedPRs
+	if merged == nil {
+		merged = []int{}
+	}
+	mp, err := json.Marshal(merged)
+	if err != nil {
+		return err
+	}
 	var rowid int64
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO plans (id, tree, short_id, state, title, labels, author_name, author_email,
-			required_approvals, self_approval, approvers, tasks, skipped_check, last_activity, intent, plan)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+			required_approvals, self_approval, approvers, tasks, skipped_check, merged_prs, last_activity, intent, plan)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET tree = excluded.tree, short_id = excluded.short_id,
 			state = excluded.state, title = excluded.title, labels = excluded.labels,
 			author_name = excluded.author_name, author_email = excluded.author_email,
 			required_approvals = excluded.required_approvals, self_approval = excluded.self_approval,
 			approvers = excluded.approvers,
-			tasks = excluded.tasks, skipped_check = excluded.skipped_check,
+			tasks = excluded.tasks, skipped_check = excluded.skipped_check, merged_prs = excluded.merged_prs,
 			intent = excluded.intent, plan = excluded.plan
 		RETURNING rowid`,
 		p.ID.String(), tree, p.Status.ShortID, string(p.Status.State), p.Title, string(labels),
 		p.Status.Author.Name, p.Status.Author.Email, p.Status.RequiredApprovals, p.Status.SelfApproval, string(appr), string(cl),
-		p.Status.SkippedCheck, nullable(p.Intent), nullable(p.Plan)).Scan(&rowid)
+		p.Status.SkippedCheck, string(mp), nullable(p.Intent), nullable(p.Plan)).Scan(&rowid)
 	if err != nil {
 		return err
 	}
@@ -645,11 +654,11 @@ func nullable(b []byte) any {
 // followed by the columns in extra.
 func scanPlan(rows *sql.Rows, docs bool, extra ...any) (Plan, error) {
 	var p Plan
-	var id, state, labels, approvers, tasks string
+	var id, state, labels, approvers, tasks, merged string
 	var lastActivity int64
 	var intent, plan sql.NullString
 	dest := []any{&id, &p.Status.ShortID, &state, &p.Title, &labels, &p.Status.Author.Name,
-		&p.Status.Author.Email, &p.Status.RequiredApprovals, &p.Status.SelfApproval, &approvers, &tasks, &p.Status.SkippedCheck, &lastActivity}
+		&p.Status.Author.Email, &p.Status.RequiredApprovals, &p.Status.SelfApproval, &approvers, &tasks, &p.Status.SkippedCheck, &merged, &lastActivity}
 	if docs {
 		dest = append(dest, &intent, &plan)
 	}
@@ -676,6 +685,12 @@ func scanPlan(rows *sql.Rows, docs bool, extra ...any) (Plan, error) {
 	}
 	if len(p.Status.Tasks) == 0 {
 		p.Status.Tasks = nil // as core.Derive leaves it
+	}
+	if err := json.Unmarshal([]byte(merged), &p.Status.MergedPRs); err != nil {
+		return p, err
+	}
+	if len(p.Status.MergedPRs) == 0 {
+		p.Status.MergedPRs = nil // as core.Derive leaves it
 	}
 	if lastActivity != 0 {
 		p.LastActivity = time.Unix(lastActivity, 0).UTC()
