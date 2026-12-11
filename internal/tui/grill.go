@@ -197,7 +197,7 @@ const (
 	phaseWaiting                       // the author types the answer
 	phaseSaving                        // the answer is being stored
 	phaseError                         // the last turn failed; Enter retries it
-	phaseEnded                         // the agent wrote its summary
+	phaseEnded                         // the summary is written and the write turn was cancelled
 	phaseWriting                       // the write-plan turn runs
 	phaseNothingLeft                   // the agent asked nothing: nothing is left to ask
 	phaseLimit                         // the last round is answered: no new round is asked
@@ -226,7 +226,6 @@ type GrillScreen struct {
 	input   string    // the answer being typed
 	notice  string    // one line of news: sync, errors, cancels
 	failed  bool      // notice is an error
-	confirm bool      // asking whether to replace plan.md
 	// finishing is set while the finish confirmation lists the open
 	// Questions it would skip (ADR 0019).
 	finishing bool
@@ -346,7 +345,7 @@ func (m GrillScreen) running() bool { return m.phase == phaseThinking || m.phase
 // start runs a turn.
 func (m GrillScreen) start(t GrillTurn) (GrillScreen, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel, m.turn, m.stream, m.tool, m.confirm = cancel, t, "", "", false
+	m.cancel, m.turn, m.stream, m.tool = cancel, t, "", ""
 	m.stopped, m.turnErr, m.planSaved = false, nil, false
 	m.phase = phaseThinking
 	if t.Kind == TurnWritePlan {
@@ -571,8 +570,10 @@ func (m GrillScreen) endTurn() (tea.Model, tea.Cmd) {
 		return m, nil
 	case TurnSummary:
 		if m.turnErr == nil && !m.stopped {
-			m.phase, m.summary = phaseEnded, strings.TrimSpace(m.stream)
-			return m, nil
+			// Finishing is the author's agreement to write plan.md, or to
+			// adapt the written one: the write turn follows by itself.
+			m.summary = strings.TrimSpace(m.stream)
+			return m.start(m.writeTurn())
 		}
 	}
 	return m, m.settle()
@@ -594,14 +595,6 @@ func (m GrillScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.skipAll()
 		case key.Matches(msg, m.keys.Back):
 			m.finishing = false
-		}
-		return m, nil
-	case m.confirm:
-		switch {
-		case key.Matches(msg, m.keys.Yes):
-			return m.start(GrillTurn{Kind: TurnWritePlan, Force: true})
-		case key.Matches(msg, m.keys.No):
-			m.confirm = false
 		}
 		return m, nil
 	case m.running():
@@ -642,13 +635,14 @@ func (m GrillScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Finish) && m.phase != phaseEnded && (len(m.snap.Questions) > 0 || m.phase == phaseNothingLeft):
 		return m.finish()
 	case key.Matches(msg, m.keys.Write) && m.phase == phaseEnded:
-		if m.snap.PlanWritten {
-			m.confirm = true
-			return m, nil
-		}
-		return m.start(GrillTurn{Kind: TurnWritePlan})
+		return m.start(m.writeTurn()) // again after a cancelled write turn
 	}
 	return m, nil
+}
+
+// writeTurn is the turn that writes plan.md, or adapts the written one.
+func (m GrillScreen) writeTurn() GrillTurn {
+	return GrillTurn{Kind: TurnWritePlan, Force: m.snap.PlanWritten}
 }
 
 // pick handles a key while the author picks from the option list: ↑↓
@@ -800,7 +794,12 @@ func (m GrillScreen) focus(w int) []string {
 		case TurnWritePlan:
 			head = "Claude is writing plan.md…"
 		}
-		lines := []string{styleWarn.Render(head)}
+		var lines []string
+		if m.turn.Kind == TurnWritePlan && m.summary != "" {
+			lines = append([]string{styleTitle.Render("Summary")}, wrap(m.summary, w)...)
+			lines = append(lines, "")
+		}
+		lines = append(lines, styleWarn.Render(head))
 		if m.tool != "" {
 			lines = append(lines, styleDim.Render("› "+oneLine(m.tool)))
 		}
@@ -876,9 +875,6 @@ func (m GrillScreen) footer() []string {
 		}
 		lines = append(lines, style.Render(m.notice))
 	}
-	if m.confirm {
-		lines = append(lines, "plan.md is already written. Replace it with the agent's version? "+styleDim.Render("(y: yes, n: no)"))
-	}
 	switch {
 	case m.finishing:
 	case m.phase == phaseWaiting && m.typing:
@@ -924,8 +920,6 @@ func (m GrillScreen) helpKeys() []key.Binding {
 	switch {
 	case m.finishing:
 		return []key.Binding{k.ConfirmSkip, k.Back, k.Quit}
-	case m.confirm:
-		return []key.Binding{k.Yes, k.No}
 	case m.running():
 		return []key.Binding{k.CancelTurn, k.Quit}
 	case m.phase == phaseSaving:
