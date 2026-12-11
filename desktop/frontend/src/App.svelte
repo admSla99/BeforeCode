@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Service, type BfcStatus, type Plan } from "./lib/api";
+  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail } from "./lib/api";
+  import PlanView from "./lib/PlanView.svelte";
   import BfcVersion from "./lib/BfcVersion.svelte";
   import PlanList from "./lib/PlanList.svelte";
   import ErrorMessage from "./lib/ErrorMessage.svelte";
@@ -10,9 +11,20 @@
   let plans: Plan[] | null = $state(null);
   let error = $state("");
   let loading = $state(false);
+  let current: PlanDetail | null = $state(null);
+
+  async function openPlan(id: string) {
+    error = "";
+    try {
+      current = await Service.Plan(repository, id);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   async function open(dir: string) {
     repository = dir;
+    current = null;
     plans = null;
     error = "";
     loading = true;
@@ -41,6 +53,9 @@
   });
 </script>
 
+{#if current}
+  <PlanView plan={current} onback={() => (current = null)} {openURL} />
+{:else}
 <header>
   <h1>BeforeCode</h1>
   <BfcVersion {status} />
@@ -57,11 +72,12 @@
   {:else if loading}
     <p class="muted">Loading plans…</p>
   {:else if plans}
-    <PlanList {plans} />
+    <PlanList {plans} onopen={openPlan} />
   {:else if status?.found}
     <p class="muted">Open a clone of a repository to see its plans.</p>
   {/if}
 </main>
+{/if}
 
 <style>
   header {

@@ -110,3 +110,23 @@ func TestTheLastRepositoryIsRemembered(t *testing.T) {
 		t.Errorf("cancelled: %q, %v, last %q", got, err, restarted.LastRepository())
 	}
 }
+
+// bfc-9gfj: Plan decodes bfc show --json.
+func TestPlanDecodesShow(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	show := `{"id":"01","short_id":"bfc-1aaa","state":"in-review","title":"Pay","labels":["x"],"author":{"name":"Ada","email":"ada@example.com"},
+"created":"2026-12-01T10:00:00Z","intent":"---\ntitle: Pay\n---\n\n## Problem\n","plan":"## Context\n","acceptance_criteria":["AC-1"],
+"refs":[{"label":"intent.md","ref":"intent.md"}],"viewer":{"name":"Ben","email":"ben@example.com"}}`
+	if err := os.WriteFile(filepath.Join(repo, "show_bfc-1aaa_--json.json"), []byte(show), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := newService(t, &bfccli.Runner{Path: fakeBfc}, "").Plan(repo, "bfc-1aaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ShortID != "bfc-1aaa" || p.Created == nil || *p.Created != "2026-12-01T10:00:00Z" || p.Plan == nil || *p.Plan != "## Context\n" ||
+		p.Viewer.Email != "ben@example.com" || p.Author.Name != "Ada" || len(p.Refs) != 1 || p.AcceptanceCriteria[0] != "AC-1" {
+		t.Errorf("plan %+v", p)
+	}
+}

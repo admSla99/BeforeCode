@@ -28,3 +28,14 @@ describe("PlanList", () => {
     expect(screen.getByText(/no plans yet/)).toBeTruthy();
   });
 });
+
+describe("PlanList opening", () => {
+  // bfc-9gfj AC-2: a plan opens from the list.
+  it("opens a plan on click", async () => {
+    const { fireEvent } = await import("@testing-library/svelte");
+    const opened: string[] = [];
+    render(PlanList, { plans: [plan("bfc-2bbb", "Second", "in-review", "Ada")], onopen: (id: string) => opened.push(id) });
+    await fireEvent.click(screen.getByText("Second"));
+    expect(opened).toEqual(["bfc-2bbb"]);
+  });
+});

@@ -30,3 +30,37 @@ export interface Plan {
     "labels": string[] | null;
     "last_activity": string;
 }
+
+/**
+ * PlanDetail is one plan as bfc show --json prints it, with the fields the
+ * plan view uses.
+ */
+export interface PlanDetail {
+    "id": string;
+    "short_id": string;
+    "title": string;
+    "state": string;
+    "author": Person;
+    "labels": string[] | null;
+    "created": string | null;
+    "last_activity": string;
+    "approvals": number;
+    "required_approvals": number;
+    "intent": string;
+    "plan": string | null;
+    "acceptance_criteria": string[] | null;
+    "refs": Ref[] | null;
+
+    /**
+     * Viewer is the current git author; empty from a bfc without it.
+     */
+    "viewer": Person;
+}
+
+/**
+ * Ref is a part of the plan a Message may point at (bfc show --json refs).
+ */
+export interface Ref {
+    "label": string;
+    "ref": string;
+}

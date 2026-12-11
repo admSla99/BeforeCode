@@ -9,5 +9,7 @@ export {
 export type {
     BfcStatus,
     Person,
-    Plan
+    Plan,
+    PlanDetail,
+    Ref
 } from "./models.js";

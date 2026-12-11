@@ -263,3 +263,26 @@ func TestShowJSONListsRefs(t *testing.T) {
 		t.Errorf("refs without plan.md:\n%s", out)
 	}
 }
+
+// bfc-9gfj AC-1: bfc show --json has created, the RFC 3339 time of the
+// plan's created Event.
+func TestShowJSONHasCreated(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	short, id := newPlan(t, dir, "Payments")
+	var got struct {
+		Created string `json:"created"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	var created core.Event
+	for _, e := range events(t, dir, id) {
+		if e.Type == core.Created {
+			created = e
+		}
+	}
+	if want := created.At.UTC().Format("2006-01-02T15:04:05Z07:00"); got.Created != want || want == "0001-01-01T00:00:00Z" {
+		t.Errorf("created %q, want %q", got.Created, want)
+	}
+}

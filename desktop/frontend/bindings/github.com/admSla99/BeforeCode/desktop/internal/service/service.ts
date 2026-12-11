@@ -38,6 +38,13 @@ export function LastRepository(): $CancellablePromise<string> {
 }
 
 /**
+ * Plan reads one plan of the repository in dir with bfc show --json.
+ */
+export function Plan(dir: string, id: string): $CancellablePromise<$models.PlanDetail> {
+    return $Call.ByID(882903760, dir, id);
+}
+
+/**
  * Plans lists the plans of the repository in dir as bfc list --json does,
  * in its order. An error carries bfc's own text.
  */

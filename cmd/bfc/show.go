@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
@@ -63,7 +64,11 @@ Questions and every Message.`,
 				if err != nil {
 					return err
 				}
-				return printPlanJSON(cmd, v, viewer, msgs, checks, hs, hevents, merges)
+				created, err := planCreated(cmd.Context(), s, v.ID)
+				if err != nil {
+					return err
+				}
+				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, merges)
 			}
 			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, merges)
 		},
@@ -90,7 +95,10 @@ type showJSON struct {
 	Refs []refJSON `json:"refs"`
 	// Viewer is the current git author and Actions what they may do now
 	// (bfc-e7ma).
-	Viewer  core.Person  `json:"viewer"`
+	Viewer core.Person `json:"viewer"`
+	// Created is the time of the plan's created Event, null for an
+	// invalid plan (bfc-9gfj).
+	Created *string      `json:"created"`
 	Actions []actionJSON `json:"actions"`
 	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
 	SkippedCheck *string `json:"skipped_check,omitempty"`
@@ -126,6 +134,22 @@ func pullRequestNumbers(prs []int) string {
 		s[i] = fmt.Sprintf("#%d", n)
 	}
 	return strings.Join(s, ", ")
+}
+
+// planCreated is the RFC 3339 time of the plan's created Event, the one
+// core.Derive starts from, or nil when it has none.
+func planCreated(ctx context.Context, s *store.Store, plan ulid.ULID) (*string, error) {
+	es, err := readEvents(ctx, s, plan)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range es {
+		if e.Type == core.Created && e.Plan == plan {
+			at := e.At.UTC().Format(time.RFC3339)
+			return &at, nil
+		}
+	}
+	return nil, nil
 }
 
 // actionJSON is an action in the actions of bfc show --json: whether the
@@ -188,7 +212,7 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
 		MergedPRs:          merges.Merged,
@@ -205,6 +229,7 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, msgs []
 		Messages:           make([]postJSON, 0, len(msgs)),
 		Refs:               toRefsJSON(v.Plan),
 		Viewer:             viewer,
+		Created:            created,
 		Actions:            []actionJSON{},
 	}
 	for _, a := range planActions(cmd, v, viewer, open) {
