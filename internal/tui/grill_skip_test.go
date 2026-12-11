@@ -130,7 +130,7 @@ func TestGrillFinishConfirmationSkipsAll(t *testing.T) {
 	if got := g.recordedSkips(); !slices.Equal(got, []string{"Q1", "Q2"}) {
 		t.Errorf("skips = %q", got)
 	}
-	if turns := g.recordedTurns(); len(turns) != 1 || turns[0].Kind != TurnSummary {
+	if turns := g.recordedTurns(); len(turns) < 1 || turns[0].Kind != TurnSummary {
 		t.Errorf("turns = %+v", turns)
 	}
 }

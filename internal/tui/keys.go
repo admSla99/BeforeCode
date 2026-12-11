@@ -133,7 +133,7 @@ func newDetailKeys() detailKeys {
 // text, so finishing takes ctrl+f there.
 type grillKeys struct {
 	Send, Start, Continue, Retry, SendAnswer key.Binding
-	Finish, FinishTyping, Write, Yes, No     key.Binding
+	Finish, FinishTyping, Write              key.Binding
 	Cancel, CancelTurn, Quit                 key.Binding
 	// Up and Down select an option; BackToOptions leaves the answer line
 	// for the option list.
@@ -153,8 +153,6 @@ func newGrillKeys() grillKeys {
 		Finish:        key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "finish")),
 		FinishTyping:  key.NewBinding(key.WithKeys("ctrl+f"), key.WithHelp("ctrl+f", "finish")),
 		Write:         key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "write plan.md")),
-		Yes:           key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "replace plan.md")),
-		No:            key.NewBinding(key.WithKeys("n", "esc"), key.WithHelp("n", "keep it")),
 		Cancel:        key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
 		CancelTurn:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel turn")),
 		Quit:          key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),

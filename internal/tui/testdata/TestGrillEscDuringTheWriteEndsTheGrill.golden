@@ -19,6 +19,6 @@ Summary: success is a test-card checkout. Next: write plan.md.
 
 
 
-plan.md is already written. Replace it with the agent's version? (y: yes, n: no)
+Turn cancelled.
  ✓ Grill finished · author: Jana Nováková                                       
-y replace plan.md • n keep it
+w write plan.md • enter continue • esc back • ctrl+c quit
