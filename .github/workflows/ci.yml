@@ -65,7 +65,7 @@ jobs:
       # ShellCheck is preinstalled on the Ubuntu runner.
       - run: shellcheck --shell=sh install.sh
 
-  # The Desktop app (ADR 0026, plan bfc-0nec) is its own Go module in
+  # The Desktop app (ADR 0027, plan bfc-0nec) is its own Go module in
   # desktop/, so the jobs above never build it and bfc gets no Wails
   # dependency.
   desktop:
