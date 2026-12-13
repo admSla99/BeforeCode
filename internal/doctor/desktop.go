@@ -26,7 +26,7 @@ type Self struct {
 }
 
 // DesktopFile is the per-user file in which the Desktop app records every
-// bfc it has used (ADR 0027): {"bfc": ["<absolute path>", …]}.
+// bfc it has used (ADR 0029): {"bfc": ["<absolute path>", …]}.
 func DesktopFile(configDir string) string {
 	return filepath.Join(configDir, "bfc", "desktop.json")
 }

@@ -10,7 +10,7 @@ import (
 )
 
 // DesktopFile is the per-user file, under the user's config directory,
-// that lists every bfc a Desktop app has used, for bfc doctor (ADR 0027).
+// that lists every bfc a Desktop app has used, for bfc doctor (ADR 0029).
 func DesktopFile(configDir string) string {
 	return filepath.Join(configDir, "bfc", "desktop.json")
 }

@@ -8,7 +8,7 @@
 # the GitHub API. It runs in Windows PowerShell 5.1 and PowerShell 7.
 # With BFC_DESKTOP=1 it also installs the Desktop app, bfc-desktop.exe, of
 # the same release next to bfc.exe, checked against checksums-desktop.txt
-# (ADR 0027).
+# (ADR 0029).
 #
 # Options, as environment variables:
 #   BFC_VERSION      release tag to install, e.g. v0.1.5; default: latest

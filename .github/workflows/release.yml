@@ -2,7 +2,7 @@ name: Release
 
 # A v* tag builds the bfc archives with GoReleaser as a draft release, then
 # the Desktop downloads on each OS with the bfc of the same tag beside the
-# app (ADR 0027), and publishes the release only when all of them are
+# app (ADR 0029), and publishes the release only when all of them are
 # attached. Any failure leaves a draft, which releases/latest, bfc update
 # and the install scripts do not see.
 

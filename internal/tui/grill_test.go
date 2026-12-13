@@ -27,8 +27,10 @@ type fakeGrill struct {
 	// script returns what the agent of a turn writes; ask, when set, is
 	// the Question it records before the turn ends.
 	script func(t GrillTurn) (text string, ask string, err error)
-	// hold, when set, keeps every turn running until it is closed.
-	hold chan struct{}
+	// hold, when set, keeps every turn running until it is closed; with
+	// holdKinds set, only turns of those kinds.
+	hold      chan struct{}
+	holdKinds []GrillTurnKind
 	// tool, when set, is a command the agent runs in every turn.
 	tool string
 	// askLate records the Question only after hold is closed.
@@ -112,6 +114,9 @@ func (f *fakeGrill) Turn(ctx context.Context, _ string, t GrillTurn) (<-chan Gri
 	f.turns = append(f.turns, t)
 	text, ask, err := f.script(t)
 	hold, tool, late := f.hold, f.tool, f.askLate
+	if len(f.holdKinds) > 0 && !slices.Contains(f.holdKinds, t.Kind) {
+		hold = nil
+	}
 	f.mu.Unlock()
 	ch := make(chan GrillEvent)
 	go func() {
@@ -311,12 +316,11 @@ func TestGrillFinishesAfterATurnWithoutAQuestion(t *testing.T) {
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "f finish")
 	pressKey(tm, 'f')
-	waitFor(t, tm, "Summary: success")
+	turns := waitTurns(t, g, 3)
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
-	turns := g.recordedTurns()
-	if len(turns) != 2 || turns[0].Kind != TurnAsk || turns[1].Kind != TurnSummary {
+	if turns[0].Kind != TurnAsk || turns[1].Kind != TurnSummary || turns[2].Kind != TurnWritePlan {
 		t.Errorf("turns = %+v", turns)
 	}
 }
@@ -423,51 +427,159 @@ func TestGrillSyncBringsAQuestionAfterNothingWasLeft(t *testing.T) {
 	finalGolden(t, tm)
 }
 
-// AC-7: f asks for the summary; w writes plan.md and reports the edit.
-func TestGrillFinishAndWritePlan(t *testing.T) {
-	t.Parallel()
-	g := newFakeGrill().asking()
+// waitTurns waits until the fake agent was asked for n turns and returns
+// them.
+func waitTurns(t *testing.T, g *fakeGrill, n int) []GrillTurn {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(g.recordedTurns()) < n && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	turns := g.recordedTurns()
+	if len(turns) < n {
+		t.Fatalf("turns = %+v, want %d", turns, n)
+	}
+	return turns
+}
+
+// finishToWrite starts a Grill whose write turn runs until it is
+// cancelled, answers nothing and finishes; it returns once plan.md is being
+// written.
+func finishToWrite(t *testing.T, g *fakeGrill) *teatest.TestModel {
+	t.Helper()
+	g.hold, g.holdKinds = make(chan struct{}), []GrillTurnKind{TurnWritePlan}
 	tm := newGrillModel(t, g)
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
 	finishSkipping(t, tm)
-	waitFor(t, tm, "Grill finished")
-	waitFor(t, tm, "Summary: success")
-	waitFor(t, tm, "w write plan.md")
-	pressKey(tm, 'w')
 	waitFor(t, tm, "writing plan.md")
-	deadline := time.Now().Add(5 * time.Second)
-	for len(g.recordedTurns()) < 3 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	return tm
+}
+
+// bfc-agh0 AC-1, AC-3: after f the summary turn runs and the write turn
+// follows with no other key, without Force; the summary stays on the screen.
+func TestGrillFinishWritesPlanMd(t *testing.T) {
+	t.Parallel()
+	g := newFakeGrill().asking()
+	tm := finishToWrite(t, g)
+	waitFor(t, tm, "Claude is writing plan.md")
+	if out := screen(t, tm); !strings.Contains(out, "Summary: success is a test-card checkout") {
+		t.Errorf("the summary is gone while plan.md is written:\n%s", out)
+	}
+	turns := waitTurns(t, g, 3)
+	if kinds := []GrillTurnKind{turns[0].Kind, turns[1].Kind, turns[2].Kind}; !slices.Equal(kinds, []GrillTurnKind{TurnAsk, TurnSummary, TurnWritePlan}) || turns[2].Force {
+		t.Errorf("turns = %+v", turns)
 	}
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
-	turns := g.recordedTurns()
-	if len(turns) < 3 {
-		t.Fatalf("turns = %+v", turns)
-	}
-	if kinds := []GrillTurnKind{turns[0].Kind, turns[1].Kind, turns[2].Kind}; !slices.Equal(kinds, []GrillTurnKind{TurnAsk, TurnSummary, TurnWritePlan}) || turns[2].Force {
-		t.Errorf("turns = %+v", turns)
-	}
 }
 
-// AC-7: when plan.md is already written the screen asks first; the yes
-// lets the agent replace it.
-func TestGrillAsksBeforeReplacingPlanMd(t *testing.T) {
+// bfc-agh0 AC-2: when plan.md is written, the write turn follows with Force
+// and the screen asks nothing.
+func TestGrillFinishAdaptsAWrittenPlanMd(t *testing.T) {
 	t.Parallel()
 	g := newFakeGrill().asking()
 	g.snap.PlanWritten = true
+	tm := finishToWrite(t, g)
+	if out := screen(t, tm); strings.Contains(out, "Replace it") || strings.Contains(out, "already written") {
+		t.Errorf("the screen asks before replacing plan.md:\n%s", out)
+	}
+	if turns := waitTurns(t, g, 3); turns[2].Kind != TurnWritePlan || !turns[2].Force {
+		t.Errorf("turns = %+v", turns)
+	}
+	if err := tm.Quit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// bfc-agh0 AC-4: Esc during the summary turn starts no write turn.
+func TestGrillEscDuringTheSummaryWritesNothing(t *testing.T) {
+	t.Parallel()
+	g := newFakeGrill().asking()
+	g.hold, g.holdKinds = make(chan struct{}), []GrillTurnKind{TurnSummary}
 	tm := newGrillModel(t, g)
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
 	finishSkipping(t, tm)
-	waitFor(t, tm, "Grill finished")
-	pressKey(tm, 'w')
-	waitFor(t, tm, "plan.md is already written")
+	waitFor(t, tm, "summing up")
+	pressKey(tm, tea.KeyEscape)
+	waitFor(t, tm, "Turn cancelled")
+	waitFor(t, tm, "Enter continues the Grill")
+	if err := tm.Quit(); err != nil {
+		t.Fatal(err)
+	}
+	if turns := g.recordedTurns(); len(turns) != 2 || turns[1].Kind != TurnSummary {
+		t.Errorf("turns = %+v", turns)
+	}
+}
+
+// bfc-agh0 AC-4: Esc during the write turn ends the Grill with the summary
+// on the screen and w to write plan.md.
+func TestGrillEscDuringTheWriteEndsTheGrill(t *testing.T) {
+	t.Parallel()
+	g := newFakeGrill().asking()
+	tm := finishToWrite(t, g)
+	pressKey(tm, tea.KeyEscape)
+	waitFor(t, tm, "Turn cancelled")
+	waitFor(t, tm, "w write plan.md")
 	finalGolden(t, tm)
+}
+
+// bfc-agh0 AC-4: w in the ended state starts the write turn again without
+// any question, with Force when plan.md is written.
+func TestGrillWRestartsTheCancelledWrite(t *testing.T) {
+	t.Parallel()
+	g := newFakeGrill().asking()
+	g.snap.PlanWritten = true
+	tm := finishToWrite(t, g)
+	pressKey(tm, tea.KeyEscape)
+	waitFor(t, tm, "w write plan.md")
+	pressKey(tm, 'w')
+	waitFor(t, tm, "Claude is writing plan.md")
+	turns := waitTurns(t, g, 4)
+	if turns[3].Kind != TurnWritePlan || !turns[3].Force {
+		t.Errorf("turns = %+v", turns)
+	}
+	if out := screen(t, tm); strings.Contains(out, "Replace it") {
+		t.Errorf("w asks before replacing plan.md:\n%s", out)
+	}
+	if err := tm.Quit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// bfc-agh0 AC-4: Enter retries a write turn that failed, with its Force.
+func TestGrillRetriesAFailedWrite(t *testing.T) {
+	t.Parallel()
+	g := newFakeGrill().asking()
+	g.snap.PlanWritten = true
+	base := g.script
+	fail := true
+	g.script = func(turn GrillTurn) (string, string, error) {
+		if turn.Kind == TurnWritePlan && fail {
+			fail = false
+			return "", "", errors.New("rate limited")
+		}
+		return base(turn)
+	}
+	tm := newGrillModel(t, g)
+	waitFor(t, tm, "Enter starts the Grill")
+	pressKey(tm, tea.KeyEnter)
+	waitFor(t, tm, "send answer")
+	finishSkipping(t, tm)
+	waitFor(t, tm, "rate limited")
+	waitFor(t, tm, "enter retry")
+	pressKey(tm, tea.KeyEnter)
+	turns := waitTurns(t, g, 4)
+	if turns[3].Kind != TurnWritePlan || !turns[3].Force {
+		t.Errorf("turns = %+v", turns)
+	}
+	if err := tm.Quit(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // openGrill starts the app with a Grill, opens the plan bfc-5v7x and
@@ -535,9 +647,7 @@ func TestAppGrillSyncsAndReturnsOnPlanMd(t *testing.T) {
 	}
 	waitFor(t, tm, "send answer")
 	finishSkipping(t, tm)
-	waitFor(t, tm, "w write plan.md")
-	send(tm, "w")
-	waitFor(t, tm, "Affected areas") // the detail, on plan.md
+	waitFor(t, tm, "Affected areas") // the detail, on plan.md, with no other key
 	if out := screen(t, tm); strings.Contains(out, "Grill finished") {
 		t.Errorf("still on the Grill:\n%s", out)
 	}
@@ -645,7 +755,9 @@ func TestGrillRetriesTheTurnThatFailed(t *testing.T) {
 	waitFor(t, tm, "rate limited")
 	waitFor(t, tm, "enter retry") // the open Question was skipped
 	pressKey(tm, tea.KeyEnter)
-	waitFor(t, tm, "Grill finished")
+	if turns := waitTurns(t, g, 4); turns[2].Kind != TurnSummary || turns[3].Kind != TurnWritePlan {
+		t.Errorf("turns = %+v", turns)
+	}
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
@@ -680,8 +792,6 @@ func TestGrillWritePlanWithoutSavingIsAnError(t *testing.T) {
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "send answer")
 	finishSkipping(t, tm)
-	waitFor(t, tm, "w write plan.md")
-	pressKey(tm, 'w')
 	waitFor(t, tm, "without saving plan.md")
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)

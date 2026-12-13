@@ -1,6 +1,6 @@
 # BeforeCode Desktop app
 
-The Desktop app reviews plans of a BeforeCode repository (ADR 0026): it opens a clone, lists its plans, shows a plan's Intent and Plan document with an outline, its Discussion (comments, replies, Questions), asks Claude Code about a part of the plan, and approves it with an optional note, the only Gate it offers. It syncs the plans ref with `bfc sync` every 15 s while the window is focused. It reaches plans only by running `bfc … --json`: it runs the `bfc` next to its executable (on macOS also the one beside `bfc-desktop.app`), else the one on `PATH` (ADR 0027).
+The Desktop app reviews plans of a BeforeCode repository (ADR 0027): it opens a clone, lists its plans, shows a plan's Intent and Plan document with an outline, its Discussion (comments, replies, Questions), asks Claude Code about a part of the plan, and approves it with an optional note, the only Gate it offers. It syncs the plans ref with `bfc sync` every 15 s while the window is focused. It reaches plans only by running `bfc … --json`: it runs the `bfc` next to its executable (on macOS also the one beside `bfc-desktop.app`), else the one on `PATH` (ADR 0029).
 
 It is a Wails v3 app with a Svelte + TypeScript frontend, a Go module of its own, built into its own binary `bfc-desktop`. The `bfc` binary does not depend on it.
 

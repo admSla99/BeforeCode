@@ -312,12 +312,20 @@ func (r grillRun) prompt(resumed bool) string {
 		}
 		return p
 	case tui.TurnWritePlan:
-		p := "The Grill of " + id + " is finished. Write its plan.md now: run `bfc prime plan " + id + "` and follow it, without asking the author anything in this turn. " +
-			"Check the document with `bfc edit " + id + " --stdin --check` until it has no problems, then store it once with `bfc edit " + id + " --stdin`."
 		if r.turn.Force {
-			p += " plan.md is already written and the author agreed to replace it, so store it with `bfc edit " + id + " --stdin --force`."
+			// Finishing the Grill is the author's agreement to adapt the
+			// written plan.md (bfc-agh0): the ask-first rule does not apply.
+			return "The Grill of " + id + " is finished, and plan.md is already written: `bfc prime plan " + id + "` shows it. " +
+				"Finishing the Grill is the author's agreement to change it, so do not ask the author anything in this turn: " +
+				"the rule of `bfc prime plan` and the write-plan skill to ask before changing a written plan.md does not apply here. " +
+				"Run `bfc prime plan " + id + "` and follow it to adapt it to the Grill's answers: build on its text and keep every existing `AC-n` and `T-n` ID, " +
+				"so `AC-3` stays `AC-3` and `T-2` stays `T-2`; a removed criterion or Task leaves a gap, and a new one takes the next unused number. " +
+				"Check the document with `bfc edit " + id + " --stdin --check` until it has no problems, then store it once with `bfc edit " + id + " --stdin --force`. " +
+				"End with one line saying plan.md is saved."
 		}
-		return p + " End with one line saying plan.md is saved."
+		return "The Grill of " + id + " is finished. Write its plan.md now: run `bfc prime plan " + id + "` and follow it, without asking the author anything in this turn. " +
+			"Check the document with `bfc edit " + id + " --stdin --check` until it has no problems, then store it once with `bfc edit " + id + " --stdin`. " +
+			"End with one line saying plan.md is saved."
 	}
 	switch {
 	case !resumed && len(r.turn.Answers) > 0:

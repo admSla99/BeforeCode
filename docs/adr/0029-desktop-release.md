@@ -1,10 +1,10 @@
-# ADR 0027: The release ships the Desktop app with bfc beside it
+# ADR 0029: The release ships the Desktop app with bfc beside it
 
-Date: 2026-12-11. Status: accepted. Decided by the maintainer in plan bfc-bmqj. Extends ADR 0026 (the Desktop app) and ADR 0018 (`bfc update`).
+Date: 2026-12-11. Status: accepted. Decided by the maintainer in plan bfc-bmqj. Extends ADR 0027 (the Desktop app) and ADR 0018 (`bfc update`).
 
 ## Context
 
-The Desktop app (`bfc-desktop`, ADR 0026) was in no release: whoever wanted it had to install Go, Node.js and the Wails CLI and build `desktop/`. It also could not work alone: it runs `bfc … --json` and looked for `bfc` only on `PATH`, so it needed a second install, and nothing kept the two at one version. Merging them into one binary is not an option: Wails needs CGO and, on Linux, GTK and WebKitGTK, and `bfc` must stay one static binary that starts on servers, in CI and in agent containers.
+The Desktop app (`bfc-desktop`, ADR 0027) was in no release: whoever wanted it had to install Go, Node.js and the Wails CLI and build `desktop/`. It also could not work alone: it runs `bfc … --json` and looked for `bfc` only on `PATH`, so it needed a second install, and nothing kept the two at one version. Merging them into one binary is not an option: Wails needs CGO and, on Linux, GTK and WebKitGTK, and `bfc` must stay one static binary that starts on servers, in CI and in agent containers.
 
 ## Decision
 

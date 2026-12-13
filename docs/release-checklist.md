@@ -2,7 +2,7 @@
 
 A release is a pushed `v*` tag: `.github/workflows/release.yml` builds the archives and `checksums.txt` with GoReleaser and publishes them. After the workflow is done, check the release by hand. Pre-releases (`v0.3.0-rc.1`) skip step 2, because the scripts and `bfc update` never take them as the latest release.
 
-1. **The release page** lists `bfc_<version>_<os>_<arch>` for linux, darwin and windows on amd64 and arm64 (`.tar.gz`, `.zip` for Windows) and `checksums.txt`, plus `bfc-desktop_<version>_windows_amd64.zip`, `bfc-desktop_<version>_darwin_arm64.zip`, `bfc-desktop_<version>_linux_amd64.tar.gz` and `checksums-desktop.txt` (ADR 0027). A release stuck as a draft means a Desktop job failed: see the workflow run.
+1. **The release page** lists `bfc_<version>_<os>_<arch>` for linux, darwin and windows on amd64 and arm64 (`.tar.gz`, `.zip` for Windows) and `checksums.txt`, plus `bfc-desktop_<version>_windows_amd64.zip`, `bfc-desktop_<version>_darwin_arm64.zip`, `bfc-desktop_<version>_linux_amd64.tar.gz` and `checksums-desktop.txt` (ADR 0029). A release stuck as a draft means a Desktop job failed: see the workflow run.
 2. **The install scripts against the real latest release** (plan bfc-7eck, AC-12). On a Linux or macOS machine without `bfc`:
 
    ```

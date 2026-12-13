@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/tui"
 )
 
@@ -246,7 +247,7 @@ func planSaved(evs []tui.GrillEvent) bool {
 }
 
 // AC-7: the write-plan turn is prompted with bfc prime plan, may use
-// bfc edit, and uses --force only when the author agreed. Only a plan.md
+// bfc edit, and uses --force only with Force (plan.md is written). Only a plan.md
 // that was really stored ends the Grill: it reports PlanSaved and removes
 // the session file.
 func TestGrillTurnWritesThePlan(t *testing.T) {
@@ -277,7 +278,7 @@ func TestGrillTurnWritesThePlan(t *testing.T) {
 		t.Errorf("no PlanSaved after bfc edit stored plan.md: %+v", evs)
 	}
 	if _, prompt := claudeArgs(t, argsFile); !strings.Contains(prompt, "--force") {
-		t.Errorf("with the author's yes the prompt allows --force: %q", prompt)
+		t.Errorf("with Force the prompt stores with --force: %q", prompt)
 	}
 	if _, err := os.Stat(sessionFile(t, dir, id)); !os.IsNotExist(err) {
 		t.Errorf("the session file stays after plan.md was written: %v", err)
@@ -391,6 +392,38 @@ func TestGrillTurnPromptNamesTheRound(t *testing.T) {
 		}
 		if c.not != "" && strings.Contains(prompt, c.not) {
 			t.Errorf("round %d: prompt has %q:\n%s", c.turn.Round, c.not, prompt)
+		}
+	}
+}
+
+// bfc-agh0 AC-5: with Force the write prompt adapts the written plan.md
+// without asking, keeps its AC-n and T-n IDs and stores it with --force;
+// without Force it allows no --force.
+func TestGrillWritePromptAdaptsAWrittenPlanMd(t *testing.T) {
+	t.Parallel()
+	const short = "bfc-ab12"
+	run := grillRun{plan: index.Plan{ShortID: short}}
+	for _, resumed := range []bool{false, true} {
+		run.turn = tui.GrillTurn{Kind: tui.TurnWritePlan, Force: true}
+		p := run.prompt(resumed)
+		for _, want := range []string{
+			"bfc prime plan " + short,
+			"do not ask the author",
+			"does not apply here",
+			"adapt it to the Grill's answers",
+			"keep every existing `AC-n` and `T-n` ID",
+			"bfc edit " + short + " --stdin --check",
+			"bfc edit " + short + " --stdin --force",
+		} {
+			if !strings.Contains(p, want) {
+				t.Errorf("Force prompt (resumed %v) lacks %q:\n%s", resumed, want, p)
+			}
+		}
+
+		run.turn = tui.GrillTurn{Kind: tui.TurnWritePlan}
+		p = run.prompt(resumed)
+		if strings.Contains(p, "--force") || !strings.Contains(p, "without asking the author") {
+			t.Errorf("prompt without Force (resumed %v):\n%s", resumed, p)
 		}
 	}
 }

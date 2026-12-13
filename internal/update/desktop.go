@@ -19,8 +19,8 @@ import (
 	"strings"
 )
 
-// The Desktop app (ADR 0026) is released next to bfc, with the bfc of the
-// same tag beside it (ADR 0027). Installed, it sits in bfc's own directory
+// The Desktop app (ADR 0027) is released next to bfc, with the bfc of the
+// same tag beside it (ADR 0029). Installed, it sits in bfc's own directory
 // and uses that bfc.
 
 // DesktopChecksums is the release asset that lists the SHA-256 of the

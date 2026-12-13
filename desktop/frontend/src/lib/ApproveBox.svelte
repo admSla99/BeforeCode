@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PlanDetail } from "./api";
-  // ApproveBox ends a review: the only Gate of the Desktop app (ADR 0026).
+  // ApproveBox ends a review: the only Gate of the Desktop app (ADR 0027).
   // bfc decides through actions whether the viewer may approve now; the
   // box only follows it.
   let { plan, onapprove }: { plan: PlanDetail; onapprove: (note: string) => Promise<void> } = $props();

@@ -1,6 +1,6 @@
 #!/bin/sh
 # pack.sh writes the Desktop download of a release: the built app with the
-# bfc of the same tag beside it, plus LICENSE and README.md (ADR 0027).
+# bfc of the same tag beside it, plus LICENSE and README.md (ADR 0029).
 #
 #   pack.sh <tag> <goos> <app> <dist> [<out>]
 #

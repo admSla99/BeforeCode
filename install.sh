@@ -8,7 +8,7 @@
 # needs no sudo, edits no shell profile and never calls the GitHub API.
 # With the Desktop option it also installs the Desktop app (bfc-desktop, or
 # bfc-desktop.app on macOS) of the same release next to bfc, checked
-# against checksums-desktop.txt (ADR 0027).
+# against checksums-desktop.txt (ADR 0029).
 #
 # Options, as environment variables (or flags when run as a file):
 #   BFC_VERSION      release tag to install, e.g. v0.1.5 (--version); default: latest
