@@ -40,6 +40,7 @@ type shRun struct {
 	shell string            // sh, or dash
 	env   map[string]string // on top of the process's environment
 	uname string            // fake uname -m output; "" keeps the host's
+	fakes map[string]string // more fake commands on PATH: name -> sh script
 }
 
 // newShRun prepares a run of install.sh against srv with HOME in a new
@@ -67,7 +68,7 @@ func (r *shRun) run(args ...string) result {
 	for k, v := range r.env {
 		env[k] = v
 	}
-	if runtime.GOOS == "windows" || r.uname != "" {
+	if runtime.GOOS == "windows" || r.uname != "" || len(r.fakes) > 0 {
 		machine := r.uname
 		if machine == "" {
 			machine = "x86_64"
@@ -80,6 +81,11 @@ func (r *shRun) run(args ...string) result {
 		script := "#!/bin/sh\ncase \"$1\" in\n  -m) echo " + machine + " ;;\n  *) echo " + system + " ;;\nesac\n"
 		if err := os.WriteFile(filepath.Join(bin, "uname"), []byte(script), 0o755); err != nil {
 			r.t.Fatal(err)
+		}
+		for name, script := range r.fakes {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+				r.t.Fatal(err)
+			}
 		}
 		// The directory goes first on PATH inside sh itself: Git for
 		// Windows' bin\sh.exe launcher puts /usr/bin, with the real uname,

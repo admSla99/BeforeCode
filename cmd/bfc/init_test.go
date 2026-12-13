@@ -64,10 +64,14 @@ func bfcIn(t *testing.T, dir string, args ...string) (string, error) {
 	return out.String(), err
 }
 
+// noConfigDir is a user config directory that does not exist.
+var noConfigDir = filepath.Join(os.TempDir(), "bfc-test-no-config-dir")
+
 // inPlace returns a context in which bfc commands run in dir with the
 // test's environment.
 func inPlace(t *testing.T, dir string) context.Context {
-	return withPlace(context.Background(), place{dir: dir, env: envOf(t)})
+	// No user config directory: bfc doctor does not read the user's real one.
+	return withPlace(context.Background(), place{dir: dir, env: envOf(t), configDir: noConfigDir})
 }
 
 // testEnvs holds, per test, the environment variables that bfc and git get

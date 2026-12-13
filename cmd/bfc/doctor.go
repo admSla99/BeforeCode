@@ -3,13 +3,14 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/doctor"
 )
 
-func newDoctorCmd() *cobra.Command {
+func newDoctorCmd(version string) *cobra.Command {
 	var fix bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
@@ -26,14 +27,18 @@ fetches objects missing from this clone again from the remote, pulls when
 the plans ref is behind or diverged, adds a missing format-version in a new
 commit, and rebuilds the index. It never pushes and never rewrites the plans
 ref. Broken event files and plans without a valid created event are only
-reported.`,
+reported.
+
+It also compares the version of each bfc a Desktop app has used, as the
+app records them in bfc/desktop.json of the user's config directory, with
+this bfc's, and says how to update one that differs.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			wd, err := workDir(cmd)
 			if err != nil {
 				return err
 			}
-			results := doctor.Run(cmd.Context(), wd, fix, extraEnv(cmd)...)
+			results := doctor.Run(cmd.Context(), wd, fix, doctorSelf(cmd, version), extraEnv(cmd)...)
 			if failed := printDoctor(cmd.OutOrStdout(), results, fix); failed > 0 {
 				return fmt.Errorf("%d check(s) failed", failed)
 			}
@@ -80,4 +85,17 @@ func printDoctor(out io.Writer, results []doctor.Result, fix bool) (failed int) 
 		_, _ = fmt.Fprintf(out, "%d failed checks can be repaired with bfc doctor --fix\n", repairable)
 	}
 	return failed
+}
+
+// doctorSelf is the running bfc for bfc doctor.
+func doctorSelf(cmd *cobra.Command, version string) doctor.Self {
+	self := doctor.Self{Version: version}
+	if exe, err := executable(cmd); err == nil {
+		self.Path = exe
+	}
+	self.ConfigDir = placeOf(cmd).configDir
+	if self.ConfigDir == "" {
+		self.ConfigDir, _ = os.UserConfigDir()
+	}
+	return self
 }

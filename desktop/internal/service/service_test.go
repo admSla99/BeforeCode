@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,6 +65,12 @@ func TestBfcStatus(t *testing.T) {
 	st := newService(t, nil, "").Bfc()
 	if st.Found || !strings.Contains(st.Error, "not found") || st.InstallURL == "" {
 		t.Errorf("missing: %+v", st)
+	}
+	// bfc-bmqj AC-2: the window names the places New looked.
+	nf := fmt.Errorf("%w: looked in /Applications, PATH", bfccli.ErrNotFound)
+	st = newService(t, &bfccli.Runner{NotFound: nf}, "").Bfc()
+	if st.Found || st.Error != nf.Error()+"." {
+		t.Errorf("missing with places: %+v", st)
 	}
 }
 
