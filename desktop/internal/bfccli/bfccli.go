@@ -123,6 +123,15 @@ func (e *Error) Error() string {
 	return msg
 }
 
+// command builds every bfc call: bfc at path with args, run in dir, and on
+// Windows without a console window (hideConsole).
+func command(ctx context.Context, path, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Dir = dir
+	hideConsole(cmd)
+	return cmd
+}
+
 // Run runs bfc with args in dir and returns its stdout. A non-zero exit
 // becomes an *Error with bfc's stderr; a run past the timeout is stopped.
 func (r *Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
@@ -135,8 +144,7 @@ func (r *Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, e
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.Path, args...)
-	cmd.Dir = dir
+	cmd := command(ctx, r.Path, dir, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -164,8 +172,7 @@ func (r *Runner) Stream(ctx context.Context, dir string, line func(string), args
 	if r == nil || r.Path == "" {
 		return nil, r.notFound()
 	}
-	cmd := exec.CommandContext(ctx, r.Path, args...)
-	cmd.Dir = dir
+	cmd := command(ctx, r.Path, dir, args...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	pipe, err := cmd.StderrPipe()
