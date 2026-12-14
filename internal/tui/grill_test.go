@@ -361,12 +361,33 @@ func TestGrillEscCancelsTheTurn(t *testing.T) {
 	waitFor(t, tm, "Enter starts the Grill")
 	pressKey(tm, tea.KeyEnter)
 	waitFor(t, tm, "agent is thinking")
-	// The fake agent records its Question as soon as the turn starts.
+	// The screen shows "agent is thinking" as soon as the turn starts, but
+	// the fake agent records its Question later, in the turn's goroutine.
+	// Esc before that ends the turn without a Question, which
+	// TestGrillEscBeforeTheQuestionIsRecorded covers; here Esc comes after.
+	waitAsked(t, g, 1)
 	pressKey(tm, tea.KeyEscape)
 	waitFor(t, tm, "Turn cancelled")
 	waitFor(t, tm, "send answer")
 	waitFor(t, tm, questions[0])
 	finalGolden(t, tm)
+}
+
+// waitAsked waits until the fake agent has recorded at least n Questions.
+func waitAsked(t *testing.T, f *fakeGrill, n int) {
+	t.Helper()
+	count := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.askedCount()
+	}
+	deadline := time.Now().Add(waitLimit)
+	for count() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("waitAsked: %d Questions after %s, want %d", count(), waitLimit, n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // AC-4: Esc in any other state asks the app to return to the plan detail.
