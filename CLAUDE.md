@@ -32,7 +32,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 2. One issue, one branch, one small pull request that says `Closes #<n>`.
 3. Test first. Storage and sync code is tested against temporary git repositories, with a local bare repository as the remote. No network in unit tests.
    Starting git is slow on Windows, so tests run in parallel (`t.Parallel()`) and never change process state: in `cmd/bfc` run commands with `bfcIn` (the directory goes in the command's context, see `cmd/bfc/workdir.go`), set variables with `setEnv`, not `t.Setenv` or `t.Chdir`, and start from a fixture (`newLocalRepo`, `newClone`, `twoClones`, `sharedProject`, `joinedClones`; `copyFixture` makes a new one). In `internal/store` and `internal/index`, pass variables to `store.Open`. A test that must change process state, such as `PATH`, stays serial and says why.
-4. Locally run `go build ./...` and the tests of the packages you changed (`go test ./internal/tui -run Grill`), then review the diff against the issue's acceptance criteria. Do not run the full `go test ./...` or `golangci-lint run` locally: it is slow on Windows, and CI runs both on every pull request. Check the pull request's CI result instead, and fix what fails there.
+4. Locally run `go build ./...` and the tests of the packages you changed (`go test -count=1 ./internal/tui -run Grill`), then review the diff against the issue's acceptance criteria. Do not run the full `go test ./...` or `golangci-lint run` locally: it is slow on Windows, and CI runs both on every pull request. Check the pull request's CI result instead, and fix what fails there.
 5. If the implementation must depart from the issue or from `docs/design.md`, say so in the pull request and update the document in the same pull request. Record a non-obvious decision as an ADR in `docs/adr/`.
 
 Suggested skills (mattpocock/skills): `grilling` for unclear issues, `prototype` for TUI and state-model questions, `tdd` for implementation, `code-review` before a pull request, `domain-modeling` when touching `CONTEXT.md` or ADRs. They come from the user-installed `mattpocock-skills` plugin, not from this repository; see `CONTRIBUTING.md`. If they are missing, say so instead of guessing their content.
@@ -43,24 +43,26 @@ Requires Go 1.27+ and golangci-lint v2 (`go install github.com/golangci/golangci
 
 ```
 go build ./...
-go test ./...
+go test -count=1 ./...
 golangci-lint run
 go run ./cmd/bfc                                          # usage
 go run ./cmd/bfc version                                  # prints "bfc dev"
 go build -ldflags "-X main.version=v0.1.0" ./cmd/bfc      # inject the version
 ```
 
+Run tests with `-count=1`: it turns off the test cache, whose bookkeeping (every file and variable a test reads, checked again after the test binary exits) takes longer than the `cmd/bfc` tests themselves on Windows.
+
 The Desktop app is a separate module in `desktop/` (ADR 0027); see `desktop/README.md`. It needs Node.js 24 and the Wails v3 CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`):
 
 ```
-cd desktop && go test ./... && golangci-lint run --config ../.golangci.yml ./...
+cd desktop && go test -count=1 ./... && golangci-lint run --config ../.golangci.yml ./...
 cd desktop/frontend && npm ci && npm run check && npm test
 cd desktop && wails3 build                                # bin/bfc-desktop
 ```
 
 The CLI uses Cobra (`github.com/spf13/cobra`). Commands live in `cmd/bfc/`.
 
-CI (`.github/workflows/ci.yml`) runs build (also with `CGO_ENABLED=0`) and `go test -race` on Linux and macOS, build and `go test` on Windows, and `golangci-lint` with the linter set in `.golangci.yml` on every pull request and push to `main`. `.github/workflows/release-config.yml` runs `goreleaser check` on `.goreleaser.yaml`, only when `.goreleaser.yaml`, `go.mod`, `cmd/bfc/**` or that workflow change. Pushing a `v*` tag runs `.github/workflows/release.yml`: GoReleaser builds the release binaries as a draft release (the tag becomes `main.version`), the `desktop` job builds the Desktop app on Windows, macOS and Linux and uploads it packed with the tag's `bfc` (`desktop/build/release/pack.sh`), and the `publish` job uploads `checksums-desktop.txt` and publishes the release (ADR 0029). In `ci.yml`, the `desktop` job builds and tests the Desktop app on Linux, macOS and Windows and lints `desktop/`. `.gitattributes` keeps LF line endings on Windows so gofmt passes there too.
+CI (`.github/workflows/ci.yml`) runs build (also with `CGO_ENABLED=0`) and `go test -race` on Linux and macOS, build and `go test` on Windows, every `go test` with `-count=1` (no test cache) and `-timeout 30m`, and `golangci-lint` with the linter set in `.golangci.yml` on every pull request and push to `main`. `.github/workflows/release-config.yml` runs `goreleaser check` on `.goreleaser.yaml`, only when `.goreleaser.yaml`, `go.mod`, `cmd/bfc/**` or that workflow change. Pushing a `v*` tag runs `.github/workflows/release.yml`: GoReleaser builds the release binaries as a draft release (the tag becomes `main.version`), the `desktop` job builds the Desktop app on Windows, macOS and Linux and uploads it packed with the tag's `bfc` (`desktop/build/release/pack.sh`), and the `publish` job uploads `checksums-desktop.txt` and publishes the release (ADR 0029). In `ci.yml`, the `desktop` job builds and tests the Desktop app on Linux, macOS and Windows and lints `desktop/`. `.gitattributes` keeps LF line endings on Windows so gofmt passes there too.
 
 ## Package layout (target)
 

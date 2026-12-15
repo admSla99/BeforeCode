@@ -46,11 +46,13 @@ These skills are for developing BeforeCode. They are different from the skills B
 
    ```
    go build ./...
-   go test ./...
+   go test -count=1 ./...
    golangci-lint run
    ```
 
-   CI runs the same checks on Linux, macOS and Windows. All of them must pass before a pull request can be merged.
+   `-count=1` turns off the test cache: its bookkeeping, which checks every file and variable a test read after the test binary exits, takes longer than the `cmd/bfc` tests themselves on Windows.
+
+   CI runs the same checks on Linux, macOS and Windows, every `go test` with `-count=1` and `-timeout 30m`. All of them must pass before a pull request can be merged.
 5. **Review your own diff against the issue.** Fill in the pull request template: which acceptance criteria are covered, how you tested them, and anything that departs from the issue.
 6. **Departures are documented.** If the implementation must differ from the issue or from `docs/design.md`, say so in the pull request and update the document in the same pull request. Record a non-obvious decision as an ADR in `docs/adr/`.
 

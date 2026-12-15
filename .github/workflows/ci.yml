@@ -32,7 +32,12 @@ jobs:
       - run: go build ./...
         env:
           CGO_ENABLED: "0"
-      - run: go test -race ./...
+      # -count=1 turns off the test cache, which CI never reuses: without it
+      # go test logs every file and variable a test reads and checks them all
+      # after the binary exits, which takes minutes for cmd/bfc (plan
+      # bfc-0wnw). Go's default 10-minute timeout is too short for cmd/bfc
+      # under -race on a slow runner.
+      - run: go test -race -count=1 -timeout 30m ./...
 
   test-windows:
     name: Test (windows-latest)
@@ -48,7 +53,8 @@ jobs:
       # Starting git is slow on Windows; the tests run in parallel and share
       # their setup (#72). cmd/bfc still takes 7 to 10 minutes there, as
       # long as Go's default timeout, so the timeout is set explicitly.
-      - run: go test -timeout 30m ./...
+      # -count=1: no test-cache bookkeeping, see the test job.
+      - run: go test -count=1 -timeout 30m ./...
 
   lint:
     name: Lint
@@ -94,7 +100,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test -count=1 -timeout 30m ./...
       - run: npm ci
         working-directory: desktop/frontend
       - run: npm run check
