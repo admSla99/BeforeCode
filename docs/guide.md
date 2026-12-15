@@ -71,6 +71,8 @@ bfc push                        # shares the plans ref
 
 `bfc` without a command opens the TUI, where the same steps are keys: `n` writes a new plan, and the plan detail offers `e` to edit, `g` for the Grill and `s` to submit.
 
+![The plan detail in the TUI: plan.md of an in-progress plan, with its tabs and the keys it offers](assets/screenshot-plan.png)
+
 ## Join a repository that already uses it
 
 In your clone:
