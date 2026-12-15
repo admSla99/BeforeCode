@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <!-- Source of social-preview.png: the logo of logo-dark.svg and the tagline. README.md in this folder renders it. -->
+  <rect width="1280" height="640" fill="#0d1117"/>
+  <g transform="translate(232 104) scale(2.4)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="6" y="10" width="116" height="100" rx="16" stroke="#e6edf3" stroke-width="7"/>
+    <g fill="#e6edf3" stroke="none">
+      <circle cx="25" cy="28" r="4"/>
+      <circle cx="39" cy="28" r="4"/>
+      <circle cx="53" cy="28" r="4"/>
+    </g>
+    <path d="M22 50 l6 6 l12 -12" stroke="#3fb950" stroke-width="6"/>
+    <path d="M52 50 H104" stroke="#e6edf3" stroke-width="6"/>
+    <path d="M22 70 l6 6 l12 -12" stroke="#3fb950" stroke-width="6"/>
+    <path d="M52 70 H92" stroke="#e6edf3" stroke-width="6"/>
+    <path d="M24 83 l8 7 l-8 7" stroke="#e6edf3" stroke-width="6"/>
+    <path d="M44 97 H60" stroke="#3fb950" stroke-width="6"/>
+    <g stroke="#e6edf3" stroke-width="12">
+      <path d="M162 20 V100"/>
+      <circle cx="186" cy="76" r="24"/>
+      <path d="M236 100 V42 Q236 22 256 22 H264"/>
+      <path d="M222 54 H258"/>
+      <path d="M316.97 59.03 A24 24 0 1 0 316.97 92.97"/>
+    </g>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif" text-anchor="middle">
+    <text x="640" y="490" font-size="60" font-weight="bold" fill="#e6edf3">Plan before code.</text>
+    <text x="640" y="552" font-size="30" fill="#8b949e">Write, approve and share plans for AI coding agents, in Git.</text>
+  </g>
+</svg>
