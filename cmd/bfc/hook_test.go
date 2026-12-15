@@ -100,6 +100,10 @@ func TestHookBlocksAnEditWithoutACurrentPlan(t *testing.T) {
 // approved, with its Short ID.
 func approvedPlan(t *testing.T) (dir, short string) {
 	t.Helper()
+	if !hasEnv(t) {
+		dir, short, _ = copyPlanFixture(t, "approved", buildApproved)
+		return dir, short
+	}
 	dir, short, _ = draftWithPlan(t)
 	mustBfc(t, dir, "submit", short)
 	as(t, dir, janaP)

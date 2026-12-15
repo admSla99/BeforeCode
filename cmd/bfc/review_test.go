@@ -33,10 +33,21 @@ func requireApprovals(t *testing.T, dir, n string) {
 // draftWithPlan creates a plan by ada with a valid plan.md.
 func draftWithPlan(t *testing.T) (dir, short string, id ulid.ULID) {
 	t.Helper()
+	if !hasEnv(t) {
+		return copyPlanFixture(t, "draft", buildDraft)
+	}
 	dir = newLocalRepo(t)
 	short, id = newPlan(t, dir, "Payments")
 	writeRef(t, dir, "plan", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(validPlan)})
 	return dir, short, id
+}
+
+// hasEnv says whether the test set variables with setEnv. The fixtures are
+// built with the process environment only, so a plan-state helper builds
+// the state itself for such a test, as one that sets the commit time with
+// clock needs.
+func hasEnv(t *testing.T) bool {
+	return len(envOf(t)) > 0
 }
 
 // events returns the events of a plan, oldest first.
