@@ -50,6 +50,48 @@ func (s *Store) Entries(ctx context.Context, commit, dir string) ([]Entry, error
 	return entries, nil
 }
 
+// EntriesBeneath returns everything beneath dir in commit, recursively and
+// with the directories included, in git's order (each directory before what
+// is in it, names in byte order), with one git call. Each Entry's Name is its
+// path relative to dir, with "/" between the parts. An empty dir lists the
+// whole tree. A missing dir, or one that is a file, is ErrNotFound.
+func (s *Store) EntriesBeneath(ctx context.Context, commit, dir string) ([]Entry, error) {
+	dir = strings.TrimSuffix(dir, "/")
+	args := []string{"ls-tree", "-r", "-t", "-z", "--full-tree", commit}
+	if dir != "" {
+		args = append(args, "--", dir)
+	}
+	out, err := s.git(ctx, nil, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	found := dir == ""
+	var entries []Entry
+	for _, e := range parseLsTree(out) {
+		if e.name == dir {
+			if e.typ != "tree" {
+				return nil, fmt.Errorf("%w: %s is not a directory", ErrNotFound, dir)
+			}
+			found = true
+			continue
+		}
+		name, ok := strings.CutPrefix(e.name, prefix)
+		if !ok {
+			continue
+		}
+		found = true
+		entries = append(entries, Entry{Name: name, Dir: e.typ == "tree", ID: e.id})
+	}
+	if !found {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, dir)
+	}
+	return entries, nil
+}
+
 // IsAncestor reports whether commit a is an ancestor of commit b, or b
 // itself.
 func (s *Store) IsAncestor(ctx context.Context, a, b string) (bool, error) {
