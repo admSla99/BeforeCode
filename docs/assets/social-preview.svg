@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 640" width="1280" height="640">
+  <!-- Source of social-preview.png: logo.png with the name and the tagline. README.md in this folder renders it. -->
+  <rect width="1280" height="640" fill="#000720"/>
+  <image x="90" y="100" width="440" height="440" xlink:href="logo.png" href="logo.png"/>
+  <g font-family="DejaVu Sans, sans-serif">
+    <text x="590" y="280" font-size="80" font-weight="bold" fill="#e6f9ff">BeforeCode</text>
+    <text x="592" y="350" font-size="42" font-weight="bold" fill="#22e5f5">Plan before code.</text>
+    <rect x="594" y="378" width="72" height="6" rx="3" fill="#f26a1b"/>
+    <text x="592" y="436" font-size="27" fill="#93a4c3">Write, grill, approve and share plans</text>
+    <text x="592" y="474" font-size="27" fill="#93a4c3">for AI coding agents, stored in Git.</text>
+  </g>
+</svg>
