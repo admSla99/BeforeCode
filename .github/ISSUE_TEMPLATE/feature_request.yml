@@ -1,0 +1,31 @@
+name: Feature request
+description: An idea for bfc, the TUI or the Desktop app.
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Some decisions are settled (Go and Bubble Tea, plans in a hidden Git ref, GitHub only, no server); they are listed in [CLAUDE.md](https://github.com/admSla99/BeforeCode/blob/main/CLAUDE.md) with the reasons in [docs/design.md](https://github.com/admSla99/BeforeCode/blob/main/docs/design.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or impossible today, and who runs into it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What would you like bfc to do? Commands, keys or screens are welcome but not required.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways to solve it, or how you work around it today.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
