@@ -224,7 +224,7 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 
 	q := strings.TrimSpace(ana.bfc("", "ask", short, "--to", "ai", "--ref", "plan.md#approach", "-m", "Why Stripe?"))
 	t.Setenv("FAKECLAUDE_EXEC", "CLAUDECODE=1 '"+filepath.ToSlash(realBfc)+"' reply "+q+" -m 'Because the shop already uses it.'")
-	rec := record(ana.s)
+	rec, anaSyncs := record(ana.s), countSyncs(ana.s)
 	if err := ana.s.Answer(ana.dir, short, q); err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +239,8 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 		t.Errorf("question at ben: %+v", m)
 	}
 	ben.message(short, "Because the shop already uses it.")
+	// Ana: the sync after the answer and 1 here.
+	anaSyncs.wait(t, 2)
 }
 
 // bfc-gq0j AC-1, AC-2, AC-4, AC-5 with the real bfc: actions decide the
