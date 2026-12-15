@@ -127,12 +127,30 @@ func NewTheme(dark bool, profile colorprofile.Profile) Theme {
 	t.short = lipgloss.NewStyle().Foreground(cyan)
 	t.you = lipgloss.NewStyle().Foreground(onColor).Background(orange)
 	t.box = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(orange).Padding(0, 1)
+	if !t.hasColors() {
+		// Without colors the selected row and "you" keep reverse video, so
+		// they stay visible.
+		t.selected = lipgloss.NewStyle().Reverse(true)
+		t.you = lipgloss.NewStyle().Reverse(true)
+	}
 	key := lipgloss.NewStyle().Foreground(cyan)
 	t.help = help.Styles{
 		ShortKey: key, ShortDesc: t.dim, ShortSeparator: t.dim, Ellipsis: t.dim,
 		FullKey: key, FullDesc: t.dim, FullSeparator: t.dim,
 	}
 	return t
+}
+
+// Dark says whether the theme is the one for dark terminals.
+func (t Theme) Dark() bool { return t.dark }
+
+// hasColors says whether the theme's profile writes colors.
+func (t Theme) hasColors() bool {
+	switch t.profile {
+	case colorprofile.ANSI, colorprofile.ANSI256, colorprofile.TrueColor:
+		return true
+	}
+	return false
 }
 
 // orDefault returns t, or the dark true color theme when t was never built.

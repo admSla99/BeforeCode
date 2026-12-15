@@ -13,7 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
@@ -303,5 +305,76 @@ func TestThemeWithoutColors(t *testing.T) {
 		if _, none := s.GetForeground().(lipgloss.NoColor); !none {
 			t.Errorf("%s has foreground %v, want none", name, s.GetForeground())
 		}
+	}
+	if !th.selected.GetReverse() || !th.you.GetReverse() {
+		t.Error("without colors the selected row and \"you\" are not in reverse video")
+	}
+	if NewTheme(true, colorprofile.TrueColor).selected.GetReverse() {
+		t.Error("with colors the selected row is in reverse video, want navy on cyan")
+	}
+}
+
+var sgr = regexp.MustCompile(`\x1b\[([0-9;:]*)m`)
+
+// colorCodes returns the SGR sequences of s that set a color.
+func colorCodes(s string) []string {
+	var found []string
+	for _, m := range sgr.FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.FieldsFunc(m[1], func(r rune) bool { return r == ';' || r == ':' }) {
+			n, _ := strconv.Atoi(p)
+			if n == 38 || n == 48 || n == 58 || (n >= 30 && n <= 37) || (n >= 40 && n <= 47) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107) {
+				found = append(found, strconv.Quote(m[0]))
+				break
+			}
+		}
+	}
+	return found
+}
+
+// planListView is the loaded plan list of team() at 80x24 in theme th.
+func planListView(t *testing.T, th Theme) string {
+	t.Helper()
+	m := NewPlanList(team(), th)
+	var model tea.Model = m
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	model, _ = model.Update(m.load())
+	return model.View().Content
+}
+
+// AC-6: under NO_COLOR, whose profile has no colors, the TUI writes no
+// color codes and the selected row is in reverse video.
+func TestNoColorWritesNoColorCodes(t *testing.T) {
+	t.Parallel()
+	colored := planListView(t, NewTheme(true, colorprofile.TrueColor))
+	if len(colorCodes(colored)) == 0 {
+		t.Fatalf("the true color plan list has no color codes: the check finds nothing\n%q", colored)
+	}
+	plain := planListView(t, NewTheme(true, colorprofile.Ascii))
+	if codes := colorCodes(plain); len(codes) > 0 {
+		t.Errorf("without colors the plan list writes color codes %v", codes)
+	}
+	if !strings.Contains(plain, "\x1b[7m") {
+		t.Errorf("without colors the selected row is not in reverse video:\n%q", plain)
+	}
+}
+
+// AC-4: the theme is chosen before the program starts; a background
+// reported later does not change it.
+func TestAppKeepsItsTheme(t *testing.T) {
+	t.Parallel()
+	f := newFakeTeam()
+	for _, dark := range []bool{true, false} {
+		app := NewApp(f, f, AppOptions{Interval: time.Hour, Theme: NewTheme(dark, colorprofile.TrueColor)})
+		other := lipgloss.Color("#ffffff")
+		if !dark {
+			other = lipgloss.Color("#000000")
+		}
+		model, _ := app.Update(tea.BackgroundColorMsg{Color: other})
+		if got := model.(App).opts.Theme; got.Dark() != dark {
+			t.Errorf("dark theme %v became %v after the terminal reported %s", dark, got.Dark(), hexOf(other))
+		}
+	}
+	if !NewApp(f, f, AppOptions{Interval: time.Hour}).opts.Theme.Dark() {
+		t.Error("without a theme the app is not dark")
 	}
 }
