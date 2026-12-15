@@ -31,6 +31,38 @@ func calls(t *testing.T, dir string) []string {
 	return out
 }
 
+// syncCounter counts the syncs a Service finished, through SetSyncEmitter.
+type syncCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func countSyncs(s *Service) *syncCounter {
+	c := &syncCounter{}
+	SetSyncEmitter(s, func(SyncResult) { c.mu.Lock(); c.n++; c.mu.Unlock() })
+	return c
+}
+
+// wait waits until n syncs have finished. A write and an Approval start a
+// sync in the background; a test waits for it before it returns, so that
+// bfc no longer writes into a directory that t.TempDir is removing.
+func (c *syncCounter) wait(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		c.mu.Lock()
+		got := c.n
+		c.mu.Unlock()
+		if got >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d syncs finished, want %d", got, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 const written = `{"id":"01NEW","author":{"name":"Ada","email":"ada@example.com"},"at":"2026-12-09T10:00:00Z","ref":"plan.md#approach","options":[],"recommended":null,"body":"Looks right."}`
 
 // AC-4: a comment on a heading runs bfc comment with that ref and no --to.
@@ -40,6 +72,7 @@ func TestCommentRunsBfcComment(t *testing.T) {
 	writeFile(t, repo, "comment.json", written)
 	writeFile(t, repo, "sync.json", "pull     up to date with origin\n")
 	s := newService(t, &bfccli.Runner{Path: fakeBfc}, "")
+	syncs := countSyncs(s)
 	m, err := s.Comment(repo, "bfc-1aaa", "plan.md#approach", "Looks right.")
 	if err != nil || m.ID != "01NEW" || m.Ref != "plan.md#approach" {
 		t.Fatalf("comment: %+v, %v", m, err)
@@ -47,6 +80,7 @@ func TestCommentRunsBfcComment(t *testing.T) {
 	if _, err := s.Comment(repo, "bfc-1aaa", "", "Whole plan."); err != nil {
 		t.Fatal(err)
 	}
+	syncs.wait(t, 2)
 	want := []string{"comment|bfc-1aaa|--ref|plan.md#approach|-m|Looks right.|--json", "comment|bfc-1aaa|-m|Whole plan.|--json"}
 	if got := calls(t, repo); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls %q", got)
@@ -61,6 +95,7 @@ func TestReplyAndAskRunBfc(t *testing.T) {
 	writeFile(t, repo, "ask.json", written)
 	writeFile(t, repo, "sync.json", "")
 	s := newService(t, &bfccli.Runner{Path: fakeBfc}, "")
+	syncs := countSyncs(s)
 	for _, f := range []func() error{
 		func() error { _, err := s.Reply(repo, "01Q", nil, "Yes."); return err },
 		func() error {
@@ -77,6 +112,7 @@ func TestReplyAndAskRunBfc(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	syncs.wait(t, 4)
 	want := []string{
 		"reply|01Q|-m|Yes.|--json",
 		"reply|01Q|--to|ben@example.com,cy@example.com|-m|Ben?|--json",

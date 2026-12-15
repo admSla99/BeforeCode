@@ -128,6 +128,7 @@ func twoClones(t *testing.T) (ana, ben *clone, short string) {
 func TestDiscussionInTwoClones(t *testing.T) {
 	t.Parallel()
 	ana, ben, short := twoClones(t)
+	anaSyncs, benSyncs := countSyncs(ana.s), countSyncs(ben.s)
 
 	// AC-4: a comment on a heading, no addressee, seen by the other clone.
 	c, err := ana.s.Comment(ana.dir, short, "plan.md#approach", "Why Stripe?")
@@ -186,6 +187,9 @@ func TestDiscussionInTwoClones(t *testing.T) {
 	ana.sync()
 	ben.sync()
 	ben.message(short, "Written offline.")
+	// Ana: 3 writes in the background, 4 syncs here; Ben: 1 and 3.
+	anaSyncs.wait(t, 7)
+	benSyncs.wait(t, 4)
 }
 
 // bfc-x8ak AC-3: the turn runs the real bfc answer (with the fake Claude
@@ -243,6 +247,7 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 func TestApproveInTwoClones(t *testing.T) {
 	t.Parallel()
 	ana, ben, short := twoClones(t)
+	benSyncs := countSyncs(ben.s)
 	ana.bfc("", "submit", short)
 	ana.sync()
 	ben.sync()
@@ -293,4 +298,6 @@ func TestApproveInTwoClones(t *testing.T) {
 		t.Errorf("at ana: %s %v", p.State, p.Approvers)
 	}
 	ana.message(short, "Looks good.")
+	// Ben: the Approval's sync in the background and 4 syncs here.
+	benSyncs.wait(t, 5)
 }
