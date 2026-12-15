@@ -48,12 +48,17 @@ func turnsOf(t *testing.T, turns string) []string {
 	return strings.Fields(string(data))
 }
 
-// checkLogs are the logs of the check turns run in dir.
+// checkLogs are the file names of the logs of the check turns run in dir.
+// Only the names are compared: on Windows the test's temporary directory
+// may be a short 8.3 path (RUNNER~1) while bfc prints git's long one.
 func checkLogs(t *testing.T, dir string) []string {
 	t.Helper()
 	logs, err := filepath.Glob(filepath.Join(dir, ".git", "beforecode", "check", "*.log"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for i, l := range logs {
+		logs[i] = filepath.Base(l)
 	}
 	return logs
 }
@@ -229,7 +234,7 @@ func TestCheckRunJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	logs := checkLogs(t, dir)
-	if got[0].PR != 7 || len(logs) != 1 || got[0].Log != logs[0] || !strings.Contains(got[0].Result, toolResult) || got[0].Error != "" {
+	if got[0].PR != 7 || len(logs) != 1 || filepath.Base(got[0].Log) != logs[0] || !strings.Contains(got[0].Result, toolResult) || got[0].Error != "" {
 		t.Errorf("check = %+v, logs %q", got[0], logs)
 	}
 
