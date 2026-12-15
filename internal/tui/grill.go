@@ -210,6 +210,7 @@ type GrillScreen struct {
 	grill   Grill
 	shortID string
 	keys    grillKeys
+	th      Theme
 	help    help.Model
 	width   int
 	height  int
@@ -253,8 +254,9 @@ type GrillScreen struct {
 }
 
 // NewGrill returns the Grill screen of the plan with this Short ID.
-func NewGrill(grill Grill, shortID string) GrillScreen {
-	return GrillScreen{grill: grill, shortID: shortID, keys: newGrillKeys(), help: help.New(), width: 80, height: 24}
+func NewGrill(grill Grill, shortID string, th Theme) GrillScreen {
+	th = th.orDefault()
+	return GrillScreen{grill: grill, shortID: shortID, keys: newGrillKeys(), th: th, help: th.newHelp(), width: 80, height: 24}
 }
 
 // GrillChangedMsg reports that the Grill wrote to the plan: a Question or an
@@ -724,7 +726,7 @@ func (m GrillScreen) View() tea.View {
 	if !m.loaded || m.loadErr != nil {
 		text := "Loading " + m.shortID + "…"
 		if m.loadErr != nil {
-			text = styleError.Render(m.loadErr.Error())
+			text = m.th.err.Render(m.loadErr.Error())
 		}
 		lines := pad([]string{truncate(text, m.width)}, max(m.height-1, 1))
 		lines = append(lines, truncate(m.help.ShortHelpView([]key.Binding{m.keys.Cancel, m.keys.Quit}), m.width))
@@ -740,7 +742,7 @@ func (m GrillScreen) View() tea.View {
 			answered++
 		}
 	}
-	body = append(body, styleDim.Render(fmt.Sprintf("── answered (%d) ──", answered)))
+	body = append(body, m.th.dim.Render(fmt.Sprintf("── answered (%d) ──", answered)))
 	body = append(body, tail(m.history(w), max(rows-len(body), 0))...)
 	lines := append([]string{m.header(), ""}, pad(body, rows)...)
 	lines = append(lines, foot...)
@@ -766,8 +768,8 @@ func (m GrillScreen) header() string {
 	default:
 		count = fmt.Sprintf("round %d/%d", max(m.snap.lastRound(), 1), limit)
 	}
-	return styleTitle.Render("Grill") + "  " + m.snap.ShortID + " " + m.snap.Title + "  " +
-		styleDim.Render(string(m.snap.State)+" · "+count)
+	return m.th.heading.Render("Grill") + "  " + m.snap.ShortID + " " + m.snap.Title + "  " +
+		m.th.dim.Render(string(m.snap.State)+" · "+count)
 }
 
 // focus is the large part on top: the agent's streaming text, the open
@@ -781,7 +783,7 @@ func (m GrillScreen) focus(w int) []string {
 		if len(open) == 1 {
 			text = "1 Question is open. Finishing skips it, so it no longer blocks approval:"
 		}
-		lines := []string{styleTitle.Render("Finish the Grill?"), text, ""}
+		lines := []string{m.th.title.Render("Finish the Grill?"), text, ""}
 		for _, o := range open {
 			lines = append(lines, "  "+oneLine(o.Text))
 		}
@@ -796,31 +798,31 @@ func (m GrillScreen) focus(w int) []string {
 		}
 		var lines []string
 		if m.turn.Kind == TurnWritePlan && m.summary != "" {
-			lines = append([]string{styleTitle.Render("Summary")}, wrap(m.summary, w)...)
+			lines = append([]string{m.th.title.Render("Summary")}, wrap(m.summary, w)...)
 			lines = append(lines, "")
 		}
-		lines = append(lines, styleWarn.Render(head))
+		lines = append(lines, m.th.warn.Render(head))
 		if m.tool != "" {
-			lines = append(lines, styleDim.Render("› "+oneLine(m.tool)))
+			lines = append(lines, m.th.dim.Render("› "+oneLine(m.tool)))
 		}
 		return append(lines, wrap(m.stream, w)...)
 	case m.phase == phaseEnded:
-		return append([]string{styleTitle.Render("Summary")}, wrap(m.summary, w)...)
+		return append([]string{m.th.title.Render("Summary")}, wrap(m.summary, w)...)
 	case m.phase == phaseError && strings.TrimSpace(m.stream) != "":
-		return append([]string{styleTitle.Render("Claude wrote")}, wrap(m.stream, w)...)
+		return append([]string{m.th.title.Render("Claude wrote")}, wrap(m.stream, w)...)
 	case m.phase == phaseNothingLeft:
-		lines := []string{styleTitle.Render("Nothing left to ask")}
+		lines := []string{m.th.title.Render("Nothing left to ask")}
 		lines = append(lines, wrap(m.stream, w)...)
 		return append(lines, "", "f finishes the Grill with a summary; Enter asks for another round.")
 	case m.phase == phaseLimit:
 		return []string{
-			styleTitle.Render("Round limit reached"),
+			m.th.title.Render("Round limit reached"),
 			fmt.Sprintf("All %d rounds are asked and answered. f finishes the Grill with a summary.", core.MaxGrillRounds),
 		}
 	case q != nil:
 		n := m.handled + len(m.snap.openQuestions())
 		title := fmt.Sprintf("Question %d of %d open", min(m.handled+1, n), n)
-		lines := append([]string{styleTitle.Render(title)}, wrap(q.Text, w)...)
+		lines := append([]string{m.th.title.Render(title)}, wrap(q.Text, w)...)
 		if len(q.Options) == 0 {
 			return lines
 		}
@@ -835,7 +837,7 @@ func (m GrillScreen) focus(w int) []string {
 			}
 			mark := "  "
 			if m.choosing() && i == m.cursor {
-				mark, o = styleAccent.Render("› "), styleAccent.Render(o)
+				mark, o = m.th.accent.Render("› "), m.th.accent.Render(o)
 			}
 			lines = append(lines, mark+o)
 		}
@@ -858,10 +860,10 @@ func (m GrillScreen) history(w int) []string {
 		}
 		n++
 		out = append(out, truncate(fmt.Sprintf("%d. %s", n, oneLine(q.Text)), w),
-			truncate(styleOK.Render("   → "+oneLine(q.Answer)), w))
+			truncate(m.th.ok.Render("   → "+oneLine(q.Answer)), w))
 	}
 	for _, c := range m.snap.Others {
-		out = append(out, truncate(styleWarn.Render(c.Who+": ")+oneLine(c.Text), w))
+		out = append(out, truncate(m.th.warn.Render(c.Who+": ")+oneLine(c.Text), w))
 	}
 	return out
 }
@@ -869,18 +871,18 @@ func (m GrillScreen) history(w int) []string {
 func (m GrillScreen) footer() []string {
 	var lines []string
 	if m.notice != "" {
-		style := styleWarn
+		style := m.th.warn
 		if m.failed {
-			style = styleError
+			style = m.th.err
 		}
 		lines = append(lines, style.Render(m.notice))
 	}
 	switch {
 	case m.finishing:
 	case m.phase == phaseWaiting && m.typing:
-		lines = append(lines, styleAccent.Render("› ")+m.input+"▌")
+		lines = append(lines, m.th.accent.Render("› ")+m.input+"▌")
 	case m.phase == phaseSaving:
-		lines = append(lines, styleAccent.Render("› ")+m.input+styleDim.Render("  (saving…)"))
+		lines = append(lines, m.th.accent.Render("› ")+m.input+m.th.dim.Render("  (saving…)"))
 	}
 	return append(lines, m.statusBar(), m.help.ShortHelpView(m.helpKeys()))
 }
@@ -911,7 +913,7 @@ func (m GrillScreen) statusBar() string {
 	right := " " + m.syncText + " "
 	left = truncate(left, max(m.width-lipgloss.Width(right), 1))
 	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 0)
-	return styleSelected.Render(truncate(left+strings.Repeat(" ", gap)+right, m.width))
+	return m.th.selected.Render(truncate(left+strings.Repeat(" ", gap)+right, m.width))
 }
 
 // helpKeys lists the keys valid now.

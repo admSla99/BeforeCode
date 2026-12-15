@@ -71,6 +71,9 @@ type AppOptions struct {
 	// WatchInterval is the time between two reads of the tip;
 	// DefaultWatchInterval when zero.
 	WatchInterval time.Duration
+	// Theme is the TUI's colors (theme.go); the dark true color theme
+	// when it was never built with NewTheme.
+	Theme Theme
 }
 
 // DefaultWatchInterval is the time between two reads of the Plans ref's
@@ -92,9 +95,10 @@ func NewApp(plans Plans, syncer Syncer, opts AppOptions) App {
 	if opts.WatchInterval <= 0 {
 		opts.WatchInterval = DefaultWatchInterval
 	}
+	opts.Theme = opts.Theme.orDefault()
 	return App{
 		plans: plans, syncer: syncer, opts: opts, now: time.Now,
-		inbox: NewInbox(plans), list: NewPlanList(plans), sync: newSyncState(opts.Local),
+		inbox: NewInbox(plans, opts.Theme), list: NewPlanList(plans, opts.Theme), sync: newSyncState(opts.Local),
 	}
 }
 
@@ -331,7 +335,7 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sync, start = m.sync.localChange()
 		}
 	case openPlanMsg:
-		d := NewPlanDetail(m.plans, msg.shortID)
+		d := NewPlanDetail(m.plans, msg.shortID, m.opts.Theme)
 		d.canGrill = m.opts.Grill != nil
 		d.implement, d.run, d.thread = m.opts.Implement, m.run, m.opts.Thread
 		d.canCheck, d.check = m.opts.Checker != nil, m.check
@@ -343,7 +347,7 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.opts.Grill == nil {
 			return m, nil
 		}
-		g := NewGrill(m.opts.Grill, msg.shortID)
+		g := NewGrill(m.opts.Grill, msg.shortID, m.opts.Theme)
 		next, _ := g.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		g = next.(GrillScreen)
 		m.grill = &g
@@ -524,11 +528,11 @@ func (m App) View() tea.View {
 	line := ""
 	switch {
 	case m.askQuit:
-		line = styleWarn.Render("A run of "+m.run.shortID+" is going; quit and stop it?") + "  " +
-			styleDim.Render("(enter: quit, esc: keep it running)")
+		line = m.opts.Theme.warn.Render("A run of "+m.run.shortID+" is going; quit and stop it?") + "  " +
+			m.opts.Theme.dim.Render("(enter: quit, esc: keep it running)")
 	case m.stopping:
-		line = styleWarn.Render("Stopping the run of "+m.run.shortID+"; bfc quits when it has ended") + "  " +
-			styleDim.Render("(ctrl+c: quit now)")
+		line = m.opts.Theme.warn.Render("Stopping the run of "+m.run.shortID+"; bfc quits when it has ended") + "  " +
+			m.opts.Theme.dim.Render("(ctrl+c: quit now)")
 	}
 	if line != "" {
 		lines := strings.Split(v.Content, "\n")
@@ -547,15 +551,15 @@ func (m App) screenView() tea.View {
 	}
 	if m.detail != nil {
 		d := *m.detail
-		d.syncText, d.syncHint, d.run = m.sync.label(m.now()), m.sync.hint(), m.run
+		d.syncText, d.syncHint, d.run = m.sync.label(m.now()), m.sync.hint(m.opts.Theme), m.run
 		return d.View()
 	}
 	if !m.onList {
 		in := m.inbox
-		in.syncText, in.syncHint = m.sync.label(m.now()), m.sync.hint()
+		in.syncText, in.syncHint = m.sync.label(m.now()), m.sync.hint(m.opts.Theme)
 		return in.View()
 	}
 	l := m.list
-	l.syncText, l.syncHint = m.sync.label(m.now()), m.sync.hint()
+	l.syncText, l.syncHint = m.sync.label(m.now()), m.sync.hint(m.opts.Theme)
 	return l.View()
 }

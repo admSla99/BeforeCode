@@ -205,7 +205,7 @@ func (f *fakeGrill) recordedTurns() []GrillTurn {
 // newGrillModel starts the Grill screen of bfc-5v7x in an 80x24 terminal.
 func newGrillModel(t *testing.T, g *fakeGrill) *teatest.TestModel {
 	t.Helper()
-	return newTestModel(t, NewGrill(g, "bfc-5v7x"), 80, 24)
+	return newTestModel(t, NewGrill(g, "bfc-5v7x", testTheme), 80, 24)
 }
 
 // finishSkipping finishes from the answer line and confirms skipping the
@@ -393,7 +393,7 @@ func waitAsked(t *testing.T, f *fakeGrill, n int) {
 // AC-4: Esc in any other state asks the app to return to the plan detail.
 func TestGrillEscLeaves(t *testing.T) {
 	t.Parallel()
-	m := NewGrill(newFakeGrill(), "bfc-5v7x")
+	m := NewGrill(newFakeGrill(), "bfc-5v7x", testTheme)
 	next, _ := m.Update(m.load(0)())
 	_, cmd := next.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if cmd == nil {
@@ -817,7 +817,7 @@ func TestGrillWritePlanWithoutSavingIsAnError(t *testing.T) {
 // edit, so the app syncs and shows it.
 func TestGrillLateEscStillReportsTheSavedPlan(t *testing.T) {
 	t.Parallel()
-	m := NewGrill(newFakeGrill(), "bfc-5v7x")
+	m := NewGrill(newFakeGrill(), "bfc-5v7x", testTheme)
 	m.loaded, m.phase, m.turn = true, phaseWriting, GrillTurn{Kind: TurnWritePlan}
 	m.cancel = func() {}
 	next, _ := m.Update(grillEventMsg{ev: GrillEvent{PlanSaved: true}})
@@ -834,7 +834,7 @@ func TestGrillLateEscStillReportsTheSavedPlan(t *testing.T) {
 // AC-4: ctrl+c during a turn stops the agent and quits once it has ended.
 func TestGrillCtrlCStopsTheTurnFirst(t *testing.T) {
 	t.Parallel()
-	m := NewGrill(newFakeGrill(), "bfc-5v7x")
+	m := NewGrill(newFakeGrill(), "bfc-5v7x", testTheme)
 	cancelled := false
 	m.loaded, m.phase, m.turn = true, phaseThinking, GrillTurn{Kind: TurnAsk}
 	m.cancel = func() { cancelled = true }

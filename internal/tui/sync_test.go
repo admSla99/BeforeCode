@@ -77,12 +77,12 @@ func TestSyncOfflineKeepsCountingAndRetries(t *testing.T) {
 	if got := s.label(t0); got != "○ offline · 2 changes waiting" {
 		t.Errorf("label = %q", got)
 	}
-	if got := s.hint(); got != "Offline: Could not resolve host: github.com" {
+	if got := s.hint(testTheme); got != "Offline: Could not resolve host: github.com" {
 		t.Errorf("hint = %q", got)
 	}
 	s = step(t, s, tick, true)
 	s = step(t, s, done(ok), false)
-	if s.status != statusSynced || s.unpushed != 0 || s.message != "" || s.hint() != "" {
+	if s.status != statusSynced || s.unpushed != 0 || s.message != "" || s.hint(testTheme) != "" {
 		t.Errorf("back online: %+v", s)
 	}
 }
@@ -93,7 +93,7 @@ func TestSyncConflictStaysUntilASyncSucceeds(t *testing.T) {
 	if got := s.label(t0); got != "✗ conflict in plan.md" {
 		t.Errorf("label = %q", got)
 	}
-	if got := s.hint(); got != "Conflict: nothing was committed. Run bfc pull --keep local or --keep remote." {
+	if got := s.hint(testTheme); got != "Conflict: nothing was committed. Run bfc pull --keep local or --keep remote." {
 		t.Errorf("hint = %q", got)
 	}
 	s = step(t, s, tick, true)
@@ -153,10 +153,10 @@ func TestSyncRetryKeepsOfflineAndConflictVisible(t *testing.T) {
 	for _, r := range []SyncResult{offline, conflict} {
 		s := step(t, newSyncState(false), change, true)
 		s = step(t, s, done(r), false)
-		label, hint := s.label(t0), s.hint()
+		label, hint := s.label(t0), s.hint(testTheme)
 		s = step(t, s, tick, true)
-		if s.label(t0) != label || s.hint() != hint {
-			t.Errorf("during the retry: %q / %q, want %q / %q", s.label(t0), s.hint(), label, hint)
+		if s.label(t0) != label || s.hint(testTheme) != hint {
+			t.Errorf("during the retry: %q / %q, want %q / %q", s.label(t0), s.hint(testTheme), label, hint)
 		}
 		s = step(t, s, done(ok), false)
 		if s.status != statusSynced {

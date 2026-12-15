@@ -51,6 +51,7 @@ const (
 type PlanList struct {
 	plans  Plans
 	keys   listKeys
+	th     Theme
 	help   help.Model
 	width  int
 	height int
@@ -72,8 +73,9 @@ type PlanList struct {
 
 // NewPlanList returns the plan list screen. It loads the plans when the
 // program starts.
-func NewPlanList(plans Plans) PlanList {
-	return PlanList{plans: plans, keys: newListKeys(), help: help.New()}
+func NewPlanList(plans Plans, th Theme) PlanList {
+	th = th.orDefault()
+	return PlanList{plans: plans, keys: newListKeys(), th: th, help: th.newHelp()}
 }
 
 // openPlanMsg asks the app to show the detail of a plan.
@@ -254,9 +256,9 @@ func (m PlanList) header() string {
 	case m.typing == typingSearch:
 		search += "▌"
 	case search == "":
-		search = styleDim.Render("(/ to search)")
+		search = m.th.dim.Render("(/ to search)")
 	}
-	left := styleTitle.Render("BeforeCode · plans") + "   state: " + stateFilters[m.filterAt].name + "   search: " + search
+	left := m.th.heading.Render("BeforeCode · plans") + "   state: " + stateFilters[m.filterAt].name + "   search: " + search
 	return withSyncText(left, m.syncText, m.width)
 }
 
@@ -274,13 +276,13 @@ func withSyncText(left, syncText string, width int) string {
 func (m PlanList) footer() []string {
 	var lines []string
 	if m.typing == typingTitle {
-		lines = append(lines, "New plan title: "+m.planTitle+"▌  "+styleDim.Render("(enter: open the editor, esc: cancel)"))
+		lines = append(lines, "New plan title: "+m.planTitle+"▌  "+m.th.dim.Render("(enter: open the editor, esc: cancel)"))
 	}
 	if m.status != "" {
-		lines = append(lines, styleError.Render(m.status))
+		lines = append(lines, m.th.err.Render(m.status))
 	}
 	if m.syncHint != "" {
-		lines = append(lines, styleError.Render(m.syncHint))
+		lines = append(lines, m.th.err.Render(m.syncHint))
 	}
 	return append(lines, m.help.View(m.keys))
 }
@@ -295,7 +297,7 @@ func (m PlanList) body() ([]string, int) {
 	case errors.As(m.loadErr, &nse):
 		return notSetUp(nse.Advice, m.width), 0
 	case m.loadErr != nil:
-		return []string{styleError.Render("  " + m.loadErr.Error())}, 0
+		return []string{m.th.err.Render("  " + m.loadErr.Error())}, 0
 	case len(m.all) == 0:
 		return []string{
 			"  No plans yet.",
@@ -324,22 +326,22 @@ func (m PlanList) body() ([]string, int) {
 		if done {
 			name = "CLOSED OR DONE"
 		}
-		lines = append(lines, stateStyle(st).Bold(true).Render(fmt.Sprintf("%s (%d)", name, n)))
+		lines = append(lines, m.th.state(st).Bold(true).Render(fmt.Sprintf("%s (%d)", name, n)))
 		for _, p := range vis[i : i+n] {
 			title := "  " + p.Title
 			if i == m.cursor {
-				title = styleSelected.Render("▶ " + p.Title)
+				title = m.th.selected.Render("▶ " + p.Title)
 				focus = len(lines) + 1 // keep the second line in view too
 			}
 			author := p.Author
 			if author == "" {
 				author = "-"
 			}
-			facts := styleDim.Render(p.ShortID + " · ")
+			facts := m.th.dim.Render(p.ShortID + " · ")
 			if mark := mergeMark(p); mark != "" {
-				facts += styleOK.Render(mark) + styleDim.Render(" · ")
+				facts += m.th.ok.Render(mark) + m.th.dim.Render(" · ")
 			}
-			lines = append(lines, title, "  "+facts+styleDim.Render(author+" · "+formatTime(p.LastActivity)))
+			lines = append(lines, title, "  "+facts+m.th.dim.Render(author+" · "+formatTime(p.LastActivity)))
 			i++
 		}
 	}

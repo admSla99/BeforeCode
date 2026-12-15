@@ -157,7 +157,7 @@ func run(t *testing.T, plans Plans, w, h int, want string, keys ...string) strin
 // then, for results that arrive asynchronously.
 func runUntil(t *testing.T, plans Plans, w, h int, want, then string, keys ...string) string {
 	t.Helper()
-	tm := newTestModel(t, NewPlanList(plans), w, h)
+	tm := newTestModel(t, NewPlanList(plans, testTheme), w, h)
 	waitFor(t, tm, want)
 	for _, k := range keys {
 		tm.Send(press(k))
@@ -302,7 +302,7 @@ func TestPlanListScrollsToTheSelection(t *testing.T) {
 }
 
 func TestPlanListAdaptsToResize(t *testing.T) {
-	tm := newTestModel(t, NewPlanList(team()), 80, 24)
+	tm := newTestModel(t, NewPlanList(team(), testTheme), 80, 24)
 	waitFor(t, tm, "IN-REVIEW")
 	tm.Send(tea.WindowSizeMsg{Width: 40, Height: 10})
 	if err := tm.Quit(); err != nil {
@@ -338,7 +338,7 @@ func TestPlanListFitsIn80x24(t *testing.T) {
 func TestPlanListQuits(t *testing.T) {
 	for _, k := range []string{"q", "ctrl+c"} {
 		t.Run(k, func(t *testing.T) {
-			tm := newTestModel(t, NewPlanList(team()), 0, 0)
+			tm := newTestModel(t, NewPlanList(team(), testTheme), 0, 0)
 			waitFor(t, tm, "IN-REVIEW")
 			tm.Send(press(k))
 			tm.WaitFinished(t, teatest.WithFinalTimeout(waitLimit))
@@ -350,7 +350,7 @@ func TestPlanListQuits(t *testing.T) {
 func TestPlanListCtrlCQuitsWhileTyping(t *testing.T) {
 	for _, start := range []string{"/", "n"} {
 		t.Run(start, func(t *testing.T) {
-			tm := newTestModel(t, NewPlanList(team()), 0, 0)
+			tm := newTestModel(t, NewPlanList(team(), testTheme), 0, 0)
 			waitFor(t, tm, "IN-REVIEW")
 			tm.Send(press(start))
 			tm.Send(press("x"))

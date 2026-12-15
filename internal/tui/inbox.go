@@ -25,6 +25,7 @@ import (
 type Inbox struct {
 	plans  Plans
 	keys   inboxKeys
+	th     Theme
 	help   help.Model
 	width  int
 	height int
@@ -48,8 +49,9 @@ type Inbox struct {
 }
 
 // NewInbox returns the Inbox screen. It loads when the program starts.
-func NewInbox(plans Plans) Inbox {
-	return Inbox{plans: plans, keys: newInboxKeys(), help: help.New()}
+func NewInbox(plans Plans, th Theme) Inbox {
+	th = th.orDefault()
+	return Inbox{plans: plans, keys: newInboxKeys(), th: th, help: th.newHelp()}
 }
 
 type inboxLoadedMsg struct {
@@ -131,16 +133,16 @@ func (m Inbox) sections() []inboxSection {
 	var ready []inboxLine
 	for _, f := range w.Findings {
 		key := fmt.Sprintf("finding %s %d %s %s", f.ShortID, f.Finding.PR, f.Finding.Criterion, f.Finding.OutOfScope)
-		l := item(key, f.ShortID, "", fmt.Sprintf("Finding   %s  PR #%d  %s", styleShort.Render(f.ShortID), f.Finding.PR, f.Finding.Text()))
+		l := item(key, f.ShortID, "", fmt.Sprintf("Finding   %s  PR #%d  %s", m.th.short.Render(f.ShortID), f.Finding.PR, f.Finding.Text()))
 		l.item.check, l.item.pr, l.item.findings = f.Finding.Check.String(), f.Finding.PR, perCheck[f.Finding.Check]
 		ready = append(ready, l)
 	}
 	for _, r := range w.Reviews {
-		ready = append(ready, item("review "+r.ShortID, r.ShortID, "", "Review    "+styleShort.Render(r.ShortID)+"  "+r.Title))
+		ready = append(ready, item("review "+r.ShortID, r.ShortID, "", "Review    "+m.th.short.Render(r.ShortID)+"  "+r.Title))
 	}
 	for _, q := range w.Questions {
 		ready = append(ready, item("question "+q.Message.ID.String(), q.ShortID, "",
-			fmt.Sprintf("Question  %s  from %s: %s", styleShort.Render(q.ShortID), q.Message.Author.Email, firstLine(q.Message.Body))))
+			fmt.Sprintf("Question  %s  from %s: %s", m.th.short.Render(q.ShortID), q.Message.Author.Email, firstLine(q.Message.Body))))
 	}
 
 	var yours []inboxLine
@@ -151,7 +153,7 @@ func (m Inbox) sections() []inboxSection {
 	var agent []inboxLine
 	for _, r := range work.Ready {
 		agent = append(agent, item("ready "+r.ShortID+" "+r.Task.ID, r.ShortID, r.Task.ID,
-			styleShort.Render(r.ShortID)+"  "+r.Task.ID+"  "+oneLine(r.Task.Text)))
+			m.th.short.Render(r.ShortID)+"  "+r.Task.ID+"  "+oneLine(r.Task.Text)))
 	}
 
 	var paused []inboxLine
@@ -161,7 +163,7 @@ func (m Inbox) sections() []inboxSection {
 			by += " · " + p.Note
 		}
 		paused = append(paused, item("paused "+p.ShortID+" "+p.Task.ID, p.ShortID, p.Task.ID,
-			styleShort.Render(p.ShortID)+"  "+p.Task.ID+"  "+oneLine(p.Task.Text)+styleDim.Render(by)))
+			m.th.short.Render(p.ShortID)+"  "+p.Task.ID+"  "+oneLine(p.Task.Text)+m.th.dim.Render(by)))
 	}
 
 	return []inboxSection{
@@ -175,11 +177,11 @@ func (m Inbox) sections() []inboxSection {
 // planLines returns a plan of Your work: its line, then the tree of its
 // Tasks by state; a part with no Tasks is left out.
 func (m Inbox) planLines(p core.YourPlan) []inboxLine {
-	head := styleTitle.Render(p.Title) + "  " + styleShort.Render(p.ShortID)
+	head := m.th.title.Render(p.Title) + "  " + m.th.short.Render(p.ShortID)
 	if len(p.Labels) > 0 {
 		head += "  " + strings.Join(p.Labels, " ")
 	}
-	head += "  " + stateStyle(p.State).Render(string(p.State))
+	head += "  " + m.th.state(p.State).Render(string(p.State))
 	out := []inboxLine{{head, &inboxItem{key: "plan " + p.ShortID, shortID: p.ShortID, line: head}}}
 
 	titles := func(vs []core.TaskView) string {
@@ -194,7 +196,7 @@ func (m Inbox) planLines(p core.YourPlan) []inboxLine {
 	}
 	var parts []part
 	if len(p.Done) > 0 {
-		parts = append(parts, part{[]inboxLine{{text: styleDim.Render(fmt.Sprintf("Done (%d)  %s", len(p.Done), oneLine(p.Done[0].Text)))}}})
+		parts = append(parts, part{[]inboxLine{{text: m.th.dim.Render(fmt.Sprintf("Done (%d)  %s", len(p.Done), oneLine(p.Done[0].Text)))}}})
 	}
 	if len(p.Now) > 0 {
 		now := []inboxLine{{text: "▾ Now"}}
@@ -203,13 +205,13 @@ func (m Inbox) planLines(p core.YourPlan) []inboxLine {
 			if i == len(p.Now)-1 {
 				branch = "└── "
 			}
-			line := styleWarn.Render("◐") + " " + oneLine(v.Text) + "  " + styleWarn.Render(string(v.State)) + "  " + v.ID + "  " + m.holder(v, true)
+			line := m.th.warn.Render("◐") + " " + oneLine(v.Text) + "  " + m.th.warn.Render(string(v.State)) + "  " + v.ID + "  " + m.holder(v, true)
 			now = append(now, inboxLine{branch + line, &inboxItem{key: "now " + p.ShortID + " " + v.ID, shortID: p.ShortID, line: line}})
 		}
 		parts = append(parts, part{now})
 	}
 	if len(p.Next) > 0 {
-		parts = append(parts, part{[]inboxLine{{text: styleDim.Render(fmt.Sprintf("Next (%d)  %s", len(p.Next), titles(p.Next)))}}})
+		parts = append(parts, part{[]inboxLine{{text: m.th.dim.Render(fmt.Sprintf("Next (%d)  %s", len(p.Next), titles(p.Next)))}}})
 	}
 	for i, pt := range parts {
 		last := i == len(parts)-1
@@ -236,7 +238,7 @@ func (m Inbox) holder(v core.TaskView, mark bool) string {
 	var name string
 	switch {
 	case strings.EqualFold(v.Holder.Email, m.data.Me.Email) && mark:
-		name = styleYou.Render(" you ")
+		name = m.th.you.Render(" you ")
 	case strings.EqualFold(v.Holder.Email, m.data.Me.Email):
 		name = "you"
 	case v.Holder.Name != "":
@@ -396,27 +398,27 @@ func (m Inbox) View() tea.View {
 	var footer []string
 	switch {
 	case m.claiming != "":
-		footer = append(footer, styleDim.Render("Claiming "+m.claiming+"…"))
+		footer = append(footer, m.th.dim.Render("Claiming "+m.claiming+"…"))
 	case m.claimErr != nil:
-		footer = append(footer, styleError.Render(oneLine(m.claimErr.Error())))
+		footer = append(footer, m.th.err.Render(oneLine(m.claimErr.Error())))
 	}
 	switch {
 	case m.acking != nil:
 		footer = append(footer, m.ackPrompt())
 	case m.ackBusy != "":
-		footer = append(footer, styleDim.Render("Acknowledging "+m.ackBusy+"…"))
+		footer = append(footer, m.th.dim.Render("Acknowledging "+m.ackBusy+"…"))
 	case m.ackErr != nil:
-		footer = append(footer, styleError.Render(oneLine(m.ackErr.Error())))
+		footer = append(footer, m.th.err.Render(oneLine(m.ackErr.Error())))
 	}
 	if m.syncHint != "" {
-		footer = append(footer, styleError.Render(m.syncHint))
+		footer = append(footer, m.th.err.Render(m.syncHint))
 	}
 	helpLine := m.help.View(m.keys)
 	switch {
 	case m.acking != nil:
 		helpLine = m.help.ShortHelpView([]key.Binding{m.keys.Confirm, m.keys.Cancel})
 	case m.hint():
-		prefix := styleDim.Render("Working alone · ")
+		prefix := m.th.dim.Render("Working alone · ")
 		h := m.help
 		h.SetWidth(max(m.width-lipgloss.Width(prefix), 1))
 		helpLine = prefix + h.View(m.keys)
@@ -439,13 +441,13 @@ func (m Inbox) View() tea.View {
 }
 
 func (m Inbox) header() string {
-	return withSyncText(styleTitle.Render("BeforeCode · inbox"), m.syncText, m.width)
+	return withSyncText(m.th.heading.Render("BeforeCode · inbox"), m.syncText, m.width)
 }
 
 // summary is the box on top: what needs the current user, by kind.
 func (m Inbox) summary() string {
 	w := m.data.Waiting
-	text := styleTitle.Render("You're clear.") + "  " + styleDim.Render("Nothing needs you right now.")
+	text := m.th.title.Render("You're clear.") + "  " + m.th.dim.Render("Nothing needs you right now.")
 	if n := len(w.Findings) + len(w.Reviews) + len(w.Questions); n > 0 {
 		head := fmt.Sprintf("%d things need you.", n)
 		if n == 1 {
@@ -460,9 +462,9 @@ func (m Inbox) summary() string {
 				kinds = append(kinds, plural(k.n, k.noun))
 			}
 		}
-		text = styleTitle.Render(head) + "  " + styleDim.Render(strings.Join(kinds, ", "))
+		text = m.th.title.Render(head) + "  " + m.th.dim.Render(strings.Join(kinds, ", "))
 	}
-	return styleBox.Width(max(m.width, 4)).Render(text)
+	return m.th.box.Width(max(m.width, 4)).Render(text)
 }
 
 // body returns the lines below the summary and the index of the line of
@@ -475,7 +477,7 @@ func (m Inbox) body() ([]string, int) {
 	case errors.As(m.loadErr, &nse):
 		return notSetUp(nse.Advice, m.width), 0
 	case m.loadErr != nil:
-		return []string{styleError.Render("  " + m.loadErr.Error())}, 0
+		return []string{m.th.err.Render("  " + m.loadErr.Error())}, 0
 	}
 	var lines []string
 	focus, n := 0, 0
@@ -483,13 +485,13 @@ func (m Inbox) body() ([]string, int) {
 		if i > 0 {
 			lines = append(lines, "")
 		}
-		title := styleTitle.Render(s.name) + "  " + styleDim.Render(s.count) + " "
-		lines = append(lines, title+styleDim.Render(strings.Repeat("─", max(m.width-lipgloss.Width(title), 0))))
+		title := m.th.heading.Render(s.name) + "  " + m.th.dim.Render(s.count) + " "
+		lines = append(lines, title+m.th.dim.Render(strings.Repeat("─", max(m.width-lipgloss.Width(title), 0))))
 		for _, l := range s.lines {
 			line := "  " + l.text
 			if l.item != nil {
 				if n == m.cursor {
-					line = styleSelected.Render("▶ " + ansi.Strip(l.text))
+					line = m.th.selected.Render("▶ " + ansi.Strip(l.text))
 					focus = len(lines)
 				}
 				n++
