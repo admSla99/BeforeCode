@@ -8,8 +8,8 @@ export {
 
 export type {
     Action,
-    Approved,
     BfcStatus,
+    GateResult,
     Message,
     Person,
     Plan,

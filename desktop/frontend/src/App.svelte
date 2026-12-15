@@ -73,6 +73,18 @@
     }
   }
 
+  // onsubmit sends the draft to review through bfc (ADR 0033); the plan
+  // reloads either way, so the box follows the new state: under
+  // self-approval the author sees Approve next.
+  async function onsubmit() {
+    if (!current) return;
+    try {
+      await Service.Submit(repository, current.short_id);
+    } finally {
+      await reload();
+    }
+  }
+
   // Leaving the plan view stops its turn (AC-8).
   async function back() {
     if (current) await Service.StopAnswer(current.short_id);
@@ -141,7 +153,7 @@
 </script>
 
 {#if current}
-  <PlanView plan={current} onback={back} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} />
+  <PlanView plan={current} onback={back} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} {onsubmit} />
 {:else}
 <header>
   <h1>BeforeCode</h1>

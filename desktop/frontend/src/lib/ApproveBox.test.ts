@@ -3,11 +3,13 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import ApproveBox from "./ApproveBox.svelte";
 import type { Action, PlanDetail } from "./api";
 
-function plan(state: string, approve: Action | null): PlanDetail {
+const ada = { name: "Ada", email: "ada@example.com" };
+
+function plan(state: string, approve: Action | null, viewer = { name: "Ben Bitdiddle", email: "ben@example.com" }): PlanDetail {
   return {
-    id: "01", short_id: "bfc-1aaa", title: "Pay", state, author: { name: "Ada", email: "ada@example.com" }, labels: [], created: null,
+    id: "01", short_id: "bfc-1aaa", title: "Pay", state, author: ada, labels: [], created: null,
     last_activity: "", approvals: 0, required_approvals: 1, intent: "", plan: "", acceptance_criteria: [], refs: [], messages: [], approvers: [],
-    actions: approve ? [{ name: "comment", allowed: true, reason: "" }, approve] : [], viewer: { name: "Ben Bitdiddle", email: "ben@example.com" },
+    actions: approve ? [{ name: "comment", allowed: true, reason: "" }, approve] : [], viewer,
   };
 }
 
@@ -53,5 +55,46 @@ describe("ApproveBox", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect((await screen.findByRole("alert")).textContent).toContain("changed since");
     expect(note.value).toBe("Fine.");
+  });
+
+  // bfc-hctm AC-1: the author submits an allowed draft.
+  it("submits a draft", async () => {
+    const onsubmit = vi.fn(async () => {});
+    render(ApproveBox, { plan: plan("draft", { name: "submit", allowed: true, reason: "" }, ada), onapprove: vi.fn(), onsubmit });
+    expect(screen.getByText("Submit for review")).toBeTruthy();
+    expect(screen.getByText(/Approvals the review needs come from the repository's config/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(onsubmit).toHaveBeenCalledOnce();
+  });
+
+  // bfc-hctm AC-2: the author of a draft bfc refuses sees bfc's reason, with
+  // the problems of plan.md, and no button.
+  it("shows the author why a draft cannot be submitted", () => {
+    const reason = 'bfc-1aaa cannot be submitted; fix plan.md with bfc edit bfc-1aaa:\n  plan.md missing section "## Approach"';
+    render(ApproveBox, { plan: plan("draft", { name: "submit", allowed: false, reason }, { name: "Ada", email: "ADA@example.com" }), onapprove: vi.fn(), onsubmit: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    expect(screen.getByRole("note").textContent).toContain('missing section "## Approach"');
+  });
+
+  // bfc-hctm AC-3: other viewers of a draft see no submit part.
+  it("shows nothing to a viewer who is not the author of a draft", () => {
+    const { container } = render(ApproveBox, { plan: plan("draft", { name: "submit", allowed: false, reason: "only the plan author (ada@example.com) can submit bfc-1aaa" }), onapprove: vi.fn(), onsubmit: vi.fn() });
+    expect(container.textContent?.trim()).toBe("");
+  });
+
+  // bfc-hctm: an error of bfc stays in the box.
+  it("shows bfc's error when the submit fails", async () => {
+    const onsubmit = vi.fn(async () => { throw new Error("bfc-1aaa has no plan.md yet"); });
+    render(ApproveBox, { plan: plan("draft", { name: "submit", allowed: true, reason: "" }, ada), onapprove: vi.fn(), onsubmit });
+    await fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("no plan.md yet");
+  });
+
+  // bfc-hctm AC-6: no withdraw, close or done, even when bfc allows them.
+  it("offers no withdraw, close or done", () => {
+    const p = plan("in-review", { name: "approve", allowed: true, reason: "" }, ada);
+    p.actions = [...(p.actions ?? []), { name: "withdraw", allowed: true, reason: "" }, { name: "close", allowed: true, reason: "" }, { name: "done", allowed: true, reason: "" }];
+    render(ApproveBox, { plan: p, onapprove: vi.fn(), onsubmit: vi.fn() });
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve"]);
   });
 });

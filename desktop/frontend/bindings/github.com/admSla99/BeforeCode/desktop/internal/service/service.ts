@@ -31,12 +31,12 @@ export function Answering(plan: string): $CancellablePromise<string> {
 }
 
 /**
- * Approve approves the plan id with bfc approve, the only Gate of the
- * Desktop app (ADR 0027); a note that is not empty goes with -m. bfc
+ * Approve approves the plan id with bfc approve, a Gate of the Desktop
+ * app (ADR 0027); a note that is not empty goes with -m. bfc
  * decides whether the viewer may; its refusal is the error. A sync
  * follows, so others see the Approval.
  */
-export function Approve(dir: string, id: string, note: string): $CancellablePromise<$models.Approved> {
+export function Approve(dir: string, id: string, note: string): $CancellablePromise<$models.GateResult> {
     return $Call.ByID(1793169724, dir, id, note);
 }
 
@@ -148,6 +148,16 @@ export function StopAll(): $CancellablePromise<void> {
  */
 export function StopAnswer(plan: string): $CancellablePromise<void> {
     return $Call.ByID(20830297, plan);
+}
+
+/**
+ * Submit sends the draft id to review with bfc submit, the other Gate of
+ * the Desktop app (ADR 0033). bfc decides whether the viewer may and how
+ * many Approvals the round needs; its refusal is the error. A sync
+ * follows, so others see the plan in review.
+ */
+export function Submit(dir: string, id: string): $CancellablePromise<$models.GateResult> {
+    return $Call.ByID(2658025119, dir, id);
 }
 
 /**

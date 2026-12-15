@@ -21,6 +21,7 @@
     claude = { turn: null, answer: async () => {}, stop: async () => {}, askAgain: async () => {} },
     onaskclaude = async () => {},
     onapprove = async () => {},
+    onsubmit = async () => {},
   }: {
     plan: PlanDetail;
     onback: () => void;
@@ -32,6 +33,7 @@
     claude?: ClaudeActions;
     onaskclaude?: (ref: string, body: string) => Promise<void>;
     onapprove?: (note: string) => Promise<void>;
+    onsubmit?: () => Promise<void>;
   } = $props();
 
   let askTarget: { ref: string; quote: string } | null = $state(null);
@@ -197,7 +199,7 @@
           onclick={(e) => { e.stopPropagation(); askTarget = { ref: selectionAsk!.ref, quote: selectionAsk!.quote }; selectionAsk = null; }}>Ask Claude</button>
       {/if}
     </article>
-    <ApproveBox {plan} {onapprove} />
+    <ApproveBox {plan} {onapprove} {onsubmit} />
     </div>
     <aside class="panel">
       <Discussion {messages} {refs} bind:selectedRef bind:askTarget onref={showRef} {onsend} {onreply} {claude} {onaskclaude} />

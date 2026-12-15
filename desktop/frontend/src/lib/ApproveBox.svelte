@@ -1,14 +1,35 @@
 <script lang="ts">
   import type { PlanDetail } from "./api";
-  // ApproveBox ends a review: the only Gate of the Desktop app (ADR 0027).
-  // bfc decides through actions whether the viewer may approve now; the
-  // box only follows it.
-  let { plan, onapprove }: { plan: PlanDetail; onapprove: (note: string) => Promise<void> } = $props();
+  // ApproveBox holds the Gates of the Desktop app: submit for a draft
+  // (ADR 0033) and approve for a plan in review (ADR 0027). bfc decides
+  // through actions whether the viewer may take them now; the box only
+  // follows it.
+  let {
+    plan,
+    onapprove,
+    onsubmit = async () => {},
+  }: { plan: PlanDetail; onapprove: (note: string) => Promise<void>; onsubmit?: () => Promise<void> } = $props();
 
   const action = $derived(plan.actions?.find((a) => a.name === "approve"));
+  const submitAction = $derived(plan.actions?.find((a) => a.name === "submit"));
+  // Only the plan author is told why a draft cannot be submitted (AC-2, AC-3).
+  const viewerIsAuthor = $derived(plan.viewer.email.toLowerCase() === plan.author.email.toLowerCase());
   let note = $state("");
   let error = $state("");
   let busy = $state(false);
+
+  async function submit(e: Event) {
+    e.preventDefault();
+    busy = true;
+    error = "";
+    try {
+      await onsubmit();
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function approve(e: Event) {
     e.preventDefault();
@@ -25,7 +46,20 @@
   }
 </script>
 
-{#if plan.state === "in-review" && action}
+{#if plan.state === "draft" && submitAction}
+  {#if submitAction.allowed}
+    <form class="approve" aria-label="Submit this plan for review" onsubmit={submit}>
+      <strong>Submit for review</strong>
+      <div class="row">
+        <span class="who">The Approvals the review needs come from the repository's config. Submitting as {plan.viewer.name} &lt;{plan.viewer.email}&gt;</span>
+        <button type="submit" class="primary" disabled={busy}>Submit</button>
+      </div>
+      {#if error}<div class="error" role="alert">{error}</div>{/if}
+    </form>
+  {:else if viewerIsAuthor}
+    <div class="blocked" role="note">You cannot submit this plan now: {submitAction.reason}</div>
+  {/if}
+{:else if plan.state === "in-review" && action}
   {#if action.allowed}
     <form class="approve" aria-label="Approve this plan" onsubmit={approve}>
       <strong>Approve this plan</strong>
