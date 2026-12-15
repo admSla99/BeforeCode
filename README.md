@@ -10,134 +10,19 @@ Status: early development; phase 2 of [docs/design.md](docs/design.md) is done. 
 
 ## Getting started
 
-You need Git 2.38 or newer.
-
-**Install.** One command installs the latest release into your user directory, with no sudo or admin rights. It checks the download against the release's `checksums.txt`.
-
-Linux and macOS (into `~/.local/bin`; it prints the `export PATH=...` line to add when that directory is not on your `PATH`):
+Linux and macOS:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/admSla99/BeforeCode/main/install.sh | sh
 ```
 
-Windows, in PowerShell (into `%LOCALAPPDATA%\Programs\bfc`, which it adds to your user `Path`):
+Windows, in PowerShell:
 
 ```
 irm https://raw.githubusercontent.com/admSla99/BeforeCode/main/install.ps1 | iex
 ```
 
-Both scripts take environment variables: `BFC_VERSION` installs a given release (`v0.1.5`) instead of the latest, `BFC_INSTALL_DIR` puts `bfc` into another directory, and `BFC_DESKTOP=1` (or `install.sh --desktop`) also installs the [Desktop app](desktop/README.md#download-and-install) next to `bfc` (Windows amd64, macOS arm64, Linux amd64). For example `curl -fsSL …/install.sh | BFC_VERSION=v0.1.5 sh`, or `$env:BFC_INSTALL_DIR = 'C:\tools'` before `irm … | iex`. On Windows, `BFC_SKIP_PATH=1` leaves the user `Path` as it is. Running a script again replaces the installed `bfc`. `bfc --version` (or `bfc version`) prints the installed version.
-
-You can also download the archive for your system from the [latest release](https://github.com/admSla99/BeforeCode/releases/latest) (Linux, macOS and Windows, amd64 and arm64), unpack it and put `bfc` on your `PATH`; `checksums.txt` lets you verify the download. The `bfc-desktop_*` downloads hold the Desktop app with `bfc` beside it.
-
-With Go 1.27 or newer you can instead build it yourself:
-
-```
-go install github.com/admSla99/BeforeCode/cmd/bfc@latest
-```
-
-**Update.** A `bfc` installed from a release updates itself:
-
-```
-bfc update                      # install the latest release in place of this binary
-bfc update --check              # only report: exit 0 latest, 1 newer release, 2 lookup failed
-bfc update v0.1.5               # install exactly that release, also an older one
-bfc update --desktop            # also install the Desktop app next to bfc
-```
-
-`bfc update` downloads the archive for your system, checks it against `checksums.txt` and replaces the binary, on Windows too. When the Desktop app is next to `bfc`, it updates both, or neither when one fails. It looks for a release only when you run it. A `bfc` built with `go install` is updated with `go install` again, and agents may run only `bfc update --check`.
-
-**Start using BeforeCode in a repository.** This writes `.beforecode/config.yaml` and the templates, which you commit like any other change, and creates the plans ref. Nothing is pushed until you push.
-
-```
-bfc init
-git add .beforecode && git commit -m "Set up BeforeCode" && git push
-bfc new "Payments via Stripe"   # writes intent.md in your editor
-bfc edit bfc-5v7x               # writes plan.md, with acceptance criteria AC-1, AC-2, …
-bfc submit bfc-5v7x             # asks for review
-bfc push                        # shares the plans ref
-```
-
-**Join a repository that already uses it.** In your clone:
-
-```
-bfc bootstrap                   # fetches the plans ref and sets up the fetch refspec
-bfc inbox                       # what waits on you: plans you may approve, Questions to you,
-                                # unacknowledged Findings on your plans (tab in the TUI)
-bfc list                        # newest activity first
-bfc search stripe refund        # plans whose title, intent.md or plan.md contain every word
-bfc show bfc-5v7x               # open Questions first, the whole discussion last
-bfc ask bfc-5v7x --to jana@example.com -m "EUR only?"   # prints the Question's ULID
-bfc reply <ULID> -m "Yes."      # Jana answers; an open Question blocks approval
-bfc wait <ULID>                 # or ask with --wait: pulls until the answer comes, then prints it
-bfc approve bfc-5v7x            # someone other than the plan author approves (the author
-                                # too when approval.required_approvals is 0, ADR 0016)
-bfc push
-```
-
-**Upgrade the plans of an older bfc.** A plans ref written before phase 3 has `format-version` 1. This `bfc` reads it but writes only after one person migrates it:
-
-```
-bfc migrate                     # rewrites format-version 1 to 2 in one commit
-bfc push                        # then everyone who writes plans needs this bfc or newer
-```
-
-**Work on an approved plan.** `bfc start` puts everyone who works on a plan on the same branch:
-
-```
-bfc start bfc-5v7x              # switches to the plan's branch, taking it from origin if someone pushed it,
-                                # or creates bfc-5v7x-payments-via-stripe from HEAD
-git push -u origin bfc-5v7x-payments-via-stripe   # once, so that others' bfc start finds it
-bfc show                        # without an ID: the Current plan, the one named in the branch
-```
-
-The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
-
-```
-bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note
-bfc claim bfc-5v7x T-2          # become the Task's holder; the first Claim wins in every clone
-bfc handoff bfc-5v7x T-2 --done -m "…"   # completed; without --done the Task is Paused for the next one
-bfc push
-bfc done bfc-5v7x               # a person marks the plan done when the work is finished; final
-bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a reviewer without bfc
-```
-
-**Implement from the TUI.** On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` starts the same work in the background with `claude -p` after you confirm the command; the run's log goes to `.git/beforecode/implement/`. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
-
-**Finish plans when their pull requests are merged.** `bfc` reads a plan's pull requests through `gh`, only reading. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests. When every pull request of a plan is merged, `d` on the plan detail marks it done after one enter. With this in `.beforecode/config.yaml` (version 6), `bfc sync` and the TUI's background sync mark such plans done on their own and say so (ADR 0026):
-
-```yaml
-done:
-  on_merge: auto   # default: offer
-```
-
-**Check pull requests against their plans.** A pull request names its plan by the Short ID in its branch (as `bfc start` makes it) or a line `Plan: bfc-5v7x` in its description. Ask Claude Code to check a pull request against its plan ("check PR #42 against its plan"): it follows `bfc prime check` and stores the result in the Plans ref. Where the pull request departs from the plan, the plan author sees the Finding in `bfc`, in the Inbox; nothing is written to the pull request. In the TUI, `v` on the plan detail starts the check, with Claude Code, of the plan's pull requests that lack a valid one (ADR 0023).
-
-```
-bfc check find --branch bfc-5v7x-payments-via-stripe   # names the plan of a pull request's branch
-bfc show bfc-5v7x               # lists the checks with their Findings
-bfc acknowledge <check-ULID> -m "Out of scope on purpose."   # accept the Findings, with the reason
-```
-
-A departure you accept on purpose is acknowledged (`K` in the Inbox or on the checks tab); otherwise change the code or the plan, and a clean newer check takes the Finding out of the Inbox.
-
-**With Claude Code.** `bfc setup claude` writes `.claude/settings.json` (a hook that blocks edits unless the Current plan is approved or in progress, and permissions that let Claude Code run `bfc` but not the Gates) and the `beforecode` skill, which sends Claude Code to `bfc prime` whenever you talk about plans. Commit `.claude` through a pull request so it reaches the whole team. Then:
-
-```
-bfc setup claude                # once per repository; commit .claude
-bfc new "Payments via Stripe"   # the Intent
-bfc                             # the TUI: open the plan, g, then Enter, and Claude Code grills
-                                # the Intent; answer each Question, ctrl+f finishes, w has it
-                                # write plan.md; submit with s, and a teammate approves with a
-bfc start bfc-5v7x              # the approved plan becomes the Current plan
-claude                          # "implement the current plan": it runs bfc prime and may edit now
-```
-
-Until the Current plan is approved, the hook refuses Claude Code's edits and tells it to run `bfc prime`. The Gates (`submit`, `approve`, `request-changes`, `withdraw`, `close`, `done`) and `acknowledge` refuse to run inside Claude Code: they are yours, in the TUI or the CLI. Approval is by someone other than the plan author, unless `approval.required_approvals: 0` in `.beforecode/config.yaml` allows self-approval, for a developer working alone (ADR 0016). An open Question blocks approval; the plan detail says so.
-
-`bfc pull`, `bfc push` and `bfc sync` share plans; concurrent changes are merged, never force-pushed. `bfc` alone opens the TUI, which syncs in the background. `bfc doctor` checks the setup and says how to fix what is wrong; `bfc doctor --fix` applies the safe fixes.
-
-Plans live in the hidden ref `refs/beforecode/plans`: reading and writing plans never touches your working tree, index or branches. The one command that changes your branch is `bfc start`, because you ask it to; it switches like `git switch` does and never pushes. `bfc use <id>` names the Current plan without changing the branch.
+The [guide](docs/guide.md) has the other ways to install, and every walk-through: start using BeforeCode in a repository, join one, migrate, work on an approved plan, Tasks, implement from the TUI, check pull requests, with Claude Code, and syncing.
 
 ## How we work on this repository
 
