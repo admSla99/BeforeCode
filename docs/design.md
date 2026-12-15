@@ -95,6 +95,8 @@ A plan can be closed from any state; `closed` and `done` are final. A plan is `i
 
 ### TUI screens
 
+Every screen takes its colors from one theme (`internal/tui/theme.go`, ADR 0032): the logo's cyan for accents, headings, selection and the approved and in-progress states, its orange for what needs attention, a muted blue-grey for dim text, on the terminal's own background, with darker shades on light terminals and explicit 256 and 16 color fallbacks.
+
 1. **Inbox** (phase 3, issues #106 and #82, plan bfc-zccm): the start screen of `bfc`, for the git author of the clone; Tab switches to the Plan list and back. The layout is variant B of the prototype in #113, the stages tree. On top a summary box says `<n> things need you.` with the counts by kind, or `You're clear.  Nothing needs you right now.` Four sections follow, each header a rule with the name and a count, or what an empty section says (`nothing ready`, `nothing claimed`, `nothing paused`):
    - **Ready for you**: what waits on them, with the same rule as `bfc inbox` and Prime's Waiting on you (`core.WaitingOn`): Findings on their plans (the newest check of each pull request, not acknowledged), plans in review they may approve now, and open Questions addressed to them, in one list, each line with its kind (`Finding`, `Review`, `Question`), the Short ID and the text.
    - **Your work**: each approved or in-progress plan where they hold a Claim, on one line (title, Short ID, labels as plain text, state), then a tree derived from the Task states, never stored: **Done (n)** on one line with the first completed Task, **▾ Now** with every claimed Task of the plan (`◐`, text, `claimed`, `T-n`, holder: ` you ` highlighted for their own, a name with the harness for an agent's, such as `Peter (claude-code)`), and **Next (n)** with the open Tasks in `plan.md` order joined with →. A part with no Tasks is left out.
@@ -351,8 +353,8 @@ See `docs/adr/0001-plans-in-a-hidden-git-ref.md` for what was verified and the c
 | Area | Choice | Why |
 | --- | --- | --- |
 | Language | Go | One static binary for macOS, Linux and Windows; simple distribution; low barrier for contributors |
-| TUI | Bubble Tea, Bubbles, Lip Gloss | Elm architecture, testable, ready-made components |
-| Markdown in the TUI | Glamour | Render the plan in the terminal |
+| TUI | Bubble Tea, Bubbles, Lip Gloss | Elm architecture, testable, ready-made components; every color comes from the theme in `internal/tui/theme.go`, the logo's palette with light and dark shades and ANSI 256 and 16 fallbacks (ADR 0032) |
+| Markdown in the TUI | Glamour | Render the plan in the terminal, in a style built from the theme's palette |
 | Forms | Huh | Interactive wizards when they come; `bfc init` takes flags only (issue #8, ADR 0003) |
 | Plan editing | `$EDITOR` | Developers write in their own editor; the TUI textarea is for short messages |
 | Git | System `git` through a subprocess | Respects SSH keys, credential helpers, commit signing and user hooks |
