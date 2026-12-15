@@ -44,7 +44,7 @@ func runInbox(t *testing.T, plans Plans, w, h int, want string, keys ...string) 
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
-	return ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second)).View().Content)
+	return ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitLimit)).View().Content)
 }
 
 // Issue #106 AC-3, AC-4: three sections with a rule and a count; a Finding
@@ -266,21 +266,13 @@ func TestAppSyncsAfterAClaimFromTheInbox(t *testing.T) {
 	app.now = func() time.Time { return t0 }
 	tm := newTestModel(t, app, 80, 24)
 	waitFor(t, tm, "Paused  1")
-	for deadline := time.Now().Add(waitLimit); f.syncCount() < 1; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the first sync never ran")
-		}
-	}
+	waitSync(t, f, 0) // the first sync
 	before := f.syncCount()
 	send(tm, "j", "j", "j", "j", "j", "j")
 	waitFor(t, tm, "▶ bfc-3h6w  T-2")
 	send(tm, "c")
 	waitFor(t, tm, "nothing paused")
-	for deadline := time.Now().Add(waitLimit); f.syncCount() <= before; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no sync after the Claim")
-		}
-	}
+	waitSync(t, f, before)
 	if out := screen(t, tm); !strings.Contains(out, "Split the email worker  claimed  T-2   you") {
 		t.Errorf("the claimed Task is not under Now:\n%s", out)
 	}
@@ -406,11 +398,7 @@ func TestAppSyncsAfterAnAcknowledgement(t *testing.T) {
 	app.now = func() time.Time { return t0 }
 	tm := newTestModel(t, app, 80, 24)
 	waitFor(t, tm, "4 things need you.")
-	for deadline := time.Now().Add(waitLimit); f.syncCount() < 1; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the first sync never ran")
-		}
-	}
+	waitSync(t, f, 0) // the first sync
 	before := f.syncCount()
 	send(tm, "K")
 	waitFor(t, tm, "Reason:")
@@ -418,10 +406,6 @@ func TestAppSyncsAfterAnAcknowledgement(t *testing.T) {
 	waitFor(t, tm, "Agreed▌")
 	send(tm, "enter")
 	waitFor(t, tm, "2 things need you.")
-	for deadline := time.Now().Add(waitLimit); f.syncCount() <= before; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no sync after the Acknowledgement")
-		}
-	}
+	waitSync(t, f, before)
 	screen(t, tm)
 }

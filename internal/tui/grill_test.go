@@ -238,7 +238,7 @@ func printable(r rune) string {
 func finalGolden(t *testing.T, tm *teatest.TestModel) {
 	t.Helper()
 	tm.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
-	out := tm.FinalModel(t, teatest.WithFinalTimeout(5*time.Second)).(GrillScreen).View().Content
+	out := tm.FinalModel(t, teatest.WithFinalTimeout(waitLimit)).(GrillScreen).View().Content
 	golden(t, ansi.Strip(out))
 }
 
@@ -452,7 +452,7 @@ func TestGrillSyncBringsAQuestionAfterNothingWasLeft(t *testing.T) {
 // them.
 func waitTurns(t *testing.T, g *fakeGrill, n int) []GrillTurn {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for len(g.recordedTurns()) < n && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -659,13 +659,7 @@ func TestAppGrillSyncsAndReturnsOnPlanMd(t *testing.T) {
 	typeText(tm, "Paid without anyone touching it.")
 	send(tm, "enter")
 	waitFor(t, tm, "answered (1)")
-	deadline := time.Now().Add(5 * time.Second)
-	for f.syncCount() <= before && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if f.syncCount() <= before {
-		t.Error("no sync after the answer")
-	}
+	waitSync(t, f, before)
 	waitFor(t, tm, "send answer")
 	finishSkipping(t, tm)
 	waitFor(t, tm, "Affected areas") // the detail, on plan.md, with no other key

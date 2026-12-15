@@ -248,14 +248,8 @@ func TestAppAITurnAnsweredSyncs(t *testing.T) {
 	th.emit(ThreadEvent{Answered: true})
 	th.end()
 	waitFor(t, tm, "The AI answered.")
-	deadline := time.Now().Add(waitLimit)
-	for f.syncCount() <= before && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitSync(t, f, before)
 	_ = screen(t, tm)
-	if f.syncCount() <= before {
-		t.Error("no sync after the AI answered")
-	}
 }
 
 // openQuestionToAI is a Discussion with an open Question to ai from

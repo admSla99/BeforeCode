@@ -273,7 +273,7 @@ func screen(t *testing.T, tm *teatest.TestModel) string {
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
-	return ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second)).View().Content)
+	return ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitLimit)).View().Content)
 }
 
 // AC-1: enter opens the detail with the header and plan.md rendered.
@@ -343,12 +343,10 @@ func TestAppApproveCallsReviewAndSyncs(t *testing.T) {
 	before := f.syncCount()
 	send(tm, "s", "a")
 	waitFor(t, tm, "approve: done")
+	waitSync(t, f, before)
 	out := screen(t, tm)
 	if got := f.count(&f.reviews); len(got) != 1 || got[0] != "approve bfc-5v7x" {
 		t.Errorf("reviews = %q, want only the approval", got)
-	}
-	if f.syncCount() <= before {
-		t.Error("no sync after the approval")
 	}
 	if strings.Contains(out, "s submit") {
 		t.Errorf("help offers submit, which this plan does not allow:\n%s", out)
@@ -415,7 +413,7 @@ func TestAppEditOpensTheShownDocument(t *testing.T) {
 // waitEdits waits until the fake has seen n edit commands.
 func waitEdits(t *testing.T, f *fakeTeam, n int) {
 	t.Helper()
-	for deadline := time.Now().Add(3 * time.Second); len(f.count(&f.edits)) < n; {
+	for deadline := time.Now().Add(waitLimit); len(f.count(&f.edits)) < n; {
 		if time.Now().After(deadline) {
 			t.Fatalf("saw %d edits, want %d", len(f.count(&f.edits)), n)
 		}
@@ -471,14 +469,8 @@ func TestAppShowsOfflineAndConflict(t *testing.T) {
 func TestAppSyncsOnTheInterval(t *testing.T) {
 	f := newFakeTeam()
 	tm := startAppWith(t, f, AppOptions{Interval: 20 * time.Millisecond})
-	deadline := time.Now().Add(3 * time.Second)
-	for f.syncCount() < 4 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitSync(t, f, 3) // at least 4 syncs
 	screen(t, tm)
-	if n := f.syncCount(); n < 4 {
-		t.Errorf("%d syncs, want at least 4", n)
-	}
 }
 
 // AC-5: a sync that changes the open plan refreshes it and keeps the
@@ -841,11 +833,7 @@ func TestAppChecksTabAcknowledgesACheck(t *testing.T) {
 	waitFor(t, tm, "agreed.▌")
 	send(tm, "enter")
 	waitFor(t, tm, "acknowledged by Ada Lovelace: The worker change is agreed.")
-	for deadline := time.Now().Add(waitLimit); f.syncCount() <= before; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no sync after the Acknowledgement")
-		}
-	}
+	waitSync(t, f, before)
 	out := screen(t, tm)
 	f.mu.Lock()
 	defer f.mu.Unlock()

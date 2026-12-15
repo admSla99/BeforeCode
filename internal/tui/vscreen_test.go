@@ -107,6 +107,20 @@ func waitFor(t *testing.T, tm *teatest.TestModel, want string) {
 	}
 }
 
+// waitSync waits until the fake has run more syncs than before. The App
+// starts a sync asynchronously after the screen shows the result of a local
+// change, so a test that expects one waits for it, never checks at once.
+func waitSync(t *testing.T, f *fakeTeam, before int) {
+	t.Helper()
+	deadline := time.Now().Add(waitLimit)
+	for f.syncCount() <= before {
+		if time.Now().After(deadline) {
+			t.Fatalf("waitSync: %d syncs after %s, want more than %d", f.syncCount(), waitLimit, before)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // #73 AC-3: the renderer redraws only changed cells, so it writes "don",
 // moves the cursor over the "e" the previous frame left in that cell and
 // clears the rest of the line. The screen still shows the whole word.

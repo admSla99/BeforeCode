@@ -18,7 +18,7 @@ func watching(f *fakeTeam, local bool) AppOptions {
 func waitReads(t *testing.T, f *fakeTeam, n int) {
 	t.Helper()
 	start, _ := f.counts()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for time.Now().Before(deadline) {
 		if reads, _ := f.counts(); reads >= start+n {
 			return
