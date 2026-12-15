@@ -23,7 +23,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - An approved plan is implemented from the TUI's tasks tab: `p` copies the Implementation prompt, `i` runs it with `claude -p` in the background (ADR 0020). The agent runs `bfc start` itself when needed (ADR 0025) and opens the pull request when every Task is done, never a Gate (ADR 0021, 0024).
 - Questions to `ai` in the Discussion are answered by a Claude Code turn that follows `bfc prime thread` and writes only its reply (ADR 0022).
 - Identity is the git commit author. No signing or extra trust rules yet.
-- The Desktop app (`desktop/`, a separate Go module and binary, Wails v3 with Svelte + TypeScript) is for review: it shows the Intent and Plan document, the Discussion, asks Claude Code about a part of the plan and approves, the only Gate it offers. It reaches plans only through `bfc … --json`, never `internal/store` (ADR 0027).
+- The Desktop app (`desktop/`, a separate Go module and binary, Wails v3 with Svelte + TypeScript) is for review: it shows the Intent and Plan document, the Discussion, asks Claude Code about a part of the plan, submits a draft and approves: submit and approve are the only Gates it offers (ADR 0033). It reaches plans only through `bfc … --json`, never `internal/store` (ADR 0027).
 - Apache-2.0.
 
 ## Workflow
