@@ -1,17 +1,16 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-    <img src="docs/assets/logo.svg" alt="BeforeCode (bfc)" width="300">
-  </picture>
+  <img src="docs/assets/logo.png" alt="The BeforeCode logo: a robot with a checklist in front of a retro sunset" width="220">
 </p>
+
+<h1 align="center">BeforeCode</h1>
 
 <p align="center"><b>Plan before code:</b> a terminal app where your team writes, grills, approves and shares plans for AI coding agents, stored in Git.</p>
 
 <p align="center">
-  <a href="https://github.com/admSla99/BeforeCode/actions/workflows/ci.yml"><img src="https://github.com/admSla99/BeforeCode/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://github.com/admSla99/BeforeCode/releases/latest"><img src="https://img.shields.io/github/v/release/admSla99/BeforeCode" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/admSla99/BeforeCode" alt="License: Apache-2.0"></a>
-  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/admSla99/BeforeCode" alt="Go version"></a>
+  <a href="https://github.com/admSla99/BeforeCode/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/admSla99/BeforeCode/ci.yml?branch=main&label=CI&style=flat-square" alt="CI"></a>
+  <a href="https://github.com/admSla99/BeforeCode/releases/latest"><img src="https://img.shields.io/github/v/release/admSla99/BeforeCode?style=flat-square&color=0891b2" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/admSla99/BeforeCode?style=flat-square&color=f26a1b" alt="License: Apache-2.0"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/admSla99/BeforeCode?style=flat-square&color=0891b2" alt="Go version"></a>
 </p>
 
 <p align="center">
@@ -38,6 +37,11 @@ flowchart LR
     review -- approved --> impl["Implementation<br/>Tasks: Claim, Handoff"]
     impl --> check["Plan check<br/>pull request vs plan"]
     check --> finished(["Done"])
+
+    classDef step fill:#000720,stroke:#22e5f5,stroke-width:2px,color:#e6f9ff
+    classDef gate fill:#000720,stroke:#f26a1b,stroke-width:2px,color:#ffe9dc
+    class intent,grill,plan,impl,check step
+    class review,finished gate
 ```
 
 A person writes the **Intent**: the problem, who it is for and how to tell it worked. Claude Code **grills** it and writes **plan.md**, with Tasks `T-1`, `T-2`, … and acceptance criteria `AC-1`, `AC-2`, …. A teammate **reviews and approves** it; approving, like every other Gate, is for people. People and agents **implement** the Tasks: each one is claimed first and ends with a Handoff for whoever continues. The **plan check** compares the pull request with the plan, and a departure shows up as a Finding in the author's Inbox.
