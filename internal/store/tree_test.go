@@ -195,3 +195,110 @@ func TestBlobsReadsManyFilesInOneGo(t *testing.T) {
 		t.Errorf("Blobs(nil) = %v, %v", got, err)
 	}
 }
+
+// gitStarts counts the git processes recorded in a GIT_TRACE file.
+func gitStarts(t *testing.T, trace string) int {
+	t.Helper()
+	data, err := os.ReadFile(trace)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return strings.Count(string(data), "trace: built-in: git ")
+}
+
+// AC-2: EntriesBeneath lists a directory of a commit recursively, trees
+// included, with one git process, and a missing directory is ErrNotFound.
+func TestEntriesBeneathListsADirectoryRecursivelyWithOneGitStart(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	trace := filepath.Join(t.TempDir(), "trace")
+	s := open(t, newRepo(t), "GIT_TRACE="+trace)
+	if _, err := s.Write(ctx, "files", map[string][]byte{
+		"format-version":                   []byte("2\n"),
+		"plans/a/intent.md":                []byte("a\n"),
+		"plans/a/events/1.yaml":            []byte("e\n"),
+		"plans/a/events/deep/x":            []byte("x\n"),
+		"plans/b c/ünïcode name.md":        []byte("u\n"),
+		"plans/top":                        []byte("t\n"),
+		"plansx/not beneath plans":         []byte("n\n"),
+		"other/plans/also not beneath one": []byte("n\n"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tip, err := s.Tip(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := gitStarts(t, trace)
+	got, err := s.EntriesBeneath(ctx, tip, "plans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := gitStarts(t, trace) - before; n != 1 {
+		t.Errorf("EntriesBeneath started %d git processes, want 1", n)
+	}
+	var lines []string
+	for _, e := range got {
+		if e.ID == "" {
+			t.Errorf("entry %q has no object ID", e.Name)
+		}
+		kind := "file"
+		if e.Dir {
+			kind = "dir"
+		}
+		lines = append(lines, kind+" "+e.Name)
+	}
+	want := []string{
+		"dir a",
+		"dir a/events",
+		"file a/events/1.yaml",
+		"dir a/events/deep",
+		"file a/events/deep/x",
+		"file a/intent.md",
+		"dir b c",
+		"file b c/ünïcode name.md",
+		"file top",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Errorf("EntriesBeneath(plans) =\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+
+	// The tree IDs are those Entries gives, so the index can compare them.
+	direct, err := s.Entries(ctx, tip, "plans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, e := range got {
+		ids[e.Name] = e.ID
+	}
+	for _, e := range direct {
+		if ids[e.Name] != e.ID {
+			t.Errorf("ID of %s = %s, want %s as Entries gives it", e.Name, ids[e.Name], e.ID)
+		}
+	}
+	blobs, err := s.Blobs(ctx, []string{ids["b c/ünïcode name.md"]})
+	if err != nil || string(blobs[ids["b c/ünïcode name.md"]]) != "u\n" {
+		t.Errorf("blob of the non-ASCII name = %q, %v", blobs, err)
+	}
+
+	for _, dir := range []string{"missing", "plans/missing", "plans/top"} {
+		before := gitStarts(t, trace)
+		if _, err := s.EntriesBeneath(ctx, tip, dir); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("EntriesBeneath(%s) = %v, want ErrNotFound", dir, err)
+		}
+		if n := gitStarts(t, trace) - before; n != 1 {
+			t.Errorf("EntriesBeneath(%s) started %d git processes, want 1", dir, n)
+		}
+	}
+
+	nested, err := s.EntriesBeneath(ctx, tip, "plans/a/events/")
+	if err != nil || len(nested) != 3 || nested[0].Name != "1.yaml" || nested[1].Name != "deep" || nested[2].Name != "deep/x" {
+		t.Errorf("EntriesBeneath(plans/a/events/) = %+v, %v", nested, err)
+	}
+	root, err := s.EntriesBeneath(ctx, tip, "")
+	if err != nil || len(root) != len(want)+7 || root[0].Name != "format-version" {
+		t.Errorf("EntriesBeneath of the root = %+v, %v", root, err)
+	}
+}
