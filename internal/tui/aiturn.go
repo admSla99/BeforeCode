@@ -176,13 +176,13 @@ func (m PlanDetailScreen) turnLines() []string {
 	t := m.turn
 	switch {
 	case t.running && t.tool != "":
-		return []string{styleDim.Render("The AI is answering · runs " + t.tool)}
+		return []string{m.th.dim.Render("The AI is answering · runs " + t.tool)}
 	case t.running:
-		return []string{styleDim.Render("The AI is answering…")}
+		return []string{m.th.dim.Render("The AI is answering…")}
 	case t.err != nil:
-		return []string{styleError.Render("The AI failed: " + firstLine(t.err.Error()))}
+		return []string{m.th.err.Render("The AI failed: " + firstLine(t.err.Error()))}
 	case t.over():
-		return []string{styleWarn.Render("The AI ended without a reply.")}
+		return []string{m.th.warn.Render("The AI ended without a reply.")}
 	}
 	return nil
 }
@@ -191,7 +191,7 @@ func (m PlanDetailScreen) turnLines() []string {
 // Thread of the Question at depth depth.
 func (m PlanDetailScreen) turnUnder(depth int) []string {
 	indent := "    " + strings.Repeat("  ", depth+1)
-	lines := []string{"  " + strings.Repeat("  ", depth+1) + styleDim.Render("AI · "+m.turnState())}
+	lines := []string{"  " + strings.Repeat("  ", depth+1) + m.th.dim.Render("AI · "+m.turnState())}
 	for _, l := range wrap(strings.TrimSpace(m.turn.text), m.width-len(indent)) {
 		lines = append(lines, indent+l)
 	}

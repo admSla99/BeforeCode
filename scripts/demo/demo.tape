@@ -11,8 +11,12 @@ Set Width 900
 Set Height 600
 Set Padding 16
 Set WindowBar Colorful
+# The logo's navy behind the TUI, as in the README and the social preview
+# (ADR 0032); the TUI itself keeps the terminal's background.
+Set Theme { "name": "BeforeCode", "background": "#000720", "foreground": "#d8deeb", "selection": "#1b2a4a", "cursor": "#22e5f5", "black": "#000720", "red": "#ff5c6c", "green": "#4be3a0", "yellow": "#f26a1b", "blue": "#5a8dff", "purple": "#b48cff", "cyan": "#22e5f5", "white": "#d8deeb", "brightBlack": "#7381a3", "brightRed": "#ff5c6c", "brightGreen": "#4be3a0", "brightYellow": "#f26a1b", "brightBlue": "#5a8dff", "brightPurple": "#b48cff", "brightCyan": "#22e5f5", "brightWhite": "#ffffff" }
 Set Framerate 20
 Set TypingSpeed 80ms
+Env COLORTERM "truecolor"
 
 Hide
 Type "cd /tmp/demo/shop && clear" Enter

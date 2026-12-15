@@ -4,41 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/admSla99/BeforeCode/internal/core"
 )
 
-// The styles of all screens live here, so that screens look alike and a
-// theme can later change them in one place. Use the 16 basic ANSI colors.
-var (
-	styleTitle    = lipgloss.NewStyle().Bold(true)
-	styleDim      = lipgloss.NewStyle().Faint(true)
-	styleSelected = lipgloss.NewStyle().Reverse(true)
-	styleError    = lipgloss.NewStyle().Foreground(lipgloss.Red)
-	styleTab      = lipgloss.NewStyle().Bold(true).Underline(true)
-	styleWarn     = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
-	styleOK       = lipgloss.NewStyle().Foreground(lipgloss.Green)
-	styleAccent   = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
-	styleShort    = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
-	styleYou      = lipgloss.NewStyle().Background(lipgloss.Yellow).Foreground(lipgloss.Black)
-	styleBox      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Yellow).Padding(0, 1)
-)
-
-// stateStyle colors a Plan state.
-func stateStyle(s core.State) lipgloss.Style {
-	switch s {
-	case core.StateInReview:
-		return lipgloss.NewStyle().Foreground(lipgloss.Yellow)
-	case core.StateApproved, core.StateInProgress:
-		return lipgloss.NewStyle().Foreground(lipgloss.Green)
-	case core.StateClosed, core.StateDone, core.StateInvalid:
-		return lipgloss.NewStyle().Foreground(lipgloss.Red)
-	default:
-		return lipgloss.NewStyle()
-	}
-}
+// The styles of all screens are the roles of the Theme in theme.go, so
+// that screens look alike and the palette lives in one place; the helpers
+// below shape text and name no color.
 
 // truncate cuts a styled line to width cells, ending it with "…".
 func truncate(s string, width int) string {

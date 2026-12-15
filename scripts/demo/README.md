@@ -19,4 +19,4 @@ Look at them before you commit: a GIF that stops early means a `Wait` in a tape 
 - `setup.sh <dir>` makes the demo repository: a bare repository as the remote and a clone of a fictional shop with five plans, one in each state (draft, draft in its Grill, in review, approved, in progress with a completed and a claimed Task). Its people are made up: Jana (`jana@example.com`), who runs the TUI, and Tom (`tom@example.com`). `approval.required_approvals` is 0, so Jana approves her own plans.
 - Each `*.tape` drives the TUI in that repository. `demo.tape` writes the GIF and `screenshots.tape` the PNGs. A new tape is picked up on its own.
 
-The terminal is 900x600 pixels at font size 16, a little larger than 80x24. Keep the GIF under 5 MB and about 30 seconds.
+The terminal is 900x600 pixels at font size 16, a little larger than 80x24. Both tapes set a VHS theme whose background is the logo's navy (#000720) and `COLORTERM=truecolor`, so the recording shows the TUI's dark theme in true color on the background of the README and the social preview (ADR 0032). Keep the GIF under 5 MB and about 30 seconds.

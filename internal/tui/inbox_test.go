@@ -38,7 +38,7 @@ func waitingOnAda() core.Waiting {
 // the keys and returns the final screen without styling.
 func runInbox(t *testing.T, plans Plans, w, h int, want string, keys ...string) string {
 	t.Helper()
-	tm := newTestModel(t, NewInbox(plans), w, h)
+	tm := newTestModel(t, NewInbox(plans, testTheme), w, h)
 	waitFor(t, tm, want)
 	send(tm, keys...)
 	if err := tm.Quit(); err != nil {
@@ -192,7 +192,7 @@ func TestInboxShowsTheWork(t *testing.T) {
 // section says it is empty; x hides the Working alone hint and its key.
 func TestInboxEverythingEmpty(t *testing.T) {
 	f := &fakePlans{me: adaP, work: core.Work{Yours: []core.YourPlan{}, Ready: []core.WorkTask{}, Paused: []core.PausedTask{}, Alone: true}}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "Working alone")
 	waitFor(t, tm, "x hide")
 	send(tm, "x")
@@ -214,7 +214,7 @@ func TestInboxClaimsATask(t *testing.T) {
 		f.work = w
 		return nil
 	}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "Ready for an agent")
 	// Ready for you is empty: the items are the plan line, its two Now
 	// Tasks, then the three lines of Ready for an agent.
@@ -235,7 +235,7 @@ func TestInboxShowsTheErrorOfALostClaim(t *testing.T) {
 	f.claimFn = func(string, string) error {
 		return errors.New("T-2 of bfc-3h6w went to ben@example.com, whose Claim came first; bfc ready lists the open Tasks")
 	}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "Paused")
 	send(tm, "c") // the plan line: not a Task
 	send(tm, "j", "j", "j", "j", "j", "j", "c")
@@ -283,7 +283,7 @@ func TestAppSyncsAfterAClaimFromTheInbox(t *testing.T) {
 // covers both.
 func TestInboxOffersAcknowledgeOnAFinding(t *testing.T) {
 	f := &fakePlans{me: adaP, waiting: waitingOnAda()}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "4 things need you.")
 	waitFor(t, tm, "K acknowledge")
 	send(tm, "j", "j") // the review
@@ -305,7 +305,7 @@ func TestInboxAcknowledgeOnlyOnFindings(t *testing.T) {
 	w := waitingOnAda()
 	w.Findings = w.Findings[:1]
 	f := &fakePlans{me: adaP, waiting: w}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "3 things need you.")
 	send(tm, "j")
 	waitFor(t, tm, "▶ Review")
@@ -315,7 +315,7 @@ func TestInboxAcknowledgeOnlyOnFindings(t *testing.T) {
 		t.Errorf("K is offered on a review line:\n%s", out)
 	}
 
-	tm = newTestModel(t, NewInbox(f), 80, 24)
+	tm = newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "K acknowledge")
 	send(tm, "K")
 	waitFor(t, tm, "Acknowledge the check of PR #42 on bfc-5v7x? Reason:")
@@ -329,7 +329,7 @@ func TestInboxAcknowledgeOnlyOnFindings(t *testing.T) {
 // summary drops by two.
 func TestInboxAcknowledgesTheCheckOfAFinding(t *testing.T) {
 	f := &fakePlans{me: adaP, waiting: waitingOnAda()}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "K acknowledge")
 	send(tm, "j", "K") // the second Finding: the same check
 	waitFor(t, tm, "Reason:")
@@ -350,7 +350,7 @@ func TestInboxAcknowledgesTheCheckOfAFinding(t *testing.T) {
 // and leave the Findings.
 func TestInboxCancelsAnAcknowledgement(t *testing.T) {
 	f := &fakePlans{me: adaP, waiting: waitingOnAda()}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "K acknowledge")
 	send(tm, "K")
 	waitFor(t, tm, "Reason:")
@@ -376,7 +376,7 @@ func TestInboxCancelsAnAcknowledgement(t *testing.T) {
 // Findings stay.
 func TestInboxShowsTheErrorOfAnAcknowledgement(t *testing.T) {
 	f := &fakePlans{me: adaP, waiting: waitingOnAda(), ackErr: errors.New("this action is for a person, not an agent; ask the person to run it")}
-	tm := newTestModel(t, NewInbox(f), 80, 24)
+	tm := newTestModel(t, NewInbox(f, testTheme), 80, 24)
 	waitFor(t, tm, "K acknowledge")
 	send(tm, "K")
 	waitFor(t, tm, "Reason:")

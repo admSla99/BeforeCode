@@ -130,7 +130,7 @@ func (s syncState) done(r SyncResult, now time.Time) (syncState, bool) {
 // hint explains an offline or conflict status in one line; otherwise it
 // names the automatic done of the last good sync, styled as good news, or
 // is empty.
-func (s syncState) hint() string {
+func (s syncState) hint(th Theme) string {
 	switch s.status {
 	case statusOffline:
 		return "Offline: " + s.message
@@ -138,7 +138,7 @@ func (s syncState) hint() string {
 		return "Conflict: nothing was committed. Run bfc pull --keep local or --keep remote."
 	}
 	if s.notice != "" {
-		return styleOK.Render(s.notice)
+		return th.orDefault().ok.Render(s.notice)
 	}
 	return ""
 }

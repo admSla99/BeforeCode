@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
@@ -63,9 +65,34 @@ func runTUI(cmd *cobra.Command) error {
 	opts.Thread = &tuiThread{cmd: cmd}
 	opts.Watcher = &tuiWatcher{cmd: cmd}
 	opts.Checker = &tuiChecker{cmd: cmd}
+	in, _ := cmd.InOrStdin().(*os.File)
+	out, _ := cmd.OutOrStdout().(*os.File)
+	var profile colorprofile.Profile
+	opts.Theme, profile = tuiTheme(append(os.Environ(), extraEnv(cmd)...), out, func() bool { return darkBackground(in, out) })
 	app := tui.NewApp(&tuiPlans{cmd: cmd}, &tuiSyncer{cmd: cmd}, opts)
-	_, err := tea.NewProgram(app, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout())).Run()
+	_, err := tea.NewProgram(app, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout()),
+		tea.WithColorProfile(profile)).Run()
 	return err
+}
+
+// tuiTheme picks the TUI's colors before the program starts, so that they
+// never change after the first frame (plan bfc-26mt): the light theme when
+// dark says the terminal's background is light, otherwise the dark one, in
+// the color profile of out and the environment env, where NO_COLOR turns
+// colors off. The program renders with the same profile, so the theme's
+// explicit 256 and 16 color fallbacks reach the terminal as they are.
+func tuiTheme(env []string, out io.Writer, dark func() bool) (tui.Theme, colorprofile.Profile) {
+	profile := colorprofile.Detect(out, env)
+	return tui.NewTheme(dark(), profile), profile
+}
+
+// darkBackground asks the terminal for its background color. It is dark
+// when in or out is no terminal or the terminal does not answer.
+func darkBackground(in, out *os.File) bool {
+	if in == nil || out == nil || !term.IsTerminal(in.Fd()) || !term.IsTerminal(out.Fd()) {
+		return true
+	}
+	return lipgloss.HasDarkBackground(in, out)
 }
 
 // tuiOptions reads the sync interval and local mode from the config file.

@@ -24,6 +24,7 @@ type PlanDetailScreen struct {
 	plans   Plans
 	shortID string
 	keys    detailKeys
+	th      Theme
 	help    help.Model
 	view    viewport.Model
 	width   int
@@ -116,8 +117,9 @@ const pickerRows = 6
 
 // NewPlanDetail returns the detail screen of the plan with this Short ID.
 // It loads the plan when its Init runs.
-func NewPlanDetail(plans Plans, shortID string) PlanDetailScreen {
-	return PlanDetailScreen{plans: plans, shortID: shortID, keys: newDetailKeys(), help: help.New(), view: viewport.New()}
+func NewPlanDetail(plans Plans, shortID string, th Theme) PlanDetailScreen {
+	th = th.orDefault()
+	return PlanDetailScreen{plans: plans, shortID: shortID, keys: newDetailKeys(), th: th, help: th.newHelp(), view: viewport.New()}
 }
 
 // backMsg asks the app to return to the list.
@@ -410,15 +412,15 @@ func (m PlanDetailScreen) checkLines() []string {
 	case c.shortID != m.shortID:
 		return nil
 	case c.running:
-		return []string{styleDim.Render(fmt.Sprintf("Checking pull request #%d with Claude Code…", c.pr))}
+		return []string{m.th.dim.Render(fmt.Sprintf("Checking pull request #%d with Claude Code…", c.pr))}
 	case c.last == nil:
 		return nil
 	case c.last.Err != nil && c.last.PR == 0:
-		return []string{styleError.Render("Plan check not started: " + firstLine(c.last.Err.Error()))}
+		return []string{m.th.err.Render("Plan check not started: " + firstLine(c.last.Err.Error()))}
 	case c.last.Err != nil:
-		return []string{styleError.Render(fmt.Sprintf("Plan check of pull request #%d failed: %s", c.last.PR, firstLine(c.last.Err.Error())))}
+		return []string{m.th.err.Render(fmt.Sprintf("Plan check of pull request #%d failed: %s", c.last.PR, firstLine(c.last.Err.Error())))}
 	}
-	return []string{styleDim.Render(fmt.Sprintf("Plan check of pull request #%d: %s", c.last.PR, lastLine(c.last.Result)))}
+	return []string{m.th.dim.Render(fmt.Sprintf("Plan check of pull request #%d: %s", c.last.PR, lastLine(c.last.Result)))}
 }
 
 // implementLines are the lines of the run above the status bar: the
@@ -431,39 +433,39 @@ func (m PlanDetailScreen) implementLines() []string {
 			lines = append(lines, truncate("Switches to "+r.Branch+" ("+r.BranchKind+") first.", m.width))
 		}
 		for _, l := range wrap(r.CommandLine, m.width-2) {
-			lines = append(lines, "  "+styleDim.Render(l))
+			lines = append(lines, "  "+m.th.dim.Render(l))
 		}
 		for _, l := range wrap("log: "+r.Log, m.width-2) {
-			lines = append(lines, "  "+styleDim.Render(l))
+			lines = append(lines, "  "+m.th.dim.Render(l))
 		}
 		// A headless run cannot ask for a permission: the person adds the
 		// commands it needs before it starts (bfc-rw5r).
-		lines = append(lines, styleWarn.Render(truncate("Besides the tools above, it may run only the commands allowed in", m.width)))
+		lines = append(lines, m.th.warn.Render(truncate("Besides the tools above, it may run only the commands allowed in", m.width)))
 		settings := r.Settings
 		if !r.SettingsFound {
 			settings += " (not found)"
 		}
 		for _, l := range wrap(settings, m.width-2) {
-			lines = append(lines, "  "+styleWarn.Render(l))
+			lines = append(lines, "  "+m.th.warn.Render(l))
 		}
 		// The confirmation is the person's yes to the pull request (ADR 0021).
 		lines = append(lines, "When every Task is done, it opens a pull request.")
-		return append(lines, styleDim.Render("(enter: start, esc: cancel)"))
+		return append(lines, m.th.dim.Render("(enter: start, esc: cancel)"))
 	}
 	var lines []string
 	if m.doc == DocTasks && m.implement != nil && m.detail.ImplementHint != "" {
 		for _, l := range strings.Split(m.detail.ImplementHint, "\n") {
-			lines = append(lines, styleWarn.Render(truncate(l, m.width)))
+			lines = append(lines, m.th.warn.Render(truncate(l, m.width)))
 		}
 	}
 	if r := m.run; r.shortID == m.shortID {
 		switch {
 		case r.running:
-			lines = append(lines, styleDim.Render("Implementing: running since "+r.since.Format("15:04")+" · log: "+r.log))
+			lines = append(lines, m.th.dim.Render("Implementing: running since "+r.since.Format("15:04")+" · log: "+r.log))
 		case r.err != nil:
-			lines = append(lines, styleError.Render("Implementing failed: "+firstLine(r.err.Error())))
+			lines = append(lines, m.th.err.Render("Implementing failed: "+firstLine(r.err.Error())))
 		default:
-			lines = append(lines, styleDim.Render("Implementing ended: "+lastLine(r.result)))
+			lines = append(lines, m.th.dim.Render("Implementing ended: "+lastLine(r.result)))
 		}
 	}
 	return lines
@@ -658,11 +660,11 @@ func (m PlanDetailScreen) write(body string) tea.Cmd {
 func (m PlanDetailScreen) composeLines() []string {
 	switch m.compose {
 	case composeRef:
-		lines := []string{"About " + styleDim.Render("(↑↓ select, enter: choose, esc: cancel)")}
+		lines := []string{"About " + m.th.dim.Render("(↑↓ select, enter: choose, esc: cancel)")}
 		from := max(m.refAt-pickerRows+1, 0)
 		for i := from; i < min(from+pickerRows, len(m.detail.Refs)); i++ {
 			if i == m.refAt {
-				lines = append(lines, styleSelected.Render("▶ "+m.detail.Refs[i].Label))
+				lines = append(lines, m.th.selected.Render("▶ "+m.detail.Refs[i].Label))
 			} else {
 				lines = append(lines, "  "+m.detail.Refs[i].Label)
 			}
@@ -706,7 +708,7 @@ func (m PlanDetailScreen) typedLine(prompt, text, hint string) string {
 		r := []rune(text)
 		text = "…" + string(r[max(len(r)-room+1, 0):])
 	}
-	return prompt + text + "▌  " + styleDim.Render("("+hint+", esc: cancel)")
+	return prompt + text + "▌  " + m.th.dim.Render("("+hint+", esc: cancel)")
 }
 
 // followMessage scrolls the discussion just enough to show the selected
@@ -765,43 +767,43 @@ func (m PlanDetailScreen) footer() []string {
 	}
 	switch m.typing {
 	case ActionRequestChanges:
-		lines = append(lines, "Reason: "+m.reason+"▌  "+styleDim.Render("(enter: request changes, esc: cancel)"))
+		lines = append(lines, "Reason: "+m.reason+"▌  "+m.th.dim.Render("(enter: request changes, esc: cancel)"))
 	case ActionClose:
-		lines = append(lines, "Close "+m.shortID+"? Reason (optional): "+m.reason+"▌  "+styleDim.Render("(enter: close, esc: cancel)"))
+		lines = append(lines, "Close "+m.shortID+"? Reason (optional): "+m.reason+"▌  "+m.th.dim.Render("(enter: close, esc: cancel)"))
 	case ActionDone:
 		for _, w := range m.detail.DoneWarnings {
-			lines = append(lines, styleWarn.Render("warning: "+w))
+			lines = append(lines, m.th.warn.Render("warning: "+w))
 		}
 		if len(m.detail.CheckProblems) > 0 {
 			for _, p := range m.detail.CheckProblems {
-				lines = append(lines, styleWarn.Render(p))
+				lines = append(lines, m.th.warn.Render(p))
 			}
-			lines = append(lines, "Mark "+m.shortID+" done without a plan check? Reason: "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
+			lines = append(lines, "Mark "+m.shortID+" done without a plan check? Reason: "+m.reason+"▌  "+m.th.dim.Render("(enter: done, esc: cancel)"))
 			break
 		}
 		if m.detail.AllMerged() {
-			lines = append(lines, "Mark "+m.shortID+" done: pull requests "+prList(m.detail.MergedPRs)+" merged? "+styleDim.Render("(enter: done, esc: cancel)"))
+			lines = append(lines, "Mark "+m.shortID+" done: pull requests "+prList(m.detail.MergedPRs)+" merged? "+m.th.dim.Render("(enter: done, esc: cancel)"))
 			break
 		}
-		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+styleDim.Render("(enter: done, esc: cancel)"))
+		lines = append(lines, "Mark "+m.shortID+" done? It is final. Note (optional): "+m.reason+"▌  "+m.th.dim.Render("(enter: done, esc: cancel)"))
 	}
 	if m.typing == "" && m.compose == composeNone {
 		if hint := m.blockingHint(); hint != "" {
-			lines = append(lines, styleWarn.Render(hint))
+			lines = append(lines, m.th.warn.Render(hint))
 		}
 	}
 	if n := m.detail.SkippedGrillQuestions; n > 0 && m.typing == "" && m.compose == composeNone {
-		lines = append(lines, styleDim.Render(plural(n, "Grill Question")+" skipped"))
+		lines = append(lines, m.th.dim.Render(plural(n, "Grill Question")+" skipped"))
 	}
 	if m.status != "" {
-		style := styleDim
+		style := m.th.dim
 		if m.failed {
-			style = styleError
+			style = m.th.err
 		}
 		lines = append(lines, style.Render(m.status))
 	}
 	if m.syncHint != "" {
-		lines = append(lines, styleError.Render(m.syncHint))
+		lines = append(lines, m.th.err.Render(m.syncHint))
 	}
 	return append(lines, m.statusBar(), m.helpLine())
 }
@@ -926,7 +928,7 @@ func (m PlanDetailScreen) statusBar() string {
 	right := " " + m.syncText + " "
 	left := truncate(" "+strings.Join(parts, " · "), max(m.width-lipgloss.Width(right), 1))
 	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 0)
-	return styleSelected.Render(truncate(left+strings.Repeat(" ", gap)+right, m.width))
+	return m.th.selected.Render(truncate(left+strings.Repeat(" ", gap)+right, m.width))
 }
 
 // detailMerge names the merged pull requests of the plan (plan bfc-1qqj):
@@ -966,9 +968,9 @@ func (m PlanDetailScreen) header() string {
 		if d == DocDiscussion && m.detail.OpenQuestions > 0 {
 			name += fmt.Sprintf(" (%d open)", m.detail.OpenQuestions)
 		}
-		tabs[i] = styleDim.Render(name)
+		tabs[i] = m.th.dim.Render(name)
 		if d == m.doc {
-			tabs[i] = styleTab.Render(name)
+			tabs[i] = m.th.tab.Render(name)
 		}
 	}
 	right := "   " + strings.Join(tabs, "   ")
@@ -976,7 +978,7 @@ func (m PlanDetailScreen) header() string {
 	if m.width > 0 {
 		title = truncate(title, max(m.width-lipgloss.Width(right), len(m.shortID)))
 	}
-	return styleTitle.Render(title) + right
+	return m.th.title.Render(title) + right
 }
 
 // bodyHeight is the height of the viewport: what the header and footer
@@ -1013,7 +1015,7 @@ func (m PlanDetailScreen) render() string {
 	case !m.loaded:
 		return "  Loading " + m.shortID + "…"
 	case m.loadErr != nil:
-		return styleError.Render("  " + m.loadErr.Error())
+		return m.th.err.Render("  " + m.loadErr.Error())
 	}
 	switch m.doc {
 	case DocTasks:
@@ -1032,7 +1034,7 @@ func (m PlanDetailScreen) render() string {
 	if text == nil {
 		return fmt.Sprintf("  No %s yet. Press e to write it.", m.doc)
 	}
-	return renderMarkdown(withoutFrontMatter(string(text)), m.width)
+	return renderMarkdown(withoutFrontMatter(string(text)), m.width, m.th)
 }
 
 // renderTasks is the tasks tab: one line per Task with its state, holder
@@ -1047,7 +1049,7 @@ func (m PlanDetailScreen) renderTasks() string {
 	if m.handoffs {
 		t := tasks[at]
 		first := firstLine(t.Text)
-		lines := []string{styleTitle.Render(t.ID + "  " + first), ""}
+		lines := []string{m.th.title.Render(t.ID + "  " + first), ""}
 		if len(t.Handoffs) == 0 {
 			lines = append(lines, "  No Handoffs yet.")
 		}
@@ -1056,7 +1058,7 @@ func (m PlanDetailScreen) renderTasks() string {
 			if h.Done {
 				what = "completed"
 			}
-			lines = append(lines, styleDim.Render(fmt.Sprintf("Handoff %s · %s by %s", h.ID, what, h.By)))
+			lines = append(lines, m.th.dim.Render(fmt.Sprintf("Handoff %s · %s by %s", h.ID, what, h.By)))
 			for _, l := range strings.Split(h.Note, "\n") {
 				lines = append(lines, "  "+l)
 			}
@@ -1080,9 +1082,9 @@ func (m PlanDetailScreen) renderTasks() string {
 		}
 		switch {
 		case i == at:
-			line = styleSelected.Render("▶ " + line)
+			line = m.th.selected.Render("▶ " + line)
 		case t.Mine:
-			line = styleTitle.Render("  " + line)
+			line = m.th.title.Render("  " + line)
 		default:
 			line = "  " + line
 		}
@@ -1122,9 +1124,9 @@ func (m PlanDetailScreen) renderDiscussion() (string, []int) {
 		indent := strings.Repeat("  ", r.Depth)
 		head := indent + messageHead(r)
 		if i == at {
-			head = styleSelected.Render("▶ " + head)
+			head = m.th.selected.Render("▶ " + head)
 		} else {
-			head = "  " + styleDim.Render(head)
+			head = "  " + m.th.dim.Render(head)
 		}
 		lines = append(lines, head)
 		body := "    " + indent
@@ -1165,13 +1167,13 @@ func (m PlanDetailScreen) renderChecks() (string, []int) {
 		}
 		head := strings.Join(append(fields, c.At.Format("01-02 15:04")), "  ")
 		if i == at {
-			head = styleSelected.Render("▶ " + head)
+			head = m.th.selected.Render("▶ " + head)
 		} else {
 			head = "  " + head
 		}
 		lines = append(lines, head)
 		if c.AcknowledgedBy != "" {
-			lines = append(lines, "    "+styleDim.Render("acknowledged by "+c.AcknowledgedBy+": "+c.Acknowledgement))
+			lines = append(lines, "    "+m.th.dim.Render("acknowledged by "+c.AcknowledgedBy+": "+c.Acknowledgement))
 		}
 		for _, f := range c.Findings {
 			lines = append(lines, "    "+f)
@@ -1232,9 +1234,10 @@ func withoutFrontMatter(doc string) string {
 	return doc
 }
 
-// renderMarkdown renders a document with Glamour for the given width.
-func renderMarkdown(md string, width int) string {
-	r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(max(width-4, 20)))
+// renderMarkdown renders a document with Glamour for the given width, in
+// the theme's style.
+func renderMarkdown(md string, width int, th Theme) string {
+	r, err := glamour.NewTermRenderer(glamour.WithStyles(th.markdownStyle()), glamour.WithWordWrap(max(width-4, 20)))
 	if err != nil {
 		return md
 	}

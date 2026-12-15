@@ -126,11 +126,11 @@ func TestTheAppShowsTheAutomaticDone(t *testing.T) {
 
 	s, _ := newSyncState(false).start()
 	s, _ = s.done(SyncResult{Outcome: SyncOK, Notice: "bfc-5v7x done: pull requests #12 merged"}, t0)
-	if !strings.Contains(s.hint(), "bfc-5v7x done") {
-		t.Errorf("hint = %q", s.hint())
+	if !strings.Contains(s.hint(testTheme), "bfc-5v7x done") {
+		t.Errorf("hint = %q", s.hint(testTheme))
 	}
 	s, _ = s.start()
-	if s, _ = s.done(SyncResult{Outcome: SyncOK}, t0); s.hint() != "" {
-		t.Errorf("hint after a sync without a notice = %q", s.hint())
+	if s, _ = s.done(SyncResult{Outcome: SyncOK}, t0); s.hint(testTheme) != "" {
+		t.Errorf("hint after a sync without a notice = %q", s.hint(testTheme))
 	}
 }

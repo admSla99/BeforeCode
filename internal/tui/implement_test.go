@@ -194,7 +194,7 @@ func TestImplementNotOfferedWithoutAnImplementer(t *testing.T) {
 // AC-3: p puts the prompt on the clipboard (OSC 52) and says so.
 func TestImplementCopiesThePrompt(t *testing.T) {
 	f, im := implementTeam(), newFakeImplementer()
-	m := NewPlanDetail(f, "bfc-5v7x")
+	m := NewPlanDetail(f, "bfc-5v7x", testTheme)
 	m.implement = im
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	next, _ = next.Update(detailLoadedMsg{detail: f.details["bfc-5v7x"]})
