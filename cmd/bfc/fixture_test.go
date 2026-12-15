@@ -5,8 +5,12 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -359,4 +363,75 @@ func fetchPlanFixture(t *testing.T, dir, name string, build func(dir string) err
 		t.Fatal(err)
 	}
 	return short, id, true
+}
+
+// writeManyFiles writes files into the plans ref of repo in one commit
+// with six git commands, for test setups with hundreds of plans:
+// store.Write starts git once per file, which takes minutes on Windows.
+// It passes no path on a command line, so the number of files has no
+// limit. It does not check what store.Write checks.
+func writeManyFiles(repo string, env []string, message string, files map[string][]byte) error {
+	tmp, err := os.MkdirTemp("", "bfc-many-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	paths := slices.Sorted(maps.Keys(files))
+	var list strings.Builder
+	for i, p := range paths {
+		f := filepath.Join(tmp, strconv.Itoa(i))
+		if err := os.WriteFile(f, files[p], 0o600); err != nil {
+			return err
+		}
+		list.WriteString(f + "\n")
+	}
+	out, err := gitTryStdin(repo, env, list.String(), "hash-object", "-w", "--stdin-paths")
+	if err != nil {
+		return err
+	}
+	blobs := strings.Fields(out)
+	if len(blobs) != len(paths) {
+		return fmt.Errorf("hash-object: %d blobs for %d files", len(blobs), len(paths))
+	}
+	parent, err := gitTryEnv(repo, env, "rev-parse", "--verify", plansRef)
+	if err != nil {
+		return err
+	}
+	idx := append(slices.Clone(env), "GIT_INDEX_FILE="+filepath.Join(tmp, "index"))
+	if _, err := gitTryEnv(repo, idx, "read-tree", parent); err != nil {
+		return err
+	}
+	var info strings.Builder
+	for i, p := range paths {
+		fmt.Fprintf(&info, "100644 %s\t%s\x00", blobs[i], p)
+	}
+	if _, err := gitTryStdin(repo, idx, info.String(), "update-index", "-z", "--index-info"); err != nil {
+		return err
+	}
+	tree, err := gitTryEnv(repo, idx, "write-tree")
+	if err != nil {
+		return err
+	}
+	commit, err := gitTryEnv(repo, env, "commit-tree", tree, "-p", parent, "-m", message)
+	if err != nil {
+		return err
+	}
+	_, err = gitTryEnv(repo, env, "update-ref", "-m", "bfc: "+message, plansRef, commit, parent)
+	return err
+}
+
+// gitTryStdin runs git in dir with env and stdin and returns its trimmed
+// output.
+func gitTryStdin(dir string, env []string, stdin string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %v: %w: %s", args, err, stderr.String())
+	}
+	return strings.TrimSpace(string(out)), nil
 }

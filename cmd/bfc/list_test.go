@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,7 +32,8 @@ func newPlan(t *testing.T, dir, title string) (string, ulid.ULID) {
 		t.Fatalf("bfc new: %v\n%s", err, out)
 	}
 	short := strings.Fields(out)[0]
-	for _, d := range planDirs(t, dir) {
+	// Newest ULID first: the new plan is near the end, also among hundreds.
+	for _, d := range slices.Backward(planDirs(t, dir)) {
 		events := gitIn(t, dir, "ls-tree", "--name-only", plansRef+":plans/"+d+"/events")
 		data := gitIn(t, dir, "show", plansRef+":plans/"+d+"/events/"+strings.Fields(events)[0])
 		if strings.Contains(data+"\n", "short_id: "+short+"\n") {

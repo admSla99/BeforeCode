@@ -315,19 +315,15 @@ func buildManyPlans(dir string) error {
 	if _, err := s.Write(context.Background(), "plan", map[string][]byte{core.PlanDir(ids[0]) + "/plan.md": []byte(validPlan)}); err != nil {
 		return err
 	}
-	// In writes of 50 plans: one write passes all its paths to one git
-	// command, and Windows limits the length of a command line.
-	for batch := range 10 {
-		files := map[string][]byte{}
-		for i := batch * 50; i < min(batch*50+50, 499); i++ {
-			id := ulid.Make()
-			created := core.Event{ID: id, Type: core.Created, Plan: id, Author: adaP, At: time.Now(), ShortID: "bfc-" + strings.ToLower(id.String()[10:16])}
-			files[core.PlanDir(id)+"/intent.md"] = fmt.Appendf(nil, "---\ntitle: Plan %d\n---\n", i)
-			files[core.PlanDir(id)+"/events/"+id.String()+".yaml"] = core.EncodeEvent(created)
-		}
-		if _, err := s.Write(context.Background(), "many plans", files); err != nil {
-			return err
-		}
+	files := map[string][]byte{}
+	for i := range 499 {
+		id := ulid.Make()
+		created := core.Event{ID: id, Type: core.Created, Plan: id, Author: adaP, At: time.Now(), ShortID: "bfc-" + strings.ToLower(id.String()[10:16])}
+		files[core.PlanDir(id)+"/intent.md"] = fmt.Appendf(nil, "---\ntitle: Plan %d\n---\n", i)
+		files[core.PlanDir(id)+"/events/"+id.String()+".yaml"] = core.EncodeEvent(created)
+	}
+	if err := writeManyFiles(repo, nil, "many plans", files); err != nil {
+		return err
 	}
 	if err := bfcSteps([]string{repo, "submit", short}); err != nil {
 		return err
@@ -338,7 +334,12 @@ func buildManyPlans(dir string) error {
 	if err := bfcSteps([]string{repo, "approve", short}, []string{repo, "use", short}); err != nil {
 		return err
 	}
-	return gitSteps([]string{repo, "config", "user.email", adaP.Email})
+	// Packed, a copy of the fixture is a few files, not thousands.
+	return gitSteps(
+		[]string{repo, "config", "user.email", adaP.Email},
+		[]string{repo, "repack", "-a", "-d", "-q"},
+		[]string{repo, "prune-packed", "-q"},
+	)
 }
 
 // editInput is the PreToolUse input of an Edit of main.go in dir.

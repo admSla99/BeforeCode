@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -302,18 +303,21 @@ func TestAskChecksTheAddressees(t *testing.T) {
 // arguments do not grow with the number of plans.
 func TestReplyFindsTheMessageAmongManyPlans(t *testing.T) {
 	t.Parallel()
-	dir := newLocalRepo(t)
+	// The 500 plans of the many-plans fixture and 101 more: 601 plans
+	// besides this one, whose path arguments, one each, would pass 32K
+	// characters, the limit of a Windows command line.
+	dir := filepath.Join(copyFixture(t, "many-plans", buildManyPlans), "repo")
 	short, id := newPlan(t, dir, "Payments")
 	qid := strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ai", "-m", "?"))
-	// 600 plans: one path argument each would pass 32K characters, the
-	// limit of a Windows command line. Write them in batches, since Write
-	// has the same limit.
-	for b := range 6 {
-		files := map[string][]byte{}
-		for i := range 100 {
-			files[core.PlanDir(ulid.MustNew(uint64(b*100+i+1), strings.NewReader(strings.Repeat("\x02", 16))))+"/intent.md"] = []byte("x\n")
-		}
-		writeRef(t, dir, "many plans", files)
+	if n := len(planDirs(t, dir)); n != 501 {
+		t.Fatalf("%d plans before the 101, want 501", n)
+	}
+	files := map[string][]byte{}
+	for i := range 101 {
+		files[core.PlanDir(ulid.MustNew(uint64(i+1), strings.NewReader(strings.Repeat("\x02", 16))))+"/intent.md"] = []byte("x\n")
+	}
+	if err := writeManyFiles(dir, envOf(t), "many plans", files); err != nil {
+		t.Fatal(err)
 	}
 	rid := strings.TrimSpace(mustBfc(t, dir, "reply", qid, "-m", "!"))
 	if r := message(t, dir, id, rid); r.ReplyTo != qid {

@@ -155,28 +155,31 @@ func TestThePlanListCountsOnlyOpenAndMergedPullRequests(t *testing.T) {
 func TestWithoutGhNoMergeIsShown(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"missing", "logged out"} {
-		dir, short, _ := claimedPlan(t)
-		if name == "missing" {
-			setEnv(t, ghEnv, filepath.Join(t.TempDir(), "no-gh-here"))
-		} else {
-			useFakeGh(t, mergedPR(short, 12, "MERGED"))
-			setEnv(t, "FAKEGH_AUTH", "fail")
-		}
-		p := tuiPlansIn(t, dir)
-		rows, err := p.Load(context.Background())
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if r := rowOf(t, rows, short); r.MergedPRs != 0 || r.CountedPRs != 0 {
-			t.Errorf("%s: row = %+v", name, r)
-		}
-		d, err := p.Detail(context.Background(), short)
-		if err != nil || d.MergedPRs != nil {
-			t.Errorf("%s: detail merged %v, %v", name, d.MergedPRs, err)
-		}
-		if out := mustBfc(t, dir, "show", short); strings.Contains(out, "Merged:") {
-			t.Errorf("%s: bfc show:\n%s", name, out)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, short, _ := claimedPlan(t)
+			if name == "missing" {
+				setEnv(t, ghEnv, filepath.Join(t.TempDir(), "no-gh-here"))
+			} else {
+				useFakeGh(t, mergedPR(short, 12, "MERGED"))
+				setEnv(t, "FAKEGH_AUTH", "fail")
+			}
+			p := tuiPlansIn(t, dir)
+			rows, err := p.Load(context.Background())
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if r := rowOf(t, rows, short); r.MergedPRs != 0 || r.CountedPRs != 0 {
+				t.Errorf("%s: row = %+v", name, r)
+			}
+			d, err := p.Detail(context.Background(), short)
+			if err != nil || d.MergedPRs != nil {
+				t.Errorf("%s: detail merged %v, %v", name, d.MergedPRs, err)
+			}
+			if out := mustBfc(t, dir, "show", short); strings.Contains(out, "Merged:") {
+				t.Errorf("%s: bfc show:\n%s", name, out)
+			}
+		})
 	}
 }
 
