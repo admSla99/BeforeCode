@@ -1034,7 +1034,7 @@ func (m PlanDetailScreen) render() string {
 	if text == nil {
 		return fmt.Sprintf("  No %s yet. Press e to write it.", m.doc)
 	}
-	return renderMarkdown(withoutFrontMatter(string(text)), m.width)
+	return renderMarkdown(withoutFrontMatter(string(text)), m.width, m.th)
 }
 
 // renderTasks is the tasks tab: one line per Task with its state, holder
@@ -1234,9 +1234,10 @@ func withoutFrontMatter(doc string) string {
 	return doc
 }
 
-// renderMarkdown renders a document with Glamour for the given width.
-func renderMarkdown(md string, width int) string {
-	r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(max(width-4, 20)))
+// renderMarkdown renders a document with Glamour for the given width, in
+// the theme's style.
+func renderMarkdown(md string, width int, th Theme) string {
+	r, err := glamour.NewTermRenderer(glamour.WithStyles(th.markdownStyle()), glamour.WithWordWrap(max(width-4, 20)))
 	if err != nil {
 		return md
 	}

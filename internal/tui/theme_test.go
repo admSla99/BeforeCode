@@ -378,3 +378,41 @@ func TestAppKeepsItsTheme(t *testing.T) {
 		t.Error("without a theme the app is not dark")
 	}
 }
+
+// fgCode is the SGR parameters that set h as the foreground in true color.
+func fgCode(h shade) string {
+	c := lipgloss.Color(h.hex)
+	r, g, b, _ := c.RGBA()
+	return fmt.Sprintf("38;2;%d;%d;%d", r>>8, g>>8, b>>8)
+}
+
+// AC-7: plan documents render headings in the palette's cyan and inline
+// code in its orange, in the dark and the light theme.
+func TestMarkdownUsesThePalette(t *testing.T) {
+	t.Parallel()
+	const doc = "## Context\n\nRun `bfc start` first.\n\n- one\n"
+	for _, dark := range []bool{true, false} {
+		th := NewTheme(dark, colorprofile.TrueColor)
+		cyan, orange := paletteCyan.light, paletteOrange.light
+		if dark {
+			cyan, orange = paletteCyan.dark, paletteOrange.dark
+		}
+		out := renderMarkdown(doc, 80, th)
+		for what, want := range map[string]struct{ code, text string }{
+			"heading":     {fgCode(cyan), "Context"},
+			"inline code": {fgCode(orange), "bfc start"},
+			"list marker": {fgCode(cyan), "• "},
+		} {
+			if !styledWith(out, want.code, want.text) {
+				t.Errorf("dark=%v: %s %q is not in %s:\n%q", dark, what, want.text, want.code, out)
+			}
+		}
+	}
+}
+
+// styledWith says whether text follows an SGR sequence with code in s, with
+// at most other SGR sequences between them.
+func styledWith(s, code, text string) bool {
+	re := regexp.MustCompile(`\x1b\[[0-9;]*` + regexp.QuoteMeta(code) + `[0-9;]*m(?:\x1b\[[0-9;]*m|[ #\x{00a0}])*` + regexp.QuoteMeta(text))
+	return re.MatchString(s)
+}

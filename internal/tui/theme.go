@@ -1,9 +1,12 @@
 package tui
 
 import (
+	"fmt"
 	"image/color"
 
 	"charm.land/bubbles/v2/help"
+	gansi "charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
@@ -196,4 +199,52 @@ func (t Theme) newHelp() help.Model {
 	h := help.New()
 	h.Styles = t.help
 	return h
+}
+
+// colorCode is the shade of h for the theme's background in its profile,
+// written as Glamour takes a color: "#rrggbb" or an ANSI index; nil without
+// colors.
+func (t Theme) colorCode(h hue) *string {
+	s := h.light
+	if t.dark {
+		s = h.dark
+	}
+	var code string
+	switch t.profile {
+	case colorprofile.TrueColor:
+		code = s.hex
+	case colorprofile.ANSI256:
+		code = fmt.Sprint(int(s.ansi256))
+	case colorprofile.ANSI:
+		code = fmt.Sprint(int(s.ansi16))
+	default:
+		return nil
+	}
+	return &code
+}
+
+// markdownStyle is the Glamour style of plan documents: Glamour's dark or
+// light style with headings, links, inline code, code blocks, list markers
+// and block quotes in the palette's colors.
+func (t Theme) markdownStyle() gansi.StyleConfig {
+	s := styles.LightStyleConfig
+	onColor := t.colorCode(paletteWhite)
+	if t.dark {
+		s = styles.DarkStyleConfig
+		onColor = t.colorCode(paletteNavy)
+	}
+	cyan, orange, muted := t.colorCode(paletteCyan), t.colorCode(paletteOrange), t.colorCode(paletteMuted)
+	s.Heading.Color = cyan
+	s.H1.Color, s.H1.BackgroundColor = onColor, cyan
+	s.H6.Color = muted
+	s.Link.Color = cyan
+	s.LinkText.Color = cyan
+	s.Code.Color = orange
+	s.CodeBlock.Color = muted
+	// Glamour writes a block prefix in the surrounding style and a prefix
+	// in the element's own: the bullet moves to the prefix to take cyan.
+	s.Item.BlockPrefix, s.Item.Prefix, s.Item.Color = "", s.Item.BlockPrefix, cyan
+	s.BlockQuote.Color = muted
+	s.HorizontalRule.Color = muted
+	return s
 }
