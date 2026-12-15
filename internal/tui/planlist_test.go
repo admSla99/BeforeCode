@@ -168,7 +168,7 @@ func runUntil(t *testing.T, plans Plans, w, h int, want, then string, keys ...st
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
-	m := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second))
+	m := tm.FinalModel(t, teatest.WithFinalTimeout(waitLimit))
 	return ansi.Strip(m.View().Content)
 }
 
@@ -308,7 +308,7 @@ func TestPlanListAdaptsToResize(t *testing.T) {
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
-	out := ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second)).View().Content)
+	out := ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitLimit)).View().Content)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 10 {
 		t.Errorf("%d lines, want 10", len(lines))
@@ -341,7 +341,7 @@ func TestPlanListQuits(t *testing.T) {
 			tm := newTestModel(t, NewPlanList(team()), 0, 0)
 			waitFor(t, tm, "IN-REVIEW")
 			tm.Send(press(k))
-			tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+			tm.WaitFinished(t, teatest.WithFinalTimeout(waitLimit))
 		})
 	}
 }
@@ -355,7 +355,7 @@ func TestPlanListCtrlCQuitsWhileTyping(t *testing.T) {
 			tm.Send(press(start))
 			tm.Send(press("x"))
 			tm.Send(press("ctrl+c"))
-			tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+			tm.WaitFinished(t, teatest.WithFinalTimeout(waitLimit))
 		})
 	}
 }

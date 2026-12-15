@@ -5,11 +5,20 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // fixtureRoot is the directory that holds the fixtures of this package run;
@@ -35,6 +44,20 @@ var fixtures sync.Map // name → *fixture
 // path to the copy's in every git config file.
 func copyFixture(t *testing.T, name string, build func(dir string) error) string {
 	t.Helper()
+	src, err := fixtureDir(name, build)
+	if err != nil {
+		t.Fatalf("fixture %s: %v", name, err)
+	}
+	dst := t.TempDir()
+	if err := copyTree(src, dst); err != nil {
+		t.Fatalf("copy fixture %s: %v", name, err)
+	}
+	return dst
+}
+
+// fixtureDir makes the fixture name with build if it does not exist yet and
+// returns its directory, which nobody may change: copy it first.
+func fixtureDir(name string, build func(dir string) error) (string, error) {
 	v, _ := fixtures.LoadOrStore(name, &fixture{})
 	f := v.(*fixture)
 	f.once.Do(func() {
@@ -43,14 +66,7 @@ func copyFixture(t *testing.T, name string, build func(dir string) error) string
 			f.err = build(f.dir)
 		}
 	})
-	if f.err != nil {
-		t.Fatalf("fixture %s: %v", name, f.err)
-	}
-	dst := t.TempDir()
-	if err := copyTree(f.dir, dst); err != nil {
-		t.Fatalf("copy fixture %s: %v", name, err)
-	}
-	return dst
+	return f.dir, f.err
 }
 
 // copyTree copies the files under src to dst, replacing the path src with
@@ -102,7 +118,7 @@ func bfcRun(dir string, args ...string) (string, error) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs(args)
-	err := cmd.ExecuteContext(withPlace(context.Background(), place{dir: dir}))
+	err := cmd.ExecuteContext(withPlace(context.Background(), place{dir: dir, configDir: noConfigDir}))
 	return out.String(), err
 }
 
@@ -182,4 +198,240 @@ func buildBenClone(dir string) error {
 		[]string{ben, "config", "user.name", "Ben Bitdiddle"},
 		[]string{ben, "config", "user.email", "ben@example.com"},
 	)
+}
+
+// The plan-state fixtures are the repository of buildLocalRepo with the
+// plan "Payments" by Ada in one state, and the file plan next to repo with
+// its Short ID and ULID. The plan-state helpers (draftWithPlan,
+// approvedTwoTasks, claimedPlan, approvedPlan) start from them instead of
+// running the bfc commands in each test.
+
+// buildDraft is the local repository with the draft "Payments" and
+// validPlan as its plan.md.
+func buildDraft(dir string) error {
+	return buildPlan(dir, validPlan)
+}
+
+// buildApprovedTwoTasks is the draft with twoTasksPlan, submitted by Ada and
+// approved by Jana; Ada is the git author again.
+func buildApprovedTwoTasks(dir string) error {
+	if err := buildPlan(dir, twoTasksPlan); err != nil {
+		return err
+	}
+	return approveAsJana(dir)
+}
+
+// buildClaimed is buildApprovedTwoTasks with T-1 claimed by Ada.
+func buildClaimed(dir string) error {
+	if err := fromFixture(dir, "approved-two-tasks", buildApprovedTwoTasks); err != nil {
+		return err
+	}
+	short, _, err := readPlanFile(dir)
+	if err != nil {
+		return err
+	}
+	return bfcSteps([]string{filepath.Join(dir, "repo"), "claim", short, "T-1"})
+}
+
+// buildApproved is the draft of buildDraft, approved by Jana and the
+// Current plan (bfc use); Ada is the git author again.
+func buildApproved(dir string) error {
+	if err := fromFixture(dir, "draft", buildDraft); err != nil {
+		return err
+	}
+	if err := approveAsJana(dir); err != nil {
+		return err
+	}
+	short, _, err := readPlanFile(dir)
+	if err != nil {
+		return err
+	}
+	return bfcSteps([]string{filepath.Join(dir, "repo"), "use", short})
+}
+
+// buildPlan copies the local fixture into dir, creates the draft
+// "Payments" with plan.md planMd, and writes the file plan.
+func buildPlan(dir, planMd string) error {
+	if err := fromFixture(dir, "local", buildLocalRepo); err != nil {
+		return err
+	}
+	repo := filepath.Join(dir, "repo")
+	out, err := bfcRun(repo, "new", "--no-edit", "Payments")
+	if err != nil {
+		return fmt.Errorf("bfc new: %w\n%s", err, out)
+	}
+	short := strings.Fields(out)[0]
+	plans, err := gitTry(repo, "ls-tree", "--name-only", plansRef+":"+core.PlansDir)
+	if err != nil {
+		return err
+	}
+	id, err := ulid.ParseStrict(plans)
+	if err != nil {
+		return fmt.Errorf("the fixture has more than one plan: %w", err)
+	}
+	s, err := store.Open(repo)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Write(context.Background(), "plan", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(planMd)}); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "plan"), []byte(short+" "+id.String()+"\n"), 0o600)
+}
+
+// approveAsJana submits the plan of the fixture in dir as Ada and approves
+// it as Jana; Ada is the git author again.
+func approveAsJana(dir string) error {
+	short, _, err := readPlanFile(dir)
+	if err != nil {
+		return err
+	}
+	repo := filepath.Join(dir, "repo")
+	if err := bfcSteps([]string{repo, "submit", short}); err != nil {
+		return err
+	}
+	if err := gitAs(repo, janaP); err != nil {
+		return err
+	}
+	if err := bfcSteps([]string{repo, "approve", short}); err != nil {
+		return err
+	}
+	return gitAs(repo, adaP)
+}
+
+// gitAs makes repo's git act as p, like as.
+func gitAs(repo string, p core.Person) error {
+	return gitSteps(
+		[]string{repo, "config", "user.name", p.Name},
+		[]string{repo, "config", "user.email", p.Email},
+	)
+}
+
+// fromFixture copies the fixture name into dir, to build another on it.
+func fromFixture(dir, name string, build func(dir string) error) error {
+	src, err := fixtureDir(name, build)
+	if err != nil {
+		return err
+	}
+	return copyTree(src, dir)
+}
+
+// readPlanFile reads the Short ID and ULID a plan-state fixture in dir (or
+// its copy) wrote into the file plan.
+func readPlanFile(dir string) (short string, id ulid.ULID, err error) {
+	data, err := os.ReadFile(filepath.Join(dir, "plan"))
+	if err != nil {
+		return "", ulid.ULID{}, err
+	}
+	f := strings.Fields(string(data))
+	if len(f) != 2 {
+		return "", ulid.ULID{}, fmt.Errorf("plan file %q", data)
+	}
+	id, err = ulid.ParseStrict(f[1])
+	return f[0], id, err
+}
+
+// copyPlanFixture copies the plan-state fixture name and returns the
+// copy's repository with the plan's Short ID and ULID.
+func copyPlanFixture(t *testing.T, name string, build func(dir string) error) (dir, short string, id ulid.ULID) {
+	t.Helper()
+	root := copyFixture(t, name, build)
+	short, id, err := readPlanFile(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(root, "repo"), short, id
+}
+
+// fetchPlanFixture brings the plans ref of the plan-state fixture name into
+// dir and returns the plan's Short ID and ULID. It does so only when dir is
+// still the fresh repository of newLocalRepo: the fixture grew from it, so
+// the fetch is a fast-forward then and is refused when dir has plans of
+// its own. ok says whether it did.
+func fetchPlanFixture(t *testing.T, dir, name string, build func(dir string) error) (short string, id ulid.ULID, ok bool) {
+	t.Helper()
+	root, err := fixtureDir(name, build)
+	if err != nil {
+		t.Fatalf("fixture %s: %v", name, err)
+	}
+	src := filepath.ToSlash(filepath.Join(root, "repo"))
+	if _, err := gitTryEnv(dir, envOf(t), "fetch", "-q", src, plansRef+":"+plansRef); err != nil {
+		return "", ulid.ULID{}, false
+	}
+	short, id, err = readPlanFile(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return short, id, true
+}
+
+// writeManyFiles writes files into the plans ref of repo in one commit
+// with six git commands, for test setups with hundreds of plans:
+// store.Write starts git once per file, which takes minutes on Windows.
+// It passes no path on a command line, so the number of files has no
+// limit. It does not check what store.Write checks.
+func writeManyFiles(repo string, env []string, message string, files map[string][]byte) error {
+	tmp, err := os.MkdirTemp("", "bfc-many-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	paths := slices.Sorted(maps.Keys(files))
+	var list strings.Builder
+	for i, p := range paths {
+		f := filepath.Join(tmp, strconv.Itoa(i))
+		if err := os.WriteFile(f, files[p], 0o600); err != nil {
+			return err
+		}
+		list.WriteString(f + "\n")
+	}
+	out, err := gitTryStdin(repo, env, list.String(), "hash-object", "-w", "--stdin-paths")
+	if err != nil {
+		return err
+	}
+	blobs := strings.Fields(out)
+	if len(blobs) != len(paths) {
+		return fmt.Errorf("hash-object: %d blobs for %d files", len(blobs), len(paths))
+	}
+	parent, err := gitTryEnv(repo, env, "rev-parse", "--verify", plansRef)
+	if err != nil {
+		return err
+	}
+	idx := append(slices.Clone(env), "GIT_INDEX_FILE="+filepath.Join(tmp, "index"))
+	if _, err := gitTryEnv(repo, idx, "read-tree", parent); err != nil {
+		return err
+	}
+	var info strings.Builder
+	for i, p := range paths {
+		fmt.Fprintf(&info, "100644 %s\t%s\x00", blobs[i], p)
+	}
+	if _, err := gitTryStdin(repo, idx, info.String(), "update-index", "-z", "--index-info"); err != nil {
+		return err
+	}
+	tree, err := gitTryEnv(repo, idx, "write-tree")
+	if err != nil {
+		return err
+	}
+	commit, err := gitTryEnv(repo, env, "commit-tree", tree, "-p", parent, "-m", message)
+	if err != nil {
+		return err
+	}
+	_, err = gitTryEnv(repo, env, "update-ref", "-m", "bfc: "+message, plansRef, commit, parent)
+	return err
+}
+
+// gitTryStdin runs git in dir with env and stdin and returns its trimmed
+// output.
+func gitTryStdin(dir string, env []string, stdin string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %v: %w: %s", args, err, stderr.String())
+	}
+	return strings.TrimSpace(string(out)), nil
 }

@@ -350,18 +350,18 @@ func TestImplementQuitDuringARunAsks(t *testing.T) {
 	send(tm, "enter")
 	select {
 	case <-im.stopped:
-	case <-time.After(3 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("quitting did not stop the run")
 	}
 	// bfc is still up while the run ends: the screen says so.
 	waitFor(t, tm, "Stopping the run of bfc-5v7x")
 	close(im.exited)
-	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+	tm.WaitFinished(t, teatest.WithFinalTimeout(waitLimit))
 }
 
 // q without a run quits at once.
 func TestImplementQuitWithoutARun(t *testing.T) {
 	tm := openTasks(t, implementTeam(), newFakeImplementer())
 	send(tm, "q")
-	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+	tm.WaitFinished(t, teatest.WithFinalTimeout(waitLimit))
 }

@@ -128,6 +128,7 @@ func twoClones(t *testing.T) (ana, ben *clone, short string) {
 func TestDiscussionInTwoClones(t *testing.T) {
 	t.Parallel()
 	ana, ben, short := twoClones(t)
+	anaSyncs, benSyncs := countSyncs(ana.s), countSyncs(ben.s)
 
 	// AC-4: a comment on a heading, no addressee, seen by the other clone.
 	c, err := ana.s.Comment(ana.dir, short, "plan.md#approach", "Why Stripe?")
@@ -186,6 +187,9 @@ func TestDiscussionInTwoClones(t *testing.T) {
 	ana.sync()
 	ben.sync()
 	ben.message(short, "Written offline.")
+	// Ana: 3 writes in the background, 4 syncs here; Ben: 1 and 3.
+	anaSyncs.wait(t, 7)
+	benSyncs.wait(t, 4)
 }
 
 // bfc-x8ak AC-3: the turn runs the real bfc answer (with the fake Claude
@@ -220,7 +224,7 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 
 	q := strings.TrimSpace(ana.bfc("", "ask", short, "--to", "ai", "--ref", "plan.md#approach", "-m", "Why Stripe?"))
 	t.Setenv("FAKECLAUDE_EXEC", "CLAUDECODE=1 '"+filepath.ToSlash(realBfc)+"' reply "+q+" -m 'Because the shop already uses it.'")
-	rec := record(ana.s)
+	rec, anaSyncs := record(ana.s), countSyncs(ana.s)
 	if err := ana.s.Answer(ana.dir, short, q); err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +239,8 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 		t.Errorf("question at ben: %+v", m)
 	}
 	ben.message(short, "Because the shop already uses it.")
+	// Ana: the sync after the answer and 1 here.
+	anaSyncs.wait(t, 2)
 }
 
 // bfc-gq0j AC-1, AC-2, AC-4, AC-5 with the real bfc: actions decide the
@@ -243,6 +249,7 @@ func TestClaudeAnswersInTwoClones(t *testing.T) {
 func TestApproveInTwoClones(t *testing.T) {
 	t.Parallel()
 	ana, ben, short := twoClones(t)
+	benSyncs := countSyncs(ben.s)
 	ana.bfc("", "submit", short)
 	ana.sync()
 	ben.sync()
@@ -293,4 +300,6 @@ func TestApproveInTwoClones(t *testing.T) {
 		t.Errorf("at ana: %s %v", p.State, p.Approvers)
 	}
 	ana.message(short, "Looks good.")
+	// Ben: the Approval's sync in the background and 4 syncs here.
+	benSyncs.wait(t, 5)
 }

@@ -65,15 +65,18 @@ func TestSyncTakesNoDoneWithoutAutoOrAMerge(t *testing.T) {
 		"only closed":     {"auto", func(s string) []fakePR { return []fakePR{mergedPR(s, 13, "CLOSED")} }},
 		"none":            {"auto", func(string) []fakePR { return nil }},
 	} {
-		ana, _, short, _ := syncedClaimedPlan(t, c.onMerge)
-		useFakeGh(t, c.prs(short)...)
-		out := mustBfc(t, ana, "sync")
-		if strings.Contains(out, " done:") || strings.Contains(out, "not done") {
-			t.Errorf("%s: bfc sync:\n%s", name, out)
-		}
-		if got := state(t, ana, short); got != "in-progress" {
-			t.Errorf("%s: state = %s", name, got)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ana, _, short, _ := syncedClaimedPlan(t, c.onMerge)
+			useFakeGh(t, c.prs(short)...)
+			out := mustBfc(t, ana, "sync")
+			if strings.Contains(out, " done:") || strings.Contains(out, "not done") {
+				t.Errorf("%s: bfc sync:\n%s", name, out)
+			}
+			if got := state(t, ana, short); got != "in-progress" {
+				t.Errorf("%s: state = %s", name, got)
+			}
+		})
 	}
 }
 

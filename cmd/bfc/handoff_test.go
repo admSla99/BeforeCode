@@ -14,6 +14,9 @@ import (
 // claimedPlan is an approved plan by Ada with two Tasks, T-1 claimed by Ada.
 func claimedPlan(t *testing.T) (dir, short string, id ulid.ULID) {
 	t.Helper()
+	if !hasEnv(t) {
+		return copyPlanFixture(t, "claimed", buildClaimed)
+	}
 	dir = newLocalRepo(t)
 	short, id = approvedTwoTasks(t, dir, "Payments")
 	mustBfc(t, dir, "claim", short, "T-1")

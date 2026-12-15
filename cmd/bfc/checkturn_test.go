@@ -123,16 +123,19 @@ func TestDoneStartsNoCheckWithoutAYes(t *testing.T) {
 		{"--yes", "auto", "y\n", []string{"--yes"}},
 		{"manual", "manual", "y\n", nil},
 	} {
-		dir, short, argsFile := autoCheckRepo(t, c.run)
-		out, err := bfcTerminal(t, dir, c.stdin, append([]string{"done", short}, c.args...)...)
-		if err == nil || !strings.Contains(out, "pull request #7 has no plan check") {
-			t.Errorf("%s: done: %v\n%s", c.name, err, out)
-		}
-		if _, err := os.Stat(argsFile); err == nil {
-			t.Errorf("%s: Claude Code started", c.name)
-		}
-		if c.name != "no" && strings.Contains(out, "Run the plan check") {
-			t.Errorf("%s: bfc offered the check:\n%s", c.name, out)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir, short, argsFile := autoCheckRepo(t, c.run)
+			out, err := bfcTerminal(t, dir, c.stdin, append([]string{"done", short}, c.args...)...)
+			if err == nil || !strings.Contains(out, "pull request #7 has no plan check") {
+				t.Errorf("%s: done: %v\n%s", c.name, err, out)
+			}
+			if _, err := os.Stat(argsFile); err == nil {
+				t.Errorf("%s: Claude Code started", c.name)
+			}
+			if c.name != "no" && strings.Contains(out, "Run the plan check") {
+				t.Errorf("%s: bfc offered the check:\n%s", c.name, out)
+			}
+		})
 	}
 }

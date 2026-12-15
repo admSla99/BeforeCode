@@ -269,10 +269,8 @@ func TestAppDiscussionWriteSyncs(t *testing.T) {
 	typeText(tm, "Yes.")
 	send(tm, "enter")
 	waitFor(t, tm, "Message written")
+	waitSync(t, f, before)
 	_ = screen(t, tm)
-	if f.syncCount() <= before {
-		t.Error("no sync after the write")
-	}
 	if _, after := f.counts(); after <= loads {
 		t.Error("the detail did not reload after the write")
 	}

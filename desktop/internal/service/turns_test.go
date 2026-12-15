@@ -70,12 +70,13 @@ func TestAskClaudeStreamsAndAnswers(t *testing.T) {
 	repo := turnRepo(t)
 	writeFile(t, repo, "answer.stream", "Reading the plan.\nWriting the reply.\n")
 	s := newService(t, &bfccli.Runner{Path: fakeBfc}, "")
-	rec := record(s)
+	rec, syncs := record(s), countSyncs(s)
 	q, err := s.AskClaude(repo, "bfc-1aaa", "plan.md#approach", "Why?")
 	if err != nil || q.ID != "01Q" {
 		t.Fatalf("ask: %+v, %v", q, err)
 	}
 	evs := rec.wait(t, "answered")
+	syncs.wait(t, 1) // the sync after the answer
 	if got := kinds(evs); got != "started text text answered" {
 		t.Errorf("events %q", got)
 	}
@@ -137,7 +138,7 @@ func TestFailedTurnAndRetry(t *testing.T) {
 	writeFile(t, repo, "answer.stream", "Error: the Claude Code turn failed: rate limited\n")
 	writeFile(t, repo, "answer.err", "")
 	s := newService(t, &bfccli.Runner{Path: fakeBfc}, "")
-	rec := record(s)
+	rec, syncs := record(s), countSyncs(s)
 	if err := s.Answer(repo, "bfc-1aaa", "01Q"); err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +158,7 @@ func TestFailedTurnAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.wait(t, "answered")
+	syncs.wait(t, 1) // the sync after the answer
 	if got := calls(t, repo); strings.Join(got, " ") != "answer|01Q|--json answer|01Q|--json" {
 		t.Errorf("calls %q", got)
 	}
@@ -178,11 +180,12 @@ func TestAskClaudeAgain(t *testing.T) {
 	t.Parallel()
 	repo := turnRepo(t)
 	s := newService(t, &bfccli.Runner{Path: fakeBfc}, "")
-	rec := record(s)
+	rec, syncs := record(s), countSyncs(s)
 	if _, err := s.AskClaudeAgain(repo, "bfc-1aaa", "01R", "And refunds?"); err != nil {
 		t.Fatal(err)
 	}
 	rec.wait(t, "answered")
+	syncs.wait(t, 1) // the sync after the answer
 	want := "reply|01R|--to|ai|-m|And refunds?|--json answer|01Q|--json"
 	if got := strings.Join(calls(t, repo), " "); got != want {
 		t.Errorf("calls %q", got)

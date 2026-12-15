@@ -14,9 +14,15 @@ import (
 var twoTasksPlan = strings.Replace(validPlan, "- T-1: Add the client.\n", "- T-1: Add the client.\n- T-2: Wire the flag,\n  behind the setting.\n", 1)
 
 // approvedTwoTasks creates a plan by Ada with two Tasks in dir, approved by
-// Jana, and leaves Ada as the git author.
+// Jana, and leaves Ada as the git author. The plan "Payments" in a fresh
+// repository of newLocalRepo comes from a fixture.
 func approvedTwoTasks(t *testing.T, dir, title string) (short string, id ulid.ULID) {
 	t.Helper()
+	if title == "Payments" && !hasEnv(t) {
+		if short, id, ok := fetchPlanFixture(t, dir, "approved-two-tasks", buildApprovedTwoTasks); ok {
+			return short, id
+		}
+	}
 	short, id = newPlan(t, dir, title)
 	writeRef(t, dir, "plan", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(twoTasksPlan)})
 	mustBfc(t, dir, "submit", short)
