@@ -13,12 +13,67 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A push to main whose tree a successful pull request run of this
+  # repository already tested skips the test and Desktop jobs; Lint always
+  # runs (ADR 0030, plan bfc-0wnw). The tested job at the end records the
+  # tested tree.
+  already-tested:
+    name: Already tested
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          name="tested-tree-$tree"
+          # Count only an artifact that has not expired and whose run tested
+          # a branch of this repository: a run from a fork never vouches for
+          # a tree. When the API fails, every job runs.
+          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
+            [.artifacts[]
+             | select((.expired | not) and .workflow_run.head_repository_id == ($ENV.REPO_ID | tonumber))
+             | "\(.workflow_run.id) \(.workflow_run.head_branch)"]
+            | first // ""'); then
+            echo "::warning::could not list the artifacts; running every job"
+            run=""
+          fi
+          if [ -n "$run" ]; then
+            read -r id branch <<<"$run"
+            echo "skip=true" >>"$GITHUB_OUTPUT"
+            {
+              echo "### Tests skipped: tree already tested"
+              echo
+              echo "Tree \`$tree\` was tested by pull request run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id (branch \`$branch\`), so the test and Desktop jobs are skipped. Lint runs."
+            } >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >>"$GITHUB_OUTPUT"
+            {
+              echo "### Every job runs"
+              echo
+              echo "No successful pull request run of this repository tested tree \`$tree\` (no unexpired artifact \`$name\`)."
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
   test:
     name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -58,6 +113,11 @@ jobs:
           - part: cmd/bfc 4/4
             shard: 3
           - part: other packages
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -108,6 +168,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -142,3 +207,31 @@ jobs:
           version: v2.15.0
           working-directory: desktop
           args: --config=../.golangci.yml
+
+  # On a pull request, records that every job passed on this tree: the
+  # artifact tested-tree-<tree> of the tested merge commit, kept 30 days. A
+  # push to main with the same tree skips its tests (already-tested above).
+  tested:
+    name: Tested
+    needs: [test, test-windows, lint, desktop]
+    # Spelled out: the jobs it needs have their own if, and already-tested
+    # is skipped on pull requests, which success() would count against it.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      needs.test.result == 'success' && needs.test-windows.result == 'success' &&
+      needs.lint.result == 'success' && needs.desktop.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: tree
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >>"$GITHUB_OUTPUT"
+          printf 'tree %s\ncommit %s\nrun %s\n' "$tree" "$GITHUB_SHA" "$GITHUB_RUN_ID" >tested-tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: 30
+          # A re-run of this job uploads it again.
+          overwrite: true
