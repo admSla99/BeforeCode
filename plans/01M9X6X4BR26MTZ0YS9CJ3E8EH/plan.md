@@ -10,6 +10,8 @@ Decisions from the Grill (Questions on intent.md):
 - One palette, no setting to turn it off. `NO_COLOR` and terminals with 256 or 16 colors fall back on their own.
 - This plan records the demo GIF and the screenshots in `docs/assets` again.
 
+Assumed (the author skipped the Question about the deviation in T-3): only the bullets of unordered lists take the palette's cyan. The numbers of ordered lists keep the document's text color, because Glamour writes the number in the style of the surrounding block and no style setting reaches it. Coloring only the ". " after the number looked broken, so it stays as it is.
+
 Facts for the implementation (Bubble Tea v2.1.1, Lip Gloss v2.1.1, Glamour v2.0.1):
 
 - `lipgloss.HasDarkBackground(in, out)` asks the terminal for its background; `lipgloss.LightDark(isDark)` picks a light or dark color; `lipgloss.Complete(profile)` gives a color explicit ANSI 16, ANSI 256 and true color values. The program's color profile arrives as `tea.ColorProfileMsg`.
@@ -22,7 +24,7 @@ Facts for the implementation (Bubble Tea v2.1.1, Lip Gloss v2.1.1, Glamour v2.0.
 1. **Palette and theme.** A new `internal/tui/theme.go` holds the palette: each brand color with a dark-terminal value, a light-terminal value, and explicit ANSI 256 and ANSI 16 fallbacks. A `theme` value, built by one constructor from "dark or light", has one Lip Gloss style per role that `styles.go` has today, plus the plan state colors. Roles map to the logo like this: accents, tabs, titles of sections and the approved and in-progress states in cyan; attention (warnings, in-review, the "things need you" box, "you") in orange; selection as navy text on a cyan background on dark terminals and white text on dark cyan on light ones; dim text in a muted blue-grey; errors and the invalid state stay red, tuned to sit with the palette; draft, done and closed stay neutral or dim. No package-level style variables remain: `tui.App` gets the theme from `AppOptions` and hands it to each screen, as it hands over its other dependencies, and tests build a theme the same way.
 2. **Light or dark.** The adapter in `cmd/bfc/tui.go` asks the terminal with `lipgloss.HasDarkBackground` before the program starts and passes the result in `AppOptions`. When the terminal does not answer, the theme is dark. Asking before the start means the screen never changes color after it appears.
 3. **Fallbacks.** In 256 and 16 colors each palette color uses its explicit fallback, chosen so that the plan states stay distinct from each other and from errors (orange must not fall to the same ANSI color as red). With `NO_COLOR` no color codes are written, and the selected row keeps reverse video so it stays visible.
-4. **Documents.** `renderMarkdown` takes the theme and renders with `glamour.WithStyles`: Glamour's dark or light style config with headings, links, inline code, code blocks, list markers and block quotes recolored from the palette.
+4. **Documents.** `renderMarkdown` takes the theme and renders with `glamour.WithStyles`: Glamour's dark or light style config with headings, links, inline code, code blocks, the bullets of unordered lists and block quotes recolored from the palette. The numbers of ordered lists keep the text color (see the assumption in Context).
 5. **Docs.** `CLAUDE.md` (TUI conventions) and the comment in `styles.go` describe the theme instead of "16 basic ANSI colors"; an ADR records the palette, the light and dark variants, the fallbacks and why there is no setting; `docs/design.md` names the theme where it describes the TUI's styles.
 6. **Demo.** `scripts/demo/record.sh` records the demo and the screenshots again. The tapes set a VHS terminal theme whose background is the logo's navy, so the recording matches the README and the social preview. The TUI itself never paints that background.
 
@@ -41,12 +43,13 @@ Facts for the implementation (Bubble Tea v2.1.1, Lip Gloss v2.1.1, Glamour v2.0.
 - The Desktop app; it follows in a later plan.
 - The logo, and changes to the README beyond the re-recorded images.
 - The CLI's plain output (`bfc list`, `bfc show` and the others).
+- Coloring the numbers of ordered lists in plan documents; Glamour's style settings do not reach them.
 
 ## Tasks
 
 - T-1: Add the palette and the theme in `internal/tui/theme.go` with dark and light values and explicit ANSI 256 and 16 fallbacks, replace the package-level styles of `styles.go` with the theme, pass it from `AppOptions` through `tui.App` to every screen, and test the contrast, the fallbacks and that no other file in `internal/tui` names a color.
 - T-2: Detect the terminal background in the adapter in `cmd/bfc/tui.go` before the program starts, pass it in `AppOptions` with dark as the default, and keep the selected row visible under `NO_COLOR`.
-- T-3: Build the Glamour style for plan documents from the palette, dark and light, and render plan.md and intent.md with it in `renderMarkdown`.
+- T-3: Build the Glamour style for plan documents from the palette, dark and light, and render plan.md and intent.md with it in `renderMarkdown`; the bullets of unordered lists take the cyan, the numbers of ordered lists keep the text color.
 - T-4: Update the TUI conventions in `CLAUDE.md`, the comment in `styles.go` and `docs/design.md`, and record the palette decision as an ADR.
 - T-5: Set the VHS theme with the logo's navy background in `scripts/demo/*.tape`, run `scripts/demo/record.sh`, check the new GIF and screenshots by eye, and commit them.
 
