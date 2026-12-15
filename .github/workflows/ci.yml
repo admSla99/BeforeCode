@@ -39,9 +39,30 @@ jobs:
       # under -race on a slow runner.
       - run: go test -race -count=1 -timeout 30m ./...
 
+  # cmd/bfc runs 10 to 19 minutes on the Windows runner, every other package
+  # far less, so cmd/bfc is split over four jobs by scripts/test-shard.sh and
+  # one more job tests the rest (plan bfc-0wnw). The Windows check is not
+  # required, so these names may change.
   test-windows:
-    name: Test (windows-latest)
+    name: Test (windows-latest, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: cmd/bfc 1/4
+            shard: 0
+          - part: cmd/bfc 2/4
+            shard: 1
+          - part: cmd/bfc 3/4
+            shard: 2
+          - part: cmd/bfc 4/4
+            shard: 3
+          - part: other packages
     runs-on: windows-latest
+    defaults:
+      run:
+        # Git Bash on the Windows runner.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -51,10 +72,16 @@ jobs:
       - run: go build ./...
       # No -race: it needs cgo. Tests that need a POSIX shell skip themselves.
       # Starting git is slow on Windows; the tests run in parallel and share
-      # their setup (#72). cmd/bfc still takes 7 to 10 minutes there, as
-      # long as Go's default timeout, so the timeout is set explicitly.
-      # -count=1: no test-cache bookkeeping, see the test job.
-      - run: go test -count=1 -timeout 30m ./...
+      # their setup (#72). Go's default 10-minute timeout is too short for
+      # cmd/bfc there. -count=1: no test-cache bookkeeping, see the test job.
+      # The script runs go test -count=1 -timeout 30m on its shard and fails
+      # when the shard selects no test.
+      - if: matrix.part != 'other packages'
+        run: bash scripts/test-shard.sh ${{ matrix.shard }} 4 ./cmd/bfc
+      - if: matrix.part == 'other packages'
+        run: |
+          mapfile -t pkgs < <(go list ./... | tr -d '\r' | grep -vx 'github.com/admSla99/BeforeCode/cmd/bfc')
+          go test -count=1 -timeout 30m "${pkgs[@]}"
 
   lint:
     name: Lint
@@ -70,6 +97,7 @@ jobs:
       # install.sh runs as `curl | sh` under any POSIX sh (plan bfc-7eck).
       # ShellCheck is preinstalled on the Ubuntu runner.
       - run: shellcheck --shell=sh install.sh
+      - run: shellcheck scripts/test-shard.sh
 
   # The Desktop app (ADR 0027, plan bfc-0nec) is its own Go module in
   # desktop/, so the jobs above never build it and bfc gets no Wails
