@@ -111,10 +111,11 @@ done:
   on_merge: auto   # default: offer
 ```
 
-**Check pull requests against their plans.** A pull request names its plan by the Short ID in its branch (as `bfc start` makes it) or a line `Plan: bfc-5v7x` in its description. Ask Claude Code to check a pull request against its plan ("check PR #42 against its plan"): it follows `bfc prime check` and stores the result in the Plans ref. Where the pull request departs from the plan, the plan author sees the Finding in `bfc`, in the Inbox; nothing is written to the pull request. In the TUI, `v` on the plan detail starts the check, with Claude Code, of the plan's pull requests that lack a valid one (ADR 0023).
+**Check pull requests against their plans.** A pull request names its plan by the Short ID in its branch (as `bfc start` makes it) or a line `Plan: bfc-5v7x` in its description. Ask Claude Code to check a pull request against its plan ("check PR #42 against its plan"): it follows `bfc prime check` and stores the result in the Plans ref. Where the pull request departs from the plan, the plan author sees the Finding in `bfc`, in the Inbox; nothing is written to the pull request. In the TUI, `v` on the plan detail starts the check, with Claude Code, of the plan's pull requests that lack a valid one (ADR 0023); `bfc check run` does the same from the command line. With `check.run: auto` in `.beforecode/config.yaml`, an implementation from the pasted Implementation prompt ends with that check, after the pull request (ADR 0031).
 
 ```
 bfc check find --branch bfc-5v7x-payments-via-stripe   # names the plan of a pull request's branch
+bfc check run bfc-5v7x          # checks each pull request of the plan that lacks a valid check, and waits
 bfc show bfc-5v7x               # lists the checks with their Findings
 bfc acknowledge <check-ULID> -m "Out of scope on purpose."   # accept the Findings, with the reason
 ```
