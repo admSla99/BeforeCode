@@ -192,7 +192,15 @@ func (c *tuiChecker) Pending(ctx context.Context, shortID string) ([]int, error)
 			return nil, nil
 		}
 	}
-	problems, err := checkProblems(ctx, extraEnv(c.cmd), s, v)
+	return pendingChecks(ctx, extraEnv(c.cmd), s, v)
+}
+
+// pendingChecks reads the pull requests of v through gh and returns, each
+// once, those that a new plan check would bring up to date: no check of
+// the current plan.md and head (core.CheckRequirement's NeedsCheck). env
+// holds the variables of the command's place.
+func pendingChecks(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]int, error) {
+	problems, err := checkProblems(ctx, env, s, v)
 	if err != nil {
 		return nil, err
 	}

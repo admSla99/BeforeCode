@@ -440,3 +440,19 @@ func TestImplementRunEndsOnlyAfterTheProcessStopped(t *testing.T) {
 		t.Errorf("the log does not say the run was stopped:\n%s", log)
 	}
 }
+
+// Plan bfc-0q9e AC-12: the run's prompt tells the agent not to start the
+// plan check, which bfc starts after the run; the pasted prompt says
+// nothing of it.
+func TestOnlyTheRunPromptLeavesThePlanCheckToBfc(t *testing.T) {
+	t.Parallel()
+	p := runPrompt("bfc-0q9e")
+	for _, want := range []string{"Do not run `bfc check run`", "check.run: auto", "after this run"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the run prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if p := implementPrompt("bfc-0q9e"); p != promptBody("bfc-0q9e")+pullRequestEnd("bfc-0q9e") || strings.Contains(p, "check run") {
+		t.Errorf("the pasted prompt changed:\n%s", p)
+	}
+}

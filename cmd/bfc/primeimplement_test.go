@@ -272,3 +272,79 @@ func TestPrimeImplementOpensAPullRequestAlreadyAskedFor(t *testing.T) {
 		}
 	}
 }
+
+// Plan bfc-0q9e AC-9, AC-10, AC-11: under check.run: auto, once every Task
+// is completed, the note asks for bfc check run after the pull request,
+// with a long timeout and without a check of the agent's own; without auto,
+// or with a Task Paused or open, it does not mention bfc check run.
+func TestPrimeImplementAsksForThePlanCheckUnderAuto(t *testing.T) {
+	t.Parallel()
+	completed := map[string]core.TaskStatus{
+		"T-1": {State: core.TaskCompleted, Claim: core.Claim{Holder: adaP}},
+		"T-2": {State: core.TaskCompleted, Claim: core.Claim{Holder: adaP}},
+	}
+	paused := map[string]core.TaskStatus{
+		"T-1": {State: core.TaskCompleted, Claim: core.Claim{Holder: adaP}},
+		"T-2": {State: core.TaskPaused, Claim: core.Claim{Holder: adaP}},
+	}
+	open := map[string]core.TaskStatus{
+		"T-1": {State: core.TaskCompleted, Claim: core.Claim{Holder: adaP}},
+	}
+	view := func(tasks map[string]core.TaskStatus, auto bool) implementView {
+		v := implementPlan(core.StateInProgress, tasks)
+		v.AutoCheck = auto
+		return v
+	}
+
+	out := renderImplementString(t, view(completed, true))
+	_, note, _ := strings.Cut(out, "Every Task of bfc-5v7x is completed.")
+	for _, want := range []string{"check.run: auto", "Once the pull request is open", "`bfc check run bfc-5v7x --json`", "at least 10 minutes", "600000", "do not check the pull request yourself"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("the note under auto lacks %q:\n%s", want, note)
+		}
+	}
+
+	manual := renderImplementString(t, view(completed, false))
+	if strings.Contains(manual, "bfc check run") {
+		t.Errorf("without auto the note mentions bfc check run:\n%s", manual)
+	}
+	if want := "Every Task of bfc-5v7x is completed. Follow \"After the last Task\" in the skill above: tell the user and offer the pull request.\n"; !strings.HasSuffix(manual, want) {
+		t.Errorf("without auto the note changed:\n%s", manual)
+	}
+	for name, tasks := range map[string]map[string]core.TaskStatus{"paused": paused, "open": open} {
+		if out := renderImplementString(t, view(tasks, true)); strings.Contains(out, "bfc check run") {
+			t.Errorf("%s: under auto with a Task not completed, prime implement mentions bfc check run:\n%s", name, out)
+		}
+	}
+}
+
+// Plan bfc-0q9e AC-9, AC-10: bfc prime implement reads check.run from the
+// repository's config.
+func TestPrimeImplementReadsCheckRunFromTheConfig(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, check string
+		asks        bool
+	}{
+		{"auto", "  run: auto\n", true},
+		{"manual", "  run: manual\n", false},
+		{"no check section", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir, short, _ := claimedPlan(t)
+			if c.check != "" {
+				configCheck(t, dir, c.check)
+			}
+			mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done")
+			mustBfc(t, dir, "claim", short, "T-2")
+			mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done")
+
+			out := mustBfc(t, dir, "prime", "implement", short)
+			_, note, _ := strings.Cut(out, "Every Task of "+short+" is completed.")
+			if got := strings.Contains(note, "`bfc check run "+short+" --json`"); got != c.asks {
+				t.Errorf("asks for bfc check run: %v, want %v:\n%s", got, c.asks, note)
+			}
+		})
+	}
+}

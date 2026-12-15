@@ -1,6 +1,6 @@
 # ADR 0023: A plan check that can be required before done and run on its own
 
-Date: 2026-12-06. Status: accepted. Decided by the maintainer in plan bfc-6ds2. Partly supersedes ADR 0015: the check may now start on its own, and `bfc` reads pull requests through `gh`. Running the check in CI, a shared API key and writing to the pull request stay rejected.
+Date: 2026-12-06. Status: accepted. Decided by the maintainer in plan bfc-6ds2. Partly supersedes ADR 0015: the check may now start on its own, and `bfc` reads pull requests through `gh`. Running the check in CI, a shared API key and writing to the pull request stay rejected. Amended by [ADR 0031](0031-pasted-implementation-ends-with-a-plan-check.md) on 2026-12-15: decision 6 has a third trigger, `bfc check run` after an implementation from the pasted prompt, and the tools of decision 5 allow `bfc check record` and `bfc check find` instead of `bfc check`.
 
 ## Context
 
