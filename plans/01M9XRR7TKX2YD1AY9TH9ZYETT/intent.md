@@ -14,7 +14,7 @@ Developers and reviewers who keep the Desktop app running in the background whil
 ## How we know it worked
 
 - With the window in the background, the app shows a system notification when something new appears: a review the user may approve, a Question addressed to them, a Finding on their plan, a Task of their plan completed or Paused with a Handoff.
-- Each notification is shown once; nothing is notified for what was already there when the app opened the repository, or for the user's own writes.
+- Each notification is shown once; nothing is notified for what was already there when the app opened the repository, or for what the app itself wrote. Writes by the user's agents are notified: agents write as the same git author.
 - Clicking a notification brings the window up on the plan.
 - Notifications can be turned off in the app, and the choice is kept between starts.
 - The app syncs in the background at a slower interval while unfocused.
