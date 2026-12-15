@@ -97,7 +97,7 @@ func TestDoneOffersTheMissingCheckOnATerminal(t *testing.T) {
 		}
 	}
 	args := readFile(t, argsFile)
-	for _, want := range []string{"bfc prime check " + short, "Bash(bfc check:*)", "Bash(gh pr view:*)"} {
+	for _, want := range []string{"bfc prime check " + short, "Bash(bfc check record:*)", "Bash(gh pr view:*)"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("Claude Code started without %q:\n%s", want, args)
 		}

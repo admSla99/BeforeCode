@@ -12,6 +12,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +29,31 @@ type Options struct {
 	Command string
 	// Env is added to the environment of the process.
 	Env []string
+	// Unset names variables the process does not get, neither from bfc's
+	// own environment nor from Env.
+	Unset []string
+}
+
+// environ is the environment of the process: bfc's own with Env added,
+// without the variables named in Unset.
+func (a Agent) environ() []string {
+	env := append(os.Environ(), a.opts.Env...)
+	if len(a.opts.Unset) == 0 {
+		return env
+	}
+	return slices.DeleteFunc(env, func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(a.opts.Unset, func(u string) bool { return envName(name, u) })
+	})
+}
+
+// envName reports whether name is the variable u: on Windows, where names
+// ignore case, in any case.
+func envName(name, u string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(name, u)
+	}
+	return name == u
 }
 
 // Agent runs Claude Code.
@@ -64,7 +91,7 @@ func (Agent) Capabilities() agent.Caps {
 func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error) {
 	cmd := exec.CommandContext(ctx, a.opts.Command, args(t)...)
 	cmd.Dir = t.Dir
-	cmd.Env = append(os.Environ(), a.opts.Env...)
+	cmd.Env = a.environ()
 	// A process that ignores the kill, or a child that keeps its output
 	// open, must not hang Run.
 	cmd.WaitDelay = waitDelay

@@ -18,11 +18,14 @@ import (
 
 // checkTools are the only tools a plan check turn may use (ADR 0023): it
 // reads the pull request and the code, and stores its result in the plans
-// ref. It may not edit files, and of gh it may only run gh pr view.
+// ref. It may not edit files, and of gh it may only run gh pr view. Of bfc
+// check it may record and find, not run, which would start another turn
+// (plan bfc-0q9e).
 var checkTools = []string{
 	"Bash(gh pr view:*)",
 	"Bash(git fetch:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git cat-file:*)",
-	"Bash(bfc prime:*)", "Bash(bfc pull:*)", "Bash(bfc bootstrap:*)", "Bash(bfc check:*)", "Bash(bfc push:*)",
+	"Bash(bfc prime:*)", "Bash(bfc pull:*)", "Bash(bfc bootstrap:*)",
+	"Bash(bfc check record:*)", "Bash(bfc check find:*)", "Bash(bfc push:*)",
 	"Read", "Grep", "Glob",
 }
 
@@ -49,7 +52,10 @@ type checkTurn struct {
 }
 
 // newCheckTurn builds the check of pull request pr of the plan v in the
-// repository of s; env are the variables of the command's place.
+// repository of s; env are the variables of the command's place. The turn's
+// Claude Code does not get CLAUDECODE, so that it starts from inside a
+// Claude Code session too (bfc check run); Claude Code sets it again for
+// the tools of the turn.
 func newCheckTurn(ctx context.Context, env []string, s *store.Store, v index.Plan, pr int) (checkTurn, error) {
 	loc, err := store.Locate(ctx, s.Root(), env...)
 	if err != nil {
@@ -62,7 +68,7 @@ func newCheckTurn(ctx context.Context, env []string, s *store.Store, v index.Pla
 		command = cfg.Command()
 	}
 	return checkTurn{
-		agent: claude.New(claude.Options{Command: command, Env: env}),
+		agent: claude.New(claude.Options{Command: command, Env: env, Unset: []string{agentEnv}}),
 		task:  agent.Task{Prompt: checkPrompt(v.ShortID, pr), AllowedTools: checkTools, Dir: loc.Root},
 		PR:    pr,
 		Log:   filepath.Join(loc.GitDir, "beforecode", "check", v.ID.String()+"-"+ulid.Make().String()+".log"),

@@ -329,3 +329,22 @@ func TestALongStderrIsCutInTheError(t *testing.T) {
 		t.Errorf("error text of %d bytes starts %.60q", len(got[0].Text), got[0].Text)
 	}
 }
+
+// Plan bfc-0q9e AC-4: a variable named in Unset does not reach Claude Code,
+// even when Env sets it.
+func TestUnsetVariablesDoNotReachClaudeCode(t *testing.T) {
+	t.Parallel()
+	seen := filepath.ToSlash(filepath.Join(t.TempDir(), "seen"))
+	a := claude.New(claude.Options{Command: fakeClaude, Unset: []string{"BFC_TEST_DROPPED"}, Env: []string{
+		"BFC_TEST_DROPPED=1", "BFC_TEST_KEPT=1",
+		"FAKECLAUDE_EXEC=echo \"${BFC_TEST_DROPPED-unset} ${BFC_TEST_KEPT-unset}\" > '" + seen + "'",
+	}})
+	collect(t.Context(), t, a, agent.Task{Prompt: "hi", Dir: t.TempDir()})
+	data, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(data)); got != "unset 1" {
+		t.Errorf("Claude Code saw %q, want %q", got, "unset 1")
+	}
+}

@@ -26,7 +26,7 @@ func newCheckCmd() *cobra.Command {
 		Short: "Plan check results of pull requests",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCheckRecordCmd(), newCheckFindCmd())
+	cmd.AddCommand(newCheckRecordCmd(), newCheckFindCmd(), newCheckRunCmd())
 	return cmd
 }
 
