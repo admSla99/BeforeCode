@@ -13,12 +13,67 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A push to main whose tree a successful pull request run of this
+  # repository already tested skips the test and Desktop jobs; Lint always
+  # runs (ADR 0030, plan bfc-0wnw). The tested job at the end records the
+  # tested tree.
+  already-tested:
+    name: Already tested
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          name="tested-tree-$tree"
+          # Count only an artifact that has not expired and whose run tested
+          # a branch of this repository: a run from a fork never vouches for
+          # a tree. When the API fails, every job runs.
+          if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
+            [.artifacts[]
+             | select((.expired | not) and .workflow_run.head_repository_id == ($ENV.REPO_ID | tonumber))
+             | "\(.workflow_run.id) \(.workflow_run.head_branch)"]
+            | first // ""'); then
+            echo "::warning::could not list the artifacts; running every job"
+            run=""
+          fi
+          if [ -n "$run" ]; then
+            read -r id branch <<<"$run"
+            echo "skip=true" >>"$GITHUB_OUTPUT"
+            {
+              echo "### Tests skipped: tree already tested"
+              echo
+              echo "Tree \`$tree\` was tested by pull request run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id (branch \`$branch\`), so the test and Desktop jobs are skipped. Lint runs."
+            } >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >>"$GITHUB_OUTPUT"
+            {
+              echo "### Every job runs"
+              echo
+              echo "No successful pull request run of this repository tested tree \`$tree\` (no unexpired artifact \`$name\`)."
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
   test:
     name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -32,11 +87,42 @@ jobs:
       - run: go build ./...
         env:
           CGO_ENABLED: "0"
-      - run: go test -race ./...
+      # -count=1 turns off the test cache, which CI never reuses: without it
+      # go test logs every file and variable a test reads and checks them all
+      # after the binary exits, which takes minutes for cmd/bfc (plan
+      # bfc-0wnw). Go's default 10-minute timeout is too short for cmd/bfc
+      # under -race on a slow runner.
+      - run: go test -race -count=1 -timeout 30m ./...
 
+  # cmd/bfc runs 10 to 19 minutes on the Windows runner, every other package
+  # far less, so cmd/bfc is split over four jobs by scripts/test-shard.sh and
+  # one more job tests the rest (plan bfc-0wnw). The Windows check is not
+  # required, so these names may change.
   test-windows:
-    name: Test (windows-latest)
+    name: Test (windows-latest, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: cmd/bfc 1/4
+            shard: 0
+          - part: cmd/bfc 2/4
+            shard: 1
+          - part: cmd/bfc 3/4
+            shard: 2
+          - part: cmd/bfc 4/4
+            shard: 3
+          - part: other packages
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: windows-latest
+    defaults:
+      run:
+        # Git Bash on the Windows runner.
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -46,9 +132,16 @@ jobs:
       - run: go build ./...
       # No -race: it needs cgo. Tests that need a POSIX shell skip themselves.
       # Starting git is slow on Windows; the tests run in parallel and share
-      # their setup (#72). cmd/bfc still takes 7 to 10 minutes there, as
-      # long as Go's default timeout, so the timeout is set explicitly.
-      - run: go test -timeout 30m ./...
+      # their setup (#72). Go's default 10-minute timeout is too short for
+      # cmd/bfc there. -count=1: no test-cache bookkeeping, see the test job.
+      # The script runs go test -count=1 -timeout 30m on its shard and fails
+      # when the shard selects no test.
+      - if: matrix.part != 'other packages'
+        run: bash scripts/test-shard.sh ${{ matrix.shard }} 4 ./cmd/bfc
+      - if: matrix.part == 'other packages'
+        run: |
+          mapfile -t pkgs < <(go list ./... | tr -d '\r' | grep -vx 'github.com/admSla99/BeforeCode/cmd/bfc')
+          go test -count=1 -timeout 30m "${pkgs[@]}"
 
   lint:
     name: Lint
@@ -64,6 +157,7 @@ jobs:
       # install.sh runs as `curl | sh` under any POSIX sh (plan bfc-7eck).
       # ShellCheck is preinstalled on the Ubuntu runner.
       - run: shellcheck --shell=sh install.sh
+      - run: shellcheck scripts/test-shard.sh
 
   # The Desktop app (ADR 0027, plan bfc-0nec) is its own Go module in
   # desktop/, so the jobs above never build it and bfc gets no Wails
@@ -74,6 +168,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -94,7 +193,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test -count=1 -timeout 30m ./...
       - run: npm ci
         working-directory: desktop/frontend
       - run: npm run check
@@ -108,3 +207,31 @@ jobs:
           version: v2.15.0
           working-directory: desktop
           args: --config=../.golangci.yml
+
+  # On a pull request, records that every job passed on this tree: the
+  # artifact tested-tree-<tree> of the tested merge commit, kept 30 days. A
+  # push to main with the same tree skips its tests (already-tested above).
+  tested:
+    name: Tested
+    needs: [test, test-windows, lint, desktop]
+    # Spelled out: the jobs it needs have their own if, and already-tested
+    # is skipped on pull requests, which success() would count against it.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      needs.test.result == 'success' && needs.test-windows.result == 'success' &&
+      needs.lint.result == 'success' && needs.desktop.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: tree
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >>"$GITHUB_OUTPUT"
+          printf 'tree %s\ncommit %s\nrun %s\n' "$tree" "$GITHUB_SHA" "$GITHUB_RUN_ID" >tested-tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: 30
+          # A re-run of this job uploads it again.
+          overwrite: true
