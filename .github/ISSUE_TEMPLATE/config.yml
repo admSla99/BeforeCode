@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Guide
+    url: https://github.com/admSla99/BeforeCode/blob/main/docs/guide.md
+    about: How to install bfc and work with it, step by step.
+  - name: Report a security vulnerability
+    url: https://github.com/admSla99/BeforeCode/security/advisories/new
+    about: Privately, through GitHub. Please do not open a public issue for it.

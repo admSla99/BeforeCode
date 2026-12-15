@@ -2,6 +2,12 @@
 
 Thank you for helping. This page describes how work moves from an issue to a merged pull request. Agents follow the same rules, written for them in [CLAUDE.md](CLAUDE.md).
 
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). To learn how `bfc` is used before you change it, read the [guide](docs/guide.md).
+
+## Report a bug or suggest a feature
+
+Open a [new issue](https://github.com/admSla99/BeforeCode/issues/new/choose) and pick **Bug report** or **Feature request**; the form asks for what helps most. **Slice** is for planned work that is ready to implement. Report a security problem privately instead, as [SECURITY.md](SECURITY.md) describes.
+
 ## Before you start
 
 - Read [docs/design.md](docs/design.md) before a change that affects the design.
