@@ -41,9 +41,11 @@ func implementPrompt(shortID string) string {
 // runPrompt is the prompt of a non-interactive run (i). The person's
 // confirmation of the run is their yes to the pull request, so the run
 // opens one when every Task is done (ADR 0021). Its last line is what the
-// TUI shows as the run's result.
+// TUI shows as the run's result. The TUI starts the plan check after the
+// run, so the run does not (plan bfc-0q9e).
 func runPrompt(shortID string) string {
 	return promptBody(shortID) + pullRequestEnd(shortID) +
+		"Do not run `bfc check run`: under `check.run: auto` bfc starts the plan check itself after this run. " +
 		"End your answer with one last line that is the pull request's URL, or says why no pull request was opened."
 }
 

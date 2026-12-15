@@ -27,6 +27,10 @@ type implementView struct {
 	Handoffs []core.Handoff
 	// Unread says why the Handoffs cannot be read.
 	Unread string
+	// AutoCheck is check.run: auto in the repository's config: once every
+	// Task is completed, the agent runs bfc check run after the pull
+	// request (plan bfc-0q9e).
+	AutoCheck bool
 }
 
 // runPrimeImplement is bfc prime implement [id] [T-n]: the implement-task
@@ -56,6 +60,9 @@ func runPrimeImplement(cmd *cobra.Command, args []string) error {
 	}
 	ctx := cmd.Context()
 	v.Me, _ = currentUser(ctx, s)
+	if cfg, _, err := readConfig(s); err == nil {
+		v.AutoCheck = cfg.AutoCheck()
+	}
 	hs, events, err := planHandoffs(ctx, s, *v.Plan)
 	if err != nil {
 		v.Unread = err.Error()
@@ -126,7 +133,11 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 		done = done && t.State == core.TaskCompleted
 	}
 	if done {
-		return note(fmt.Sprintf("Every Task of %s is completed. Follow \"After the last Task\" in the skill above: tell the user and offer the pull request.", p.ShortID))
+		text := fmt.Sprintf("Every Task of %s is completed. Follow \"After the last Task\" in the skill above: tell the user and offer the pull request.", p.ShortID)
+		if v.AutoCheck {
+			text += "\n\n" + autoCheckNote(p.ShortID)
+		}
+		return note(text)
 	}
 	t, why, ok := chooseTask(tasks, v.Me, v.Task)
 	if !ok && v.Task != "" {
@@ -155,6 +166,16 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 	b.WriteString("\n### plan.md\n\n")
 	_, err := io.WriteString(w, fitDoc(b.String(), p.Plan, taskHandoffs(v, t.ID), "plan.md", p.ShortID))
 	return err
+}
+
+// autoCheckNote asks, under check.run: auto, for the plan check of the
+// pull request once it is open (plan bfc-0q9e): bfc check run starts it in
+// a new session, and the agent that did the work does not check it.
+func autoCheckNote(short string) string {
+	return "This repository checks pull requests against their plan on its own (`check.run: auto`). " +
+		"Once the pull request is open, run `bfc check run " + short + " --json` with a Bash timeout of at least 10 minutes (`timeout: 600000`): " +
+		"it waits for the plan check, which runs in a new session and stores its result. " +
+		"Report its result to the person, and do not check the pull request yourself."
 }
 
 // writeImplementTask writes the chosen Task: its text, state, holder and
