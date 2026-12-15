@@ -20,3 +20,14 @@ A release is a pushed `v*` tag: `.github/workflows/release.yml` builds the archi
    Then, in a new terminal: `bfc version` prints the new tag, `bfc update --check` exits 0, and `%LOCALAPPDATA%\Programs\bfc` is in the user `Path` once (`[Environment]::GetEnvironmentVariable('Path', 'User')`), with the other entries unchanged. Running the script a second time adds nothing to the `Path`.
 3. **`bfc update`** from the previous release installs the new one: `bfc update` prints `updated bfc <old> -> <new>`.
 4. **The Desktop app** (plan bfc-bmqj, AC-7). On a Windows machine without `bfc` on `PATH` and without Go, unzip `bfc-desktop_<version>_windows_amd64.zip` and start `bfc-desktop.exe`: open a clone, see its plans and open one, with no "bfc was not found" message. With `bfc` of the previous release installed, `bfc update --desktop` installs the app next to it.
+
+## Before the tag
+
+5. **The demo and the screenshots** (plan bfc-xj1d). When the TUI changed since the last release, run `scripts/demo/record.sh` (Docker and Go; see [scripts/demo/README.md](../scripts/demo/README.md)), look at `docs/assets/demo.gif` and the `screenshot-*.png`, and commit them through a pull request, so the README shows the TUI as released.
+
+## The repository page, by hand
+
+GitHub takes these through its settings page only, not its API.
+
+6. **The social preview.** After a change to the logo or the tagline, render `docs/assets/social-preview.png` again ([docs/assets/README.md](assets/README.md)) and upload it under Settings, General, Social preview. Check it once after the first upload, too.
+7. **Reported content** (once). Under Settings, Moderation options, Reported content, allow reports from all users, so that a report under [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) reaches the maintainer.
