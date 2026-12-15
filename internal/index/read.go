@@ -1,8 +1,6 @@
 package index
 
 import (
-	"context"
-	"errors"
 	"strings"
 
 	"github.com/oklog/ulid/v2"
@@ -11,56 +9,76 @@ import (
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
-// readPlan reads one plan as it is in commit, from its directory dir under
-// core.PlansDir (normally id.String()). A missing or broken intent.md or
-// event file does not fail the plan; bfc doctor reports those. The last
-// activity is left to the caller.
-func readPlan(ctx context.Context, s *store.Store, commit string, id ulid.ULID, dir string) (Plan, error) {
-	dir = core.PlansDir + "/" + dir
-	p := Plan{ID: id, Title: unreadableTitle, Labels: []string{}}
+// planFiles are the object IDs of the files of one plan directory that the
+// index reads; everything else in it (messages, handoffs, checks) is not.
+type planFiles struct {
+	intent, plan string      // blob IDs, "" when the file is missing
+	events       []eventFile // in ULID order
+}
 
-	files, err := s.Entries(ctx, commit, dir)
-	if err != nil {
-		return p, err
-	}
-	blobs := map[string]string{} // file name -> object ID
-	for _, f := range files {
-		if !f.Dir {
-			blobs[f.Name] = f.ID
-		}
-	}
-	events, err := s.Entries(ctx, commit, dir+"/events")
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return p, err
-	}
-	var eventIDs []ulid.ULID
-	var want []string
-	for _, e := range events { // in ULID order
-		eid, err := ulid.ParseStrict(strings.TrimSuffix(e.Name, ".yaml"))
-		if err != nil || e.Dir || !strings.HasSuffix(e.Name, ".yaml") {
+// eventFile is one events/<ULID>.yaml file of a plan.
+type eventFile struct {
+	id   ulid.ULID
+	blob string
+}
+
+// collectPlanFiles picks the files the index reads from the entries of a
+// plan directory, listed recursively with paths relative to it in git's
+// order: intent.md and plan.md, and the files directly in events/ named
+// <ULID>.yaml.
+func collectPlanFiles(entries []store.Entry) planFiles {
+	var f planFiles
+	for _, e := range entries {
+		if e.Dir {
 			continue
 		}
-		eventIDs = append(eventIDs, eid)
-		want = append(want, e.ID)
-	}
-	for _, name := range []string{"intent.md", "plan.md"} {
-		if oid, ok := blobs[name]; ok {
-			want = append(want, oid)
+		switch e.Name {
+		case "intent.md":
+			f.intent = e.ID
+			continue
+		case "plan.md":
+			f.plan = e.ID
+			continue
+		}
+		name, ok := strings.CutPrefix(e.Name, "events/")
+		if !ok || strings.Contains(name, "/") || !strings.HasSuffix(name, ".yaml") {
+			continue
+		}
+		if eid, err := ulid.ParseStrict(strings.TrimSuffix(name, ".yaml")); err == nil {
+			f.events = append(f.events, eventFile{id: eid, blob: e.ID})
 		}
 	}
-	content, err := s.Blobs(ctx, want)
-	if err != nil {
-		return p, err
-	}
+	return f
+}
 
-	var parsed []core.Event
-	for i, eid := range eventIDs {
-		if e, err := core.ParseEvent(eid, content[want[i]]); err == nil {
-			parsed = append(parsed, e)
+// blobs returns the object IDs of the files to read.
+func (f planFiles) blobs() []string {
+	var ids []string
+	for _, e := range f.events {
+		ids = append(ids, e.blob)
+	}
+	for _, id := range []string{f.intent, f.plan} {
+		if id != "" {
+			ids = append(ids, id)
 		}
 	}
-	if oid, ok := blobs["intent.md"]; ok {
-		p.Intent = content[oid]
+	return ids
+}
+
+// parsePlan builds the plan with ULID id from its files and the content of
+// their blobs, without I/O. A missing or broken intent.md or event file does
+// not fail the plan; bfc doctor reports those. The last activity is left to
+// the caller.
+func parsePlan(id ulid.ULID, f planFiles, content map[string][]byte) Plan {
+	p := Plan{ID: id, Title: unreadableTitle, Labels: []string{}}
+	var parsed []core.Event
+	for _, e := range f.events {
+		if ev, err := core.ParseEvent(e.id, content[e.blob]); err == nil {
+			parsed = append(parsed, ev)
+		}
+	}
+	if f.intent != "" {
+		p.Intent = content[f.intent]
 	}
 	if in, err := core.ParseIntent(p.Intent); err == nil {
 		p.Title = in.Title
@@ -68,9 +86,9 @@ func readPlan(ctx context.Context, s *store.Store, commit string, id ulid.ULID, 
 			p.Labels = in.Labels
 		}
 	}
-	if oid, ok := blobs["plan.md"]; ok {
-		p.Plan = content[oid]
+	if f.plan != "" {
+		p.Plan = content[f.plan]
 	}
-	p.Status = core.Derive(id, parsed, blobs["plan.md"])
-	return p, nil
+	p.Status = core.Derive(id, parsed, f.plan)
+	return p
 }

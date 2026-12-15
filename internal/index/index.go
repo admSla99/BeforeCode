@@ -509,14 +509,32 @@ func (ix *Index) update(ctx context.Context) (Updated, error) {
 		return Updated{}, err
 	}
 
+	// Everything beneath plans/ comes from one listing, and the files of all
+	// plans to read again from one blob read, so the number of git starts
+	// does not grow with the number of plans.
 	var entries []store.Entry
 	if tip != "" {
-		entries, err = ix.s.Entries(ctx, tip, core.PlansDir)
+		entries, err = ix.s.EntriesBeneath(ctx, tip, core.PlansDir)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return Updated{}, err
 		}
 	}
+	type toRead struct {
+		id      ulid.ULID
+		tree    string
+		entries []store.Entry // beneath the plan directory, relative to it
+	}
+	var reads []toRead
+	reading := map[string]int{} // directory name under plans/ -> index in reads
 	for _, e := range entries {
+		// git lists a directory before what is in it.
+		dir, rest, nested := strings.Cut(e.Name, "/")
+		if nested {
+			if i, ok := reading[dir]; ok {
+				reads[i].entries = append(reads[i].entries, store.Entry{Name: rest, Dir: e.Dir, ID: e.ID})
+			}
+			continue
+		}
 		id, err := ulid.ParseStrict(e.Name)
 		if err != nil || !e.Dir {
 			continue
@@ -526,14 +544,30 @@ func (ix *Index) update(ctx context.Context) (Updated, error) {
 		if known && tree == e.ID {
 			continue
 		}
-		p, err := readPlan(ctx, ix.s, tip, id, e.Name)
-		if err != nil {
+		reading[e.Name] = len(reads)
+		reads = append(reads, toRead{id: id, tree: e.ID})
+	}
+	files := make([]planFiles, len(reads))
+	var want []string
+	seen := map[string]bool{}
+	for i, r := range reads {
+		files[i] = collectPlanFiles(r.entries)
+		for _, b := range files[i].blobs() {
+			if !seen[b] {
+				seen[b] = true
+				want = append(want, b)
+			}
+		}
+	}
+	content, err := ix.s.Blobs(ctx, want)
+	if err != nil {
+		return Updated{}, err
+	}
+	for i, r := range reads {
+		if err := upsert(ctx, tx, parsePlan(r.id, files[i], content), r.tree); err != nil {
 			return Updated{}, err
 		}
-		if err := upsert(ctx, tx, p, e.ID); err != nil {
-			return Updated{}, err
-		}
-		u.Reread = append(u.Reread, id)
+		u.Reread = append(u.Reread, r.id)
 	}
 	for id := range stored { // plans no longer in the ref
 		if _, err := tx.ExecContext(ctx, `
