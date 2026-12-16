@@ -424,6 +424,8 @@ func checkClaudeHook(_ context.Context, e *env) Result {
 	bin, _ := claude.HookBinary(h.Command)
 	path, err := lookPath(bin, e.vars)
 	switch {
+	case err == nil && len(e.cfg.Exempt) > 0 && e.cfg.Enforce():
+		return pass("%s runs %s with %s; edits without a plan: %s", claude.SettingsPath, h.Command, path, strings.Join(e.cfg.Exempt, ", "))
 	case err == nil:
 		return pass("%s runs %s with %s", claude.SettingsPath, h.Command, path)
 	case bin == "bfc":

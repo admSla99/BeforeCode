@@ -1,0 +1,38 @@
+# BeforeCode
+
+This repository plans its work with BeforeCode (`bfc`). Every change is made against a Plan: a short `intent.md` written by a person and a `plan.md` written for agents, with acceptance criteria `AC-1`, `AC-2`, …
+
+## How to work with bfc
+
+- The user works in the TUI (`bfc` without arguments) and does not run the CLI. You run it, with `--json` where you read.
+- Commands you may use:
+  - `bfc prime [id]`: these instructions and the Current plan.
+  - `bfc show [id] --json`: one plan with `intent.md`, `plan.md`, its acceptance criteria, open Questions and every Message (`messages`).
+  - `bfc list --json` and `bfc search <text>`: find plans.
+  - `bfc ask <id> --to <email|ai> [--ref plan.md#AC-n] -m <text> [--wait]`: ask a Question. When the decision is a person's to make, add `--wait` and run it through Bash with `timeout: 600000`: it prints the answer, or exits with code 2 when the wait is over, and `bfc wait <ULID>` waits again.
+  - `bfc reply <message-ULID> -m <text>`: answer a Question; add `--verbatim` when you record the user's own words.
+  - `bfc start <id>`: only when the user asks to work on a plan; it switches the branch, which makes the plan the Current plan.
+  - `bfc ready [id] --json` and `bfc claim [id] [T-n] --json`: list the open and Paused Tasks of approved plans, and take one before you work on it; the first Claim wins, so when it fails, take another.
+  - `bfc handoff [id] T-n -m <what is done, what comes next> [--done]`: before you stop working on a Task you hold, hand it off: `--done` when it is finished, else it is Paused for the next one. Then run `bfc push`.
+  - `bfc prime implement [id] [T-n]`: when the user asks you to implement a plan or a Task; it prints the steps, from the Claim to the Handoff, with the Task, its acceptance criteria and earlier Handoffs.
+  - `bfc prime check`: when the user asks you to check a pull request against its plan; it prints the steps, from the pull request to the stored check.
+- Gates are for people: `submit`, `approve`, `request-changes`, `withdraw`, `close` and `done` refuse to run inside an agent, and so does `acknowledge`. When a plan needs one, tell the user to open `bfc` and take it there: for `acknowledge`, they select the Finding in the Inbox, or the check on the plan's `checks` tab, and press `K`.
+- Edit code while the Current plan is `approved` or `in-progress`; a hook blocks file edits in its other states.
+- Implement `plan.md` as approved. When the work must depart from it, record the deviation with `bfc ask <id> --to <plan author email> --ref plan.md#AC-n -m <what and why>` and tell the user.
+- Files that match `claude.exempt` in `.beforecode/config.yaml` are edited without a plan, whatever the state of the Current plan: `docs/`, `**/*.md`.
+
+## Waiting on you
+
+For Ada Lovelace <ada@example.com>, the git author of this clone, who runs you:
+
+Nothing waits on you.
+
+## Current plan
+
+There is no Current plan.
+
+Approved plans:
+
+- bfc-5v7x Payments via Stripe
+
+To work on a plan, the user asks you to run `bfc start <id>`, which switches to its branch.

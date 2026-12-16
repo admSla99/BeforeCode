@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,5 +254,46 @@ func TestPrimeListsTheQuestionsToAI(t *testing.T) {
 	setEnv(t, agentEnv, "")
 	if out := mustBfc(t, dir, "prime"); strings.Contains(out, "Questions to the AI") || strings.Contains(out, "bfc prime thread "+q) {
 		t.Errorf("an answered Question to ai is still listed:\n%s", out)
+	}
+}
+
+// Plan bfc-94vc AC-8: the paths of claude.exempt follow the edit rule.
+func TestPrimeNamesTheExemptPaths(t *testing.T) {
+	t.Parallel()
+	golden(t, renderPrimeString(t, primeView{
+		Identity: adaP,
+		Exempt:   []string{"docs/", "**/*.md"},
+		Approved: []core.PlanRef{{ShortID: "bfc-5v7x", Title: "Payments via Stripe"}},
+	}))
+}
+
+// Plan bfc-94vc AC-6, AC-8: bfc prime reads claude.exempt from the config;
+// without it, and with claude.enforce: false, it names no exempt paths.
+func TestPrimeCommandReadsTheExemptPaths(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	if out := mustBfc(t, dir, "prime"); strings.Contains(out, "claude.exempt") {
+		t.Errorf("without claude.exempt:\n%s", out)
+	}
+	writeExemptConfig(t, dir)
+	if out := mustBfc(t, dir, "prime"); !strings.Contains(out, "`docs/`, `**/*.md`, `Notes/`") {
+		t.Errorf("with claude.exempt:\n%s", out)
+	}
+	writeExemptConfig(t, dir, "version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  enforce: false\n  exempt: [docs/]\n")
+	if out := mustBfc(t, dir, "prime"); strings.Contains(out, "claude.exempt") {
+		t.Errorf("with claude.enforce: false:\n%s", out)
+	}
+}
+
+// primeListLimit caps the exempt paths too.
+func TestPrimeCapsTheExemptPaths(t *testing.T) {
+	t.Parallel()
+	var paths []string
+	for i := range primeListLimit + 2 {
+		paths = append(paths, fmt.Sprintf("d%d/", i))
+	}
+	out := renderPrimeString(t, primeView{Identity: adaP, Exempt: paths})
+	if !strings.Contains(out, "`d9/` and 2 more in `.beforecode/config.yaml`") || strings.Contains(out, "`d10/`") {
+		t.Errorf("bfc prime:\n%s", out)
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/config"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
@@ -97,6 +98,9 @@ func gatherPrime(cmd *cobra.Command, args []string) primeView {
 	}
 	var v primeView
 	v.Identity, _ = currentUser(ctx, s)
+	if cfg, _, err := readConfig(s); err == nil && cfg.Enforce() {
+		v.Exempt = cfg.Exempt
+	}
 	views, err := loadPlans(ctx, s)
 	if err != nil {
 		return primeView{Setup: err.Error()}
@@ -191,6 +195,9 @@ type primeView struct {
 	Note string
 	// Approved are the approved plans, listed when there is no plan.
 	Approved []core.PlanRef
+	// Exempt are the entries of claude.exempt, the paths the hook allows
+	// without a plan (plan bfc-94vc); nil when the hook is off.
+	Exempt []string
 }
 
 // renderPrime prints v as Markdown for an agent, at most primeLimit bytes:
@@ -198,6 +205,7 @@ type primeView struct {
 func renderPrime(w io.Writer, v primeView) error {
 	var head strings.Builder
 	head.WriteString(primeInstructions)
+	writeExempt(&head, v.Exempt)
 	if v.Setup != "" {
 		fmt.Fprintf(&head, "\n## Setup\n\n%s\n", v.Setup)
 		_, err := io.WriteString(w, head.String())
@@ -216,6 +224,24 @@ func renderPrime(w io.Writer, v primeView) error {
 	writePlanHeader(&head, v, name)
 	_, err := io.WriteString(w, fitDoc(head.String(), doc, "", name, v.Plan.ShortID))
 	return err
+}
+
+// writeExempt adds the paths of claude.exempt to the edit rule, at most
+// primeListLimit of them.
+func writeExempt(b *strings.Builder, exempt []string) {
+	if len(exempt) == 0 {
+		return
+	}
+	shown := exempt[:min(len(exempt), primeListLimit)]
+	quoted := make([]string, len(shown))
+	for i, p := range shown {
+		quoted[i] = "`" + p + "`"
+	}
+	list := strings.Join(quoted, ", ")
+	if more := len(exempt) - len(shown); more > 0 {
+		list += fmt.Sprintf(" and %d more in `%s`", more, config.Path)
+	}
+	fmt.Fprintf(b, "- Files that match `claude.exempt` in `%s` are edited without a plan, whatever the state of the Current plan: %s.\n", config.Path, list)
 }
 
 // fitDoc returns head, then doc in a Markdown fence, then tail, within
