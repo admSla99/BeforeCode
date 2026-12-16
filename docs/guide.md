@@ -131,12 +131,27 @@ On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste
 
 ## Finish plans when their pull requests are merged
 
-`bfc` reads a plan's pull requests through `gh`, only reading. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests. When every pull request of a plan is merged, `d` on the plan detail marks it done after one enter. With this in `.beforecode/config.yaml` (version 6), `bfc sync` and the TUI's background sync mark such plans done on their own and say so (ADR 0026):
+`bfc` reads a plan's pull requests through `gh`, only reading. A plan's pull requests are those whose branch carries its Short ID (as `bfc start` makes it) or whose description has a line `Plan: bfc-5v7x`; the open and merged ones count, a pull request closed without merging does not. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests.
+
+What happens when every counted pull request of a plan is merged is set by `done.on_merge` in `.beforecode/config.yaml`, which needs config version 6 (ADR 0026):
 
 ```yaml
 done:
   on_merge: auto   # default: offer
 ```
+
+- `offer`: `d` on the plan detail marks the plan done after one enter.
+- `auto`: `bfc sync` and the TUI's background sync mark such plans done on their own, as the clone's git author, and say so: `bfc-5v7x done: pull requests #12 merged`, or `bfc-5v7x: pull requests merged, not done: <reason>` when something keeps it from done.
+
+A plan whose pull requests are merged stays as it is when:
+
+- it is not in progress: nobody claimed a Task, so it is still `approved`, and only an in-progress plan is marked done;
+- one of its pull requests is still open;
+- `check.required: true` and a pull request lacks a passing plan check; the sync line names what is missing;
+- `gh` is missing or logged out (`gh auth status`);
+- the sync runs inside an agent such as Claude Code: done is a Gate, so only a person's sync takes it.
+
+There is no daemon: a plan is marked done at the next sync after the merge, in whichever clone syncs first. When two clones mark it done at once, the earlier done wins.
 
 ## Check pull requests against their plans
 
