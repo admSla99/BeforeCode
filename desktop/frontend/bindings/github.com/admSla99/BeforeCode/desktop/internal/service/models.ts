@@ -12,17 +12,6 @@ export interface Action {
 }
 
 /**
- * Approved is the plan after an Approval, as bfc approve --json prints it.
- */
-export interface Approved {
-    "short_id": string;
-    "state": string;
-    "approvals": number;
-    "required_approvals": number;
-    "approvers": string[] | null;
-}
-
-/**
  * BfcStatus says whether bfc can be run and its version, or why not.
  */
 export interface BfcStatus {
@@ -30,6 +19,18 @@ export interface BfcStatus {
     "version": string;
     "error": string;
     "installURL": string;
+}
+
+/**
+ * GateResult is the plan after a Gate of the Desktop app, as bfc approve
+ * --json and bfc submit --json print it.
+ */
+export interface GateResult {
+    "short_id": string;
+    "state": string;
+    "approvals": number;
+    "required_approvals": number;
+    "approvers": string[] | null;
 }
 
 /**

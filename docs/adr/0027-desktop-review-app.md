@@ -1,6 +1,6 @@
 # ADR 0027: A Desktop app for reviewing plans, in place of the web view of phase 6
 
-Date: 2026-12-08. Status: accepted. Decided by the maintainer in plan bfc-58ge (GitHub #83, #164).
+Date: 2026-12-08. Status: accepted. Decided by the maintainer in plan bfc-58ge (GitHub #83, #164). Amended by [ADR 0033](0033-desktop-app-submits-plans.md) on 2026-12-15: decision 3, the Desktop app also offers submit; withdraw, close and done stay in the TUI and the CLI.
 
 ## Context
 

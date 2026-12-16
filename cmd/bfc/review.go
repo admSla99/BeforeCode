@@ -20,18 +20,27 @@ import (
 )
 
 func newSubmitCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "submit <id>",
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "submit <id> [--json]",
 		Short: "Submit a draft plan for review",
 		Long: `Submit a draft plan for review. plan.md must have the required sections and
 at least one acceptance criterion. The number of Approvals the plan needs is
 read from approval.required_approvals in .beforecode/config.yaml now (1
-without a config file) and stays fixed for this review round.`,
+without a config file) and stays fixed for this review round.
+
+--json prints the plan afterwards, like bfc approve --json: its state, the
+Approvals, the required Approvals and the approvers.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runReview(cmd, args[0], core.Submitted, "")
+			if !asJSON {
+				return runReview(cmd, args[0], core.Submitted, "")
+			}
+			return runReviewJSON(cmd, args[0], core.Submitted, "")
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the plan after the submit as JSON")
+	return cmd
 }
 
 func newApproveCmd() *cobra.Command {
@@ -53,20 +62,7 @@ Approvals, the required Approvals and the approvers.`,
 			if !asJSON {
 				return runReview(cmd, args[0], core.Approved, note)
 			}
-			s, err := openPlans(cmd, forWriting)
-			if err != nil {
-				return err
-			}
-			after, err := writeReview(cmd.Context(), s, args[0], core.Approved, note)
-			if err != nil {
-				return err
-			}
-			enc := json.NewEncoder(cmd.OutOrStdout())
-			enc.SetIndent("", "  ")
-			return enc.Encode(struct {
-				planJSON
-				Approvers []string `json:"approvers"`
-			}{toPlanJSON(after), append([]string{}, after.Status.Approvers...)})
+			return runReviewJSON(cmd, args[0], core.Approved, note)
 		},
 	}
 	cmd.Flags().StringVarP(&note, "message", "m", "", "a note, stored as a Message of the plan")
@@ -194,6 +190,26 @@ func runReview(cmd *cobra.Command, query string, typ core.EventType, reason stri
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (%s)\n", after.ShortID, after.Status.State, detail)
 	return err
+}
+
+// runReviewJSON is runReview that prints the plan afterwards as JSON: the
+// fields of bfc list --json and the approvers. bfc submit --json and bfc
+// approve --json print it.
+func runReviewJSON(cmd *cobra.Command, query string, typ core.EventType, reason string) error {
+	s, err := openPlans(cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	after, err := writeReview(cmd.Context(), s, query, typ, reason)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(cmd.OutOrStdout())
+	enc.SetIndent("", "  ")
+	return enc.Encode(struct {
+		planJSON
+		Approvers []string `json:"approvers"`
+	}{toPlanJSON(after), append([]string{}, after.Status.Approvers...)})
 }
 
 // writeReview checks that the event fits the plan and the current user,

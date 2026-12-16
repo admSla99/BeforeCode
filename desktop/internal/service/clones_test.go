@@ -303,3 +303,56 @@ func TestApproveInTwoClones(t *testing.T) {
 	// Ben: the Approval's sync in the background and 4 syncs here.
 	benSyncs.wait(t, 5)
 }
+
+// bfc-hctm AC-1, AC-3 with the real bfc: only the author may submit; under
+// self-approval from the config (still one Approval, ADR 0016) the author
+// may approve the submitted plan next; the other clone sees it in review.
+func TestSubmitInTwoClones(t *testing.T) {
+	t.Parallel()
+	ana, ben, short := twoClones(t)
+	cfg := filepath.Join(ana.dir, ".beforecode", "config.yaml")
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfApproval := regexp.MustCompile(`required_approvals: \d+`).ReplaceAll(data, []byte("required_approvals: 0"))
+	if err := os.WriteFile(cfg, selfApproval, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	action := func(c *clone, name string) Action {
+		t.Helper()
+		p, err := c.s.Plan(c.dir, short)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range p.Actions {
+			if a.Name == name {
+				return a
+			}
+		}
+		t.Fatalf("no %s in %+v", name, p.Actions)
+		return Action{}
+	}
+	if a := action(ben, "submit"); a.Allowed || !strings.Contains(a.Reason, "only the plan author") {
+		t.Errorf("ben: %+v", a)
+	}
+	if _, err := ben.s.Submit(ben.dir, short); err == nil {
+		t.Error("ben submitted ana's plan")
+	}
+	if a := action(ana, "submit"); !a.Allowed {
+		t.Fatalf("ana: %+v", a)
+	}
+	got, err := ana.s.Submit(ana.dir, short)
+	if err != nil || got.ShortID != short || got.State != "in-review" || got.RequiredApprovals != 1 || got.Approvers == nil {
+		t.Fatalf("submit: %+v, %v", got, err)
+	}
+	if a := action(ana, "approve"); !a.Allowed {
+		t.Errorf("approve after a submit under self-approval: %+v", a)
+	}
+	ana.sync()
+	ben.sync()
+	if p, err := ben.s.Plan(ben.dir, short); err != nil || p.State != "in-review" {
+		t.Errorf("at ben: %+v, %v", p.State, err)
+	}
+}

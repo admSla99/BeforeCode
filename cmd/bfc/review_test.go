@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,33 @@ func TestSubmitThenApprove(t *testing.T) {
 	}
 	if got := state(t, dir, short); got != "approved" {
 		t.Errorf("state = %s", got)
+	}
+}
+
+// AC-4 of bfc-hctm: bfc submit --json prints the plan afterwards in the
+// shape of bfc approve --json; without --json the output is unchanged.
+func TestSubmitJSON(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	requireApprovals(t, dir, "2")
+	out := mustBfc(t, dir, "submit", short, "--json")
+	var got struct {
+		ShortID           string   `json:"short_id"`
+		State             string   `json:"state"`
+		Approvals         *int     `json:"approvals"`
+		RequiredApprovals int      `json:"required_approvals"`
+		Approvers         []string `json:"approvers"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if got.ShortID != short || got.State != "in-review" || got.Approvals == nil || *got.Approvals != 0 || got.RequiredApprovals != 2 || got.Approvers == nil || len(got.Approvers) != 0 {
+		t.Errorf("JSON %+v\n%s", got, out)
+	}
+
+	dir, short, _ = draftWithPlan(t)
+	if out := mustBfc(t, dir, "submit", short); out != short+"  in-review (needs 1 approval)\n" {
+		t.Errorf("submit without --json: %q", out)
 	}
 }
 
