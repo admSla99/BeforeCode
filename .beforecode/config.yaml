@@ -1,5 +1,5 @@
 # BeforeCode configuration. Change it through a pull request.
-version: 6
+version: 7
 
 approval:
   # Approvals by people other than the plan author needed before a plan is approved.
@@ -13,6 +13,13 @@ sync:
   remote: origin
   # Seconds between background syncs while the TUI is open (5 to 3600).
   interval: 15
+
+claude:
+  # Paths edited without a plan: globs from the repository root, ** across directories,
+  # a trailing / for everything under a directory.
+  exempt:
+    - docs/
+    - "**/*.md"
 
 check:
   # true: bfc done refuses a plan whose pull requests have no passing plan check.
