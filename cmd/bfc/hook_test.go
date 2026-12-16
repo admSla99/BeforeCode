@@ -522,3 +522,144 @@ func TestHookBlockMessageNamesClaim(t *testing.T) {
 		t.Errorf("reason = %q", reason)
 	}
 }
+
+// exemptConfig is a version 7 config whose claude.exempt lists docs/,
+// **/*.md and Notes/.
+const exemptConfig = "version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt:\n    - docs/\n    - \"**/*.md\"\n    - Notes/\n"
+
+// writeExemptConfig writes exemptConfig, or the config given, to dir.
+func writeExemptConfig(t *testing.T, dir string, cfg ...string) {
+	t.Helper()
+	c := exemptConfig
+	if len(cfg) > 0 {
+		c = cfg[0]
+	}
+	writeFile(t, filepath.Join(dir, ".beforecode", "config.yaml"), c)
+}
+
+// Plan bfc-94vc AC-1, AC-4, AC-6: without a Current plan, a file that
+// matches claude.exempt is edited and every other file is blocked as
+// before; .beforecode/ and .claude/ stay exempt; case is ignored where file
+// names usually ignore it.
+func TestHookAllowsExemptPathsWithoutAPlan(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	writeExemptConfig(t, dir)
+	foldCase := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	for _, c := range []struct {
+		path  string
+		allow bool
+	}{
+		{filepath.Join(dir, "docs", "guide.md"), true},
+		{filepath.Join(dir, "docs", "img", "logo.png"), true},
+		{filepath.Join(dir, "README.md"), true},
+		{filepath.Join(dir, "internal", "x", "notes.md"), true},
+		{filepath.Join("docs", "guide.md"), true},
+		{filepath.Join(dir, ".beforecode", "config.yaml"), true},
+		{filepath.Join(dir, ".claude", "settings.json"), true},
+		{filepath.Join(dir, "notes", "a.txt"), foldCase},
+		{filepath.Join(dir, "cmd", "bfc", "main.go"), false},
+		{filepath.Join(dir, "docs"), false},
+		{filepath.Join(dir, "documents", "a.txt"), false},
+	} {
+		r := runHook(t, dir, "Edit", map[string]any{"file_path": c.path, "old_string": "a", "new_string": "b"})
+		reason, denied := r.denied(t)
+		if r.err != nil || denied == c.allow {
+			t.Errorf("%s: err = %v, allowed = %t, want %t", c.path, r.err, !denied, c.allow)
+		}
+		if denied && !strings.Contains(reason, "bfc start <id>") {
+			t.Errorf("%s: reason = %q, want today's", c.path, reason)
+		}
+	}
+}
+
+// Plan bfc-94vc AC-2: an exempt file is edited whatever the state of the
+// Current plan.
+func TestHookAllowsExemptPathsInEveryPlanState(t *testing.T) {
+	t.Parallel()
+	states := map[string]func(t *testing.T) string{
+		"draft": func(t *testing.T) string {
+			dir, short, _ := draftWithPlan(t)
+			mustBfc(t, dir, "use", short)
+			return dir
+		},
+		"in-review": func(t *testing.T) string {
+			dir, short, _ := draftWithPlan(t)
+			mustBfc(t, dir, "submit", short)
+			mustBfc(t, dir, "use", short)
+			return dir
+		},
+		"approved": func(t *testing.T) string {
+			dir, _ := approvedPlan(t)
+			return dir
+		},
+		"in-progress": func(t *testing.T) string {
+			dir, short, _ := claimedPlan(t)
+			mustBfc(t, dir, "use", short)
+			return dir
+		},
+		"done": func(t *testing.T) string {
+			dir, short, _ := claimedPlan(t)
+			mustBfc(t, dir, "done", short)
+			mustBfc(t, dir, "use", short)
+			return dir
+		},
+		"closed": func(t *testing.T) string {
+			dir, short, _ := draftWithPlan(t)
+			mustBfc(t, dir, "close", short)
+			mustBfc(t, dir, "use", short)
+			return dir
+		},
+	}
+	for name, setUp := range states {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := setUp(t)
+			writeExemptConfig(t, dir)
+			r := runHook(t, dir, "Write", map[string]any{"file_path": filepath.Join(dir, "docs", "guide.md"), "content": "x"})
+			if r.err != nil || r.stdout != "" {
+				t.Errorf("err = %v, stdout = %s", r.err, r.stdout)
+			}
+		})
+	}
+}
+
+// Plan bfc-94vc AC-7: claude.enforce: false allows every edit, whatever
+// claude.exempt holds; a config with an invalid entry blocks also an edit of
+// a path it lists, with the fix.
+func TestHookWithExemptPathsAndEnforceOrABrokenConfig(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	main := map[string]any{"file_path": filepath.Join(dir, "main.go"), "content": "x"}
+	writeExemptConfig(t, dir, "version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  enforce: false\n  exempt: [docs/]\n")
+	if r := runHook(t, dir, "Write", main); r.err != nil || r.stdout != "" {
+		t.Errorf("enforce off: err = %v, stdout = %s", r.err, r.stdout)
+	}
+
+	writeExemptConfig(t, dir, "version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [docs/, ../x]\n")
+	r := runHook(t, dir, "Write", map[string]any{"file_path": filepath.Join(dir, "docs", "guide.md"), "content": "x"})
+	if reason, ok := r.denied(t); r.err != nil || !ok || !strings.Contains(reason, "claude.exempt") || !strings.Contains(reason, "bfc doctor") {
+		t.Errorf("bad entry: err = %v, reason = %q", r.err, reason)
+	}
+	r = runHook(t, dir, "Write", map[string]any{"file_path": filepath.Join(dir, ".beforecode", "config.yaml"), "content": "x"})
+	if r.err != nil || r.stdout != "" {
+		t.Errorf("fixing the config: err = %v, stdout = %s", r.err, r.stdout)
+	}
+}
+
+// Plan bfc-94vc AC-11: an exempt edit takes the fast path: one git start,
+// the one that finds the repository.
+func TestHookAllowsAnExemptEditWithOneGitStart(t *testing.T) {
+	t.Parallel()
+	dir := newLocalRepo(t)
+	commit(t, dir)
+	writeExemptConfig(t, dir)
+	trace := filepath.Join(t.TempDir(), "trace")
+	setEnv(t, "GIT_TRACE", trace)
+	if r := runHook(t, dir, "Edit", map[string]any{"file_path": filepath.Join(dir, "docs", "guide.md"), "old_string": "a", "new_string": "b"}); r.err != nil || r.stdout != "" {
+		t.Fatalf("err = %v, stdout = %s", r.err, r.stdout)
+	}
+	if n := gitStarts(t, trace); n != 1 {
+		t.Errorf("an exempt edit started %d git processes, want 1", n)
+	}
+}
