@@ -81,7 +81,7 @@ func checkExempt(pattern string) error {
 	}
 	for _, seg := range strings.Split(strings.TrimSuffix(pattern, "/"), "/") {
 		if seg == ".." {
-			return errors.New("contains ..")
+			return errors.New("contains a .. segment")
 		}
 		if _, err := path.Match(seg, ""); err != nil {
 			return errors.New("is not a valid glob")
