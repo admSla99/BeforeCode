@@ -1,5 +1,5 @@
 # BeforeCode configuration. Change it through a pull request.
-version: 5
+version: 6
 
 approval:
   # Approvals by people other than the plan author needed before a plan is approved.
@@ -19,3 +19,9 @@ check:
   required: false
   # manual: a plan check runs when someone asks for it. auto: bfc also starts one.
   run: auto
+
+done:
+  # offer: when every pull request of an in-progress plan is merged, d on the plan detail
+  # marks it done after one enter. auto: bfc sync and the TUI's background sync mark it
+  # done on their own, as the clone's git author, never inside an agent.
+  on_merge: auto
