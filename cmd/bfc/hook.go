@@ -25,8 +25,14 @@ func newHookCmd() *cobra.Command {
 	hook.AddCommand(&cobra.Command{
 		Use:   "pre-tool-use",
 		Short: "Claude Code PreToolUse hook: no edits unless the Current plan is approved or in-progress",
-		Args:  cobra.NoArgs,
-		RunE:  runPreToolUse,
+		Long: `Claude Code PreToolUse hook: blocks Edit, Write, MultiEdit and NotebookEdit
+of a file in the repository unless the Current plan is approved or
+in-progress. Files under .beforecode/ and .claude/, files outside the
+repository, and files that match claude.exempt in .beforecode/config.yaml
+(globs from the repository root such as docs/ or **/*.md) are allowed in
+every plan state. claude.enforce: false turns the hook off.`,
+		Args: cobra.NoArgs,
+		RunE: runPreToolUse,
 	})
 	return hook
 }
@@ -79,11 +85,11 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 	loc, err := store.Locate(cmd.Context(), wd, extraEnv(cmd)...)
 	key := ""
 	if err == nil {
-		if !needsPlan(loc.Root, cwd, path) {
-			return nil
-		}
+		// The config is a file read, no git start, so an exempt path
+		// (claude.exempt, plan bfc-94vc) is allowed here too. A config that
+		// cannot be read exempts only .beforecode/ and .claude/.
 		cfg, _, err := readConfigIn(loc.Root)
-		if err == nil && !cfg.Enforce() {
+		if !needsPlan(loc.Root, cwd, path, cfg) || err == nil && !cfg.Enforce() {
 			return nil
 		}
 		if key = approvedKey(loc); err == nil && key != "" && remembered(loc, key) {
@@ -108,13 +114,13 @@ func checkEdit(cmd *cobra.Command, cwd, path string) (approved bool, err error) 
 	if err != nil {
 		return false, denyBroken(cmd, err)
 	}
-	if !needsPlan(s.Root(), cwd, path) {
+	if !needsPlan(s.Root(), cwd, path, config.Config{}) {
 		return false, nil
 	}
 	switch cfg, _, err := readConfig(s); {
 	case err != nil:
 		return false, denyBroken(cmd, fmt.Errorf("%s: %w", config.Path, err))
-	case !cfg.Enforce():
+	case !cfg.Enforce(), !needsPlan(s.Root(), cwd, path, cfg):
 		return false, nil
 	}
 	// Not openPlans: it asks the remote about a missing plans ref, and the
@@ -186,10 +192,10 @@ func deny(cmd *cobra.Command, reason string) error {
 }
 
 // needsPlan reports whether editing path needs an approved or in-progress
-// plan: it is in
-// the repository at root and not under one of exemptDirs. A relative path
-// is relative to cwd, the session's directory.
-func needsPlan(root, cwd, path string) bool {
+// plan: it is in the repository at root, not under one of exemptDirs and
+// not matched by claude.exempt of cfg. A relative path is relative to cwd,
+// the session's directory.
+func needsPlan(root, cwd, path string, cfg config.Config) bool {
 	if path == "" {
 		return true
 	}
@@ -200,16 +206,17 @@ func needsPlan(root, cwd, path string) bool {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return false // outside the repository, or on another volume
 	}
-	first, rest, nested := strings.Cut(rel, string(filepath.Separator))
-	if !nested || rest == "" {
+	if rel == "." {
 		return true
 	}
-	for _, d := range exemptDirs {
-		if first == d || caseInsensitiveFS && strings.EqualFold(first, d) {
-			return false
+	if first, rest, nested := strings.Cut(rel, string(filepath.Separator)); nested && rest != "" {
+		for _, d := range exemptDirs {
+			if first == d || caseInsensitiveFS && strings.EqualFold(first, d) {
+				return false
+			}
 		}
 	}
-	return true
+	return !cfg.Exempted(filepath.ToSlash(rel), caseInsensitiveFS)
 }
 
 // caseInsensitiveFS is true where file names usually ignore case.

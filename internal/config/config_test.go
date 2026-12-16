@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ sync:
 		t.Fatalf("Parse: %v", err)
 	}
 	want := config.Config{RequiredApprovals: 2, SyncEnabled: true, Remote: "upstream"}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Parse = %+v, want %+v", got, want)
 	}
 }
@@ -32,7 +33,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 8\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -124,6 +125,39 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ndone:\n  when: merged\n",
 			"when",
 		},
+		// Plan bfc-94vc AC-5.
+		"exempt in version 6": {
+			"version: 6\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [docs/]\n",
+			"claude.exempt needs version 7",
+		},
+		"exempt empty entry": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [docs/, \"\"]\n",
+			`claude.exempt entry ""`,
+		},
+		"exempt absolute": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [/docs/]\n",
+			`claude.exempt entry "/docs/"`,
+		},
+		"exempt drive letter": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [\"C:/docs\"]\n",
+			`claude.exempt entry "C:/docs"`,
+		},
+		"exempt dot dot": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [docs/../cmd]\n",
+			`claude.exempt entry "docs/../cmd"`,
+		},
+		"exempt backslash": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: ['docs\\guide.md']\n",
+			`claude.exempt entry "docs\\guide.md"`,
+		},
+		"exempt unclosed bracket": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [\"docs/[ab.md\"]\n",
+			`claude.exempt entry "docs/[ab.md"`,
+		},
+		"exempt not a list": {
+			"version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: {docs: true}\n",
+			"exempt",
+		},
 		"not yaml": {"version: [", "config"},
 		"empty":    {"", "version"},
 	}
@@ -151,13 +185,14 @@ func TestRenderedFileParsesBackAndExplainsItself(t *testing.T) {
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", CheckRequired: true, CheckRun: config.CheckAuto},
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", OnMerge: config.DoneOffer},
 		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", OnMerge: config.DoneAuto},
+		{RequiredApprovals: 1, SyncEnabled: false, ClaudeCommand: "claude", Exempt: []string{"docs/", "**/*.md", "a b/[xy].txt"}},
 	} {
 		data := config.Render(c)
 		got, err := config.Parse(data)
 		if err != nil {
 			t.Fatalf("Parse(Render(%+v)): %v\n%s", c, err, data)
 		}
-		if got != c {
+		if !reflect.DeepEqual(got, c) {
 			t.Errorf("round trip of %+v gave %+v", c, got)
 		}
 		if !strings.Contains(string(data), "# ") {
@@ -175,7 +210,7 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 6\n") {
+	if data := config.Render(got); !strings.Contains(string(data), "version: 7\n") {
 		t.Errorf("Render does not write version 6:\n%s", data)
 	}
 }
@@ -204,7 +239,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 6\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 7\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}
@@ -326,6 +361,38 @@ func TestRenderWritesTheDoneSectionOnlyWhenSet(t *testing.T) {
 	}
 	set := string(config.Render(config.Config{RequiredApprovals: 1, OnMerge: config.DoneAuto}))
 	for _, want := range []string{"\ndone:\n", "  on_merge: auto\n"} {
+		if !strings.Contains(set, want) {
+			t.Errorf("rendered file has no %q:\n%s", want, set)
+		}
+	}
+}
+
+// claude.exempt (version 7, plan bfc-94vc): the paths the PreToolUse hook
+// allows without a plan, in the order written.
+func TestParseReadsTheExemptPaths(t *testing.T) {
+	t.Parallel()
+	got, err := config.Parse([]byte("version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt:\n    - docs/\n    - \"**/*.md\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"docs/", "**/*.md"}; !reflect.DeepEqual(got.Exempt, want) {
+		t.Errorf("Exempt = %q, want %q", got.Exempt, want)
+	}
+}
+
+// Plan bfc-94vc AC-6, AC-10: without the key nothing is exempt, and the
+// rendered file has no exempt key.
+func TestRenderWritesTheExemptPathsOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+	plain := config.Config{RequiredApprovals: 1}
+	if data := string(config.Render(plain)); strings.Contains(data, "exempt") {
+		t.Errorf("rendered file without exempt paths names them:\n%s", data)
+	}
+	if plain.Exempted("docs/guide.md", false) {
+		t.Error("a config without claude.exempt exempts docs/guide.md")
+	}
+	set := string(config.Render(config.Config{RequiredApprovals: 1, Exempt: []string{"docs/"}}))
+	for _, want := range []string{"  exempt:\n", "    - docs/\n"} {
 		if !strings.Contains(set, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, set)
 		}

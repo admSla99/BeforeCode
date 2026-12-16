@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -199,8 +200,12 @@ func TestInitCreatesConfigTemplatesAndPlansRefWithoutCommitting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.yaml: %v", err)
 	}
-	if want := (config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: config.DefaultSyncInterval, ClaudeCommand: "claude"}); cfg != want {
+	if want := (config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: config.DefaultSyncInterval, ClaudeCommand: "claude"}); !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
+	}
+	// Plan bfc-94vc AC-10: version 7, without exempt paths.
+	if data := readFile(t, filepath.Join(clone, ".beforecode", "config.yaml")); !strings.Contains(data, "version: 7\n") || strings.Contains(data, "exempt") {
+		t.Errorf("config.yaml is not version 7 without exempt paths:\n%s", data)
 	}
 	for _, name := range []string{"intent.md", "plan.md"} {
 		want := readFile(t, filepath.Join(defaults, name))
@@ -390,7 +395,7 @@ func TestInitLocalSkipsRemoteAndRecordsSyncOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (config.Config{RequiredApprovals: 1, ClaudeCommand: "claude"}); cfg != want {
+	if want := (config.Config{RequiredApprovals: 1, ClaudeCommand: "claude"}); !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
 	}
 	if got := gitIn(t, dir, "show", plansRef+":format-version"); got != "2" {

@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 6). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 7). It works on bytes only.
 package config
 
 import (
@@ -17,7 +17,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 6
+const Version = 7
 
 // The values of check.run (version 5, ADR 0023).
 const (
@@ -80,6 +80,10 @@ type Config struct {
 	// OnMerge is done.on_merge: DoneOffer or DoneAuto. Empty means not
 	// set; use DoneOnMerge.
 	OnMerge string
+	// Exempt is claude.exempt (version 7, plan bfc-94vc): the globs of the
+	// paths the PreToolUse hook allows without a plan, in the order
+	// written. Use Exempted.
+	Exempt []string
 }
 
 // AutoCheck reports whether bfc starts plan checks on its own: check.run
@@ -133,8 +137,9 @@ type file struct {
 		Interval *int    `yaml:"interval"`
 	} `yaml:"sync"`
 	Claude *struct {
-		Command *string `yaml:"command"`
-		Enforce *bool   `yaml:"enforce"`
+		Command *string   `yaml:"command"`
+		Enforce *bool     `yaml:"enforce"`
+		Exempt  yaml.Node `yaml:"exempt"`
 	} `yaml:"claude"`
 	Check *struct {
 		Required yaml.Node `yaml:"required"`
@@ -180,10 +185,16 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: the claude section needs version 3", Path)
 	case f.Claude != nil && f.Claude.Command != nil && *f.Claude.Command == "":
 		return Config{}, fmt.Errorf("%s: claude.command must not be empty", Path)
+	case f.Claude != nil && f.Claude.Exempt.Kind != 0 && *f.Version < 7:
+		return Config{}, fmt.Errorf("%s: claude.exempt needs version 7", Path)
 	case f.Done != nil && *f.Version < 6:
 		return Config{}, fmt.Errorf("%s: the done section needs version 6", Path)
 	case f.Done != nil && f.Done.OnMerge != nil && *f.Done.OnMerge != DoneOffer && *f.Done.OnMerge != DoneAuto:
 		return Config{}, fmt.Errorf("%s: done.on_merge must be offer or auto, not %q", Path, *f.Done.OnMerge)
+	}
+	exempt, err := exemptPaths(f)
+	if err != nil {
+		return Config{}, err
 	}
 	required, err := checkRequired(f)
 	if err != nil {
@@ -201,6 +212,7 @@ func Parse(data []byte) (Config, error) {
 			c.ClaudeCommand = *f.Claude.Command
 		}
 		c.EnforceOff = f.Claude.Enforce != nil && !*f.Claude.Enforce
+		c.Exempt = exempt
 	}
 	c.CheckRequired = required
 	if f.Check != nil && f.Check.Run != nil {
@@ -210,6 +222,32 @@ func Parse(data []byte) (Config, error) {
 		c.OnMerge = *f.Done.OnMerge
 	}
 	return c, nil
+}
+
+// exemptPaths validates claude.exempt of f and returns its entries, nil
+// when there are none. It is read from a node so that a value that is not a
+// list of strings gets an error naming the key.
+func exemptPaths(f file) ([]string, error) {
+	if f.Claude == nil || f.Claude.Exempt.Kind == 0 {
+		return nil, nil
+	}
+	var paths []string
+	n := f.Claude.Exempt
+	if n.Kind != yaml.SequenceNode || n.Decode(&paths) != nil {
+		return nil, fmt.Errorf("%s: claude.exempt must be a list of paths", Path)
+	}
+	for i, p := range paths {
+		if n.Content[i].ShortTag() != "!!str" {
+			return nil, fmt.Errorf("%s: claude.exempt entry %q is not a string; quote it", Path, p)
+		}
+		if err := checkExempt(p); err != nil {
+			return nil, fmt.Errorf("%s: claude.exempt entry %q %v", Path, p, err)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return paths, nil
 }
 
 // checkRequired validates the check section of f and returns
@@ -264,6 +302,12 @@ claude:
   # false: the PreToolUse hook allows edits without an approved plan.
   enforce: %t
 `, quote(c.Command()), c.Enforce())
+	if len(c.Exempt) > 0 {
+		b.WriteString("  # Paths edited without a plan: globs from the repository root, ** across directories,\n  # a trailing / for everything under a directory.\n  exempt:\n")
+		for _, p := range c.Exempt {
+			fmt.Fprintf(&b, "    - %s\n", quote(p))
+		}
+	}
 	if c.CheckRequired || c.CheckRun != "" {
 		fmt.Fprintf(&b, `
 check:

@@ -1,6 +1,6 @@
 # ADR 0011: Gates are for people; a hook blocks edits without an approved plan
 
-Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55.
+Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55. Amended by [ADR 0034](0034-exempt-paths-of-the-edit-hook.md) on 2026-12-16: the paths listed in `claude.exempt` are edited without a plan too.
 
 Two controls from the AI-native SDLC playbook (`docs/design.md` section 1): humans decide at the Gates, and nothing is implemented without an accepted plan. A skill only advises; these are enforced by `bfc` and by a Claude Code hook.
 

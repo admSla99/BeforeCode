@@ -695,3 +695,42 @@ func TestDoctorChecksGhForThePlanCheck(t *testing.T) {
 	out, _ = bfcIn(t, dir, "doctor")
 	wantDoctor(t, out, "ok", "gh", "logged in")
 }
+
+// Plan bfc-94vc AC-9: the claude hook line names the paths of
+// claude.exempt when it passes; without them it is as before.
+func TestDoctorNamesTheExemptPaths(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	exe := filepath.Join(t.TempDir(), "bfc")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	command, _ := json.Marshal(`"` + exe + `" hook pre-tool-use`)
+	writeFile(t, filepath.Join(repo, ".claude", "settings.json"),
+		`{"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": `+string(command)+`}]}]}}`)
+
+	out := mustBfc(t, repo, "doctor")
+	wantDoctor(t, out, "ok", "claude hook", exe)
+	if strings.Contains(doctorLine(out, "claude hook"), "without a plan") {
+		t.Errorf("without claude.exempt the line names exempt paths: %q", doctorLine(out, "claude hook"))
+	}
+
+	writeExemptConfig(t, repo)
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "ok", "claude hook", exe, "edits without a plan: docs/, **/*.md, Notes/")
+}
+
+// Plan bfc-94vc AC-5: an invalid claude.exempt entry fails the config
+// check, naming the key and the entry.
+func TestDoctorRefusesAnInvalidExemptEntry(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	writeExemptConfig(t, repo, "version: 7\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  exempt: [docs/, /etc/]\n")
+	out, err := bfcIn(t, repo, "doctor")
+	if err == nil {
+		t.Errorf("bfc doctor succeeded:\n%s", out)
+	}
+	wantDoctor(t, out, "FAIL", "config", "claude.exempt", `"/etc/"`)
+}
