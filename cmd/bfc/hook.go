@@ -25,8 +25,14 @@ func newHookCmd() *cobra.Command {
 	hook.AddCommand(&cobra.Command{
 		Use:   "pre-tool-use",
 		Short: "Claude Code PreToolUse hook: no edits unless the Current plan is approved or in-progress",
-		Args:  cobra.NoArgs,
-		RunE:  runPreToolUse,
+		Long: `Claude Code PreToolUse hook: blocks Edit, Write, MultiEdit and NotebookEdit
+of a file in the repository unless the Current plan is approved or
+in-progress. Files under .beforecode/ and .claude/, files outside the
+repository, and files that match claude.exempt in .beforecode/config.yaml
+(globs from the repository root such as docs/ or **/*.md) are allowed in
+every plan state. claude.enforce: false turns the hook off.`,
+		Args: cobra.NoArgs,
+		RunE: runPreToolUse,
 	})
 	return hook
 }

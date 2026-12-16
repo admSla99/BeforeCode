@@ -1,4 +1,4 @@
-# ADR 0003: `.beforecode/config.yaml` version 1 (and versions 2 to 6)
+# ADR 0003: `.beforecode/config.yaml` version 1 (and versions 2 to 7)
 
 Date: 2026-11-17. Status: accepted. Settled with the maintainer for issue #8 (`bfc init`).
 
@@ -129,3 +129,15 @@ An optional `done` section says what `bfc` does when every counted pull request 
 - The section is allowed only in version 6; in an older file it is an error that names version 6.
 - `bfc init` writes version 6 and no `done` section, so a new repository behaves as `offer`.
 - A version 5 binary stops on a version 6 file with "update bfc".
+
+## Version 7 (2026-12-16, plan bfc-94vc)
+
+An optional `claude.exempt` key lists the paths the PreToolUse hook allows without a plan (ADR 0034).
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `claude.exempt` | list of strings, optional | Globs from the repository root, with `/` between directories: `*`, `?` and `[...]` within one segment, `**` across segments, a trailing `/` for everything under a directory. Missing or empty means no path besides `.beforecode/` and `.claude/` is exempt. An entry that is empty, absolute (leading `/` or a drive letter), contains a `..` segment or a backslash, or is not a valid glob is an error that names the key and the entry; so is a value that is not a list of strings. |
+
+- The key is allowed only in version 7; in an older file it is an error that names version 7.
+- `bfc init` writes version 7 and no `exempt` key, so a new repository behaves as before.
+- A version 6 binary stops on a version 7 file with "update bfc"; inside its hook that blocks every edit outside `.beforecode/` and `.claude/` until the clone updates `bfc`.

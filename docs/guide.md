@@ -164,7 +164,18 @@ bfc start bfc-5v7x              # the approved plan becomes the Current plan
 claude                          # "implement the current plan": it runs bfc prime and may edit now
 ```
 
-Until the Current plan is approved, the hook refuses Claude Code's edits and tells it to run `bfc prime`. The Gates (`submit`, `approve`, `request-changes`, `withdraw`, `close`, `done`) and `acknowledge` refuse to run inside Claude Code: they are yours, in the TUI or the CLI. Approval is by someone other than the plan author, unless `approval.required_approvals: 0` in `.beforecode/config.yaml` allows self-approval, for a developer working alone (ADR 0016). An open Question blocks approval; the plan detail says so.
+Until the Current plan is approved, the hook refuses Claude Code's edits and tells it to run `bfc prime`. Files under `.beforecode/` and `.claude/` are always allowed, and so are the paths a team lists in `claude.exempt`, for small changes such as documentation that need no plan (ADR 0034). They are globs from the repository root: `*`, `?` and `[...]` within a directory, `**` across directories, and a trailing `/` for everything under a directory. The list needs config version 7, so everyone in the repository needs a `bfc` that reads it (`bfc update`); an older one stops with "update bfc", and its hook blocks edits until then. `bfc prime` tells Claude Code which paths these are, and `bfc doctor` names them:
+
+```yaml
+version: 7
+
+claude:
+  exempt:
+    - docs/
+    - "**/*.md"   # quote a pattern that starts with *
+```
+
+ The Gates (`submit`, `approve`, `request-changes`, `withdraw`, `close`, `done`) and `acknowledge` refuse to run inside Claude Code: they are yours, in the TUI or the CLI. Approval is by someone other than the plan author, unless `approval.required_approvals: 0` in `.beforecode/config.yaml` allows self-approval, for a developer working alone (ADR 0016). An open Question blocks approval; the plan detail says so.
 
 ## Syncing, and where plans live
 
