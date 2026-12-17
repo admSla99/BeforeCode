@@ -20,7 +20,8 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The Grill is stored as Messages; the repository's copy of a skill wins over the one built into `bfc` (ADR 0002).
 - An agent never approves a plan; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
 - The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).
-- An approved plan is implemented from the TUI; the agent runs `bfc start` itself and opens the pull request after the last Task, never a Gate (ADR 0020, 0021, 0024, 0025).
+- An approved plan is implemented from the TUI; the pasted prompt's agent runs `bfc start` itself and opens the pull request after the last Task, never a Gate (ADR 0020, 0021, 0024, 0025).
+- Runs that `bfc` starts (`i` on the tasks tab) work in a worktree per Task, never in the developer's checkout (ADR 0036). The pasted Implementation prompt (`p`) stays in the developer's checkout (ADR 0025).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
 - The Desktop app reviews plans and offers only submit and approve (ADR 0027, 0033).
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
