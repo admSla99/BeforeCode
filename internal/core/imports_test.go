@@ -10,7 +10,7 @@ import (
 )
 
 // core holds the plan rules and knows nothing of storage, harnesses or
-// screens (CLAUDE.md, issue #59 AC-1).
+// screens (docs/design.md section 6, issue #59 AC-1).
 func TestCoreDoesNotImportStoreAgentOrTUI(t *testing.T) {
 	t.Parallel()
 	entries, err := os.ReadDir(".")

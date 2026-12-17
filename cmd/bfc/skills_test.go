@@ -155,7 +155,7 @@ func TestImplementTaskSkillIsBuiltIn(t *testing.T) {
 	}
 	for _, want := range []string{
 		// AC-7
-		"only when the user asked", "CLAUDE.md", "CONTRIBUTING.md", "push the code branch",
+		"only when the user asked", "AGENTS.md", "CONTRIBUTING.md", "push the code branch",
 		// AC-8
 		"without `--done`", "bfc ask <id> --to <plan author email>", "Never hand off with `--done` while a check fails", "one Task per turn",
 		// AC-9

@@ -1,6 +1,6 @@
 # Contributing to BeforeCode
 
-Thank you for helping. This page describes how work moves from an issue to a merged pull request. Agents follow the same rules, written for them in [CLAUDE.md](CLAUDE.md).
+Thank you for helping. This page describes how work moves from an issue to a merged pull request. Agents follow the same rules, written for them in [AGENTS.md](AGENTS.md).
 
 Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). To learn how `bfc` is used before you change it, read the [guide](docs/guide.md).
 
@@ -12,7 +12,7 @@ Open a [new issue](https://github.com/admSla99/BeforeCode/issues/new/choose) and
 
 - Read [docs/design.md](docs/design.md) before a change that affects the design.
 - Use the vocabulary in [CONTEXT.md](CONTEXT.md) exactly, in code, issues and docs. If you introduce a new concept, add it there in the same pull request.
-- Some decisions are settled (Go and Bubble Tea, plans in the hidden ref `refs/beforecode/plans`, the system `git` binary, GitHub only, Apache-2.0, and others). They are listed in `CLAUDE.md` with reasons in `docs/design.md`. Please do not reopen them in a pull request; open an issue to discuss instead.
+- Some decisions are settled (Go and Bubble Tea, plans in the hidden ref `refs/beforecode/plans`, the system `git` binary, GitHub only, Apache-2.0, and others). They are listed in `AGENTS.md` with reasons in `docs/design.md`. Please do not reopen them in a pull request; open an issue to discuss instead.
 
 ## Set up
 
@@ -68,7 +68,7 @@ Ask Claude Code to check your pull request against its plan ("check PR #42 again
 
 ## Working with git in code
 
-Plans are stored in the hidden ref. Code that reads or writes plans must never touch the user's working tree, index or current branch, and must never force-push. The full rules are in the "Rules for the hidden ref" section of `CLAUDE.md`.
+Plans are stored in the hidden ref. The rules for code that reads or writes it are in `AGENTS.md`.
 
 ## License
 
