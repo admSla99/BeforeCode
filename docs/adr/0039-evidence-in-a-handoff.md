@@ -13,7 +13,7 @@ A Handoff note says in prose which checks ran, by convention (`docs/design.md`);
 - `bfc handoff --unchecked "<claim>"` records a claim the agent did not check, with the result `unchecked`. An unchecked claim never counts as passing.
 - `bfc handoff --not-done "<item>"` records, in a list `not_done`, what the Task leaves undone.
 - `output` holds the end of the output, at most 40 lines and 4 KB per check. Larger files, such as screenshots and full logs, stay in the clone under `.git/beforecode/evidence/<Short ID>/T-<n>/`; the Handoff lists each one in `files` with its name and `sha256`, never its content. The plans ref never carries them.
-- `bfc handoff --done` refuses a completing Handoff without a reading. `--no-checks "<reason>"` records it with the reason, and an empty reason is refused, as with `bfc done --skip-check` ([ADR 0023, required and automatic plan check](0023-required-and-automatic-plan-check.md)).
+- `bfc handoff --done` refuses a completing Handoff without a reading. `--no-checks "<reason>"` records it with the reason, and an empty reason is refused, as with `bfc done --skip-check` ([ADR 0035, required and automatic plan check](0035-required-and-automatic-plan-check.md)).
 - This is not data format v3 and needs no `bfc migrate`. The fields are additive: an older `bfc` ignores front-matter fields it does not know and shows the note as before. A Handoff written before this ADR is read as one with no Evidence recorded, and `bfc show` says so.
 - `bfc show`, `bfc show --json` and the tasks tab show the Evidence of each Handoff (#228).
 

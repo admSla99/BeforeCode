@@ -16,7 +16,7 @@ import (
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
-// checkTools are the only tools a plan check turn may use (ADR 0023): it
+// checkTools are the only tools a plan check turn may use (ADR 0035): it
 // reads the pull request and the code, and stores its result in the plans
 // ref. It may not edit files, and of gh it may only run gh pr view. Of bfc
 // check it may record and find, not run, which would start another turn
@@ -41,7 +41,7 @@ func checkPrompt(shortID string, pr int) string {
 
 // checkTurn is one headless Claude Code turn that checks one pull request
 // against its plan, in a new session that has not seen the work it checks
-// (ADR 0023).
+// (ADR 0035).
 type checkTurn struct {
 	agent claude.Agent
 	task  agent.Task

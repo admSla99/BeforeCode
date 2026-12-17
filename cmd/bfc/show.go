@@ -100,7 +100,7 @@ type showJSON struct {
 	// invalid plan (bfc-9gfj).
 	Created *string      `json:"created"`
 	Actions []actionJSON `json:"actions"`
-	// SkippedCheck is the reason of a done without a plan check (ADR 0023).
+	// SkippedCheck is the reason of a done without a plan check (ADR 0035).
 	SkippedCheck *string `json:"skipped_check,omitempty"`
 	// MergedPRs are, for an in-progress plan, its merged pull requests as
 	// gh reports them, and CountedPRs its open and merged ones; for a done
@@ -405,7 +405,7 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 }
 
 // skippedCheck returns the reason the plan v was marked done without a
-// passing plan check (bfc done --skip-check, ADR 0023); ok is false when it
+// passing plan check (bfc done --skip-check, ADR 0035); ok is false when it
 // was not.
 func skippedCheck(v index.Plan, msgs []core.Message) (reason string, ok bool) {
 	if v.Status.SkippedCheck == "" {

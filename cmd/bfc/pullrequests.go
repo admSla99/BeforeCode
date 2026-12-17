@@ -19,7 +19,7 @@ import (
 )
 
 // bfc reads a plan's pull requests through the GitHub CLI, started like git
-// as a subprocess, and never writes to GitHub (ADR 0023). These are the
+// as a subprocess, and never writes to GitHub (ADR 0035). These are the
 // only gh commands bfc runs: gh auth status, gh pr list and gh pr view. It
 // also reads them to show merged pull requests (plan bfc-1qqj).
 

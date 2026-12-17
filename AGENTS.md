@@ -2,6 +2,8 @@
 
 `bfc` is a Go TUI/CLI for managing plans for AI coding agents. Use the terms in `CONTEXT.md` exactly in code, issues and docs.
 
+This repository is developed through Infinitary tasks; the edit hook is for people who use `bfc` directly in Claude Code.
+
 ## Decisions that are settled
 
 Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
@@ -16,7 +18,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The Current plan is bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009).
 - Gates and `acknowledge` are for people and refuse to run inside an agent; a hook blocks edits unless the Current plan is approved or in progress (ADR 0011, 0034).
 - Data format v2: Tasks `T-1`, `T-2`, … and append-only events, Handoffs and check results (ADR 0013).
-- The plan check runs locally on request, and `bfc` writes nothing to GitHub (ADR 0015, `docs/adr/0023-required-and-automatic-plan-check.md`).
+- The plan check runs locally on request, and `bfc` writes nothing to GitHub (ADR 0015, `docs/adr/0035-required-and-automatic-plan-check.md`).
 - The Grill is stored as Messages; the repository's copy of a skill wins over the one built into `bfc` (ADR 0002).
 - An agent never approves a plan; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
 - The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).

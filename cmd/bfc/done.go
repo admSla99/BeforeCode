@@ -33,7 +33,7 @@ check of a pull request has Findings that nobody acknowledged, and on a
 terminal it asks before it writes (--yes does not ask). It is a Gate: a
 person runs it, not an agent.
 
-With check.required: true in .beforecode/config.yaml (ADR 0023) it refuses
+With check.required: true in .beforecode/config.yaml (ADR 0035) it refuses
 a plan whose open or merged pull requests, read through gh, have no passing
 plan check: a newest check of the current plan.md and of the pull
 request's head, with no Findings or cannot-verify criteria that nobody
@@ -155,7 +155,7 @@ func confirm(cmd *cobra.Command, question string) (bool, error) {
 const skipHint = `bfc done --skip-check "<reason>" marks it done without one`
 
 // requireCheck refuses, under check.required, a plan whose pull requests
-// have no passing plan check (ADR 0023). Without the requirement it does
+// have no passing plan check (ADR 0035). Without the requirement it does
 // nothing, and does not start gh. With check.run: auto and ask set (a
 // person on a terminal), it first offers to run each missing check.
 func requireCheck(cmd *cobra.Command, s *store.Store, v index.Plan, ask bool) error {

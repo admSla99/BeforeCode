@@ -2,7 +2,7 @@ package tui
 
 import "context"
 
-// Checker runs plan checks from the TUI (ADR 0023): after a
+// Checker runs plan checks from the TUI (ADR 0035): after a
 // non-interactive run, and from the plan detail. cmd/bfc implements it
 // with Claude Code; tests use a fake.
 type Checker interface {

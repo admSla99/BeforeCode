@@ -107,7 +107,7 @@ claude:
 
 ## Version 5 (2026-12-06, plan bfc-6ds2)
 
-An optional `check` section configures the plan check (ADR 0023).
+An optional `check` section configures the plan check (ADR 0035).
 
 | Key | Type | Rule |
 | --- | --- | --- |

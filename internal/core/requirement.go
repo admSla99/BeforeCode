@@ -19,7 +19,7 @@ const (
 )
 
 // PullRequest is a pull request of a plan, as bfc reads it through gh
-// (ADR 0023).
+// (ADR 0035).
 type PullRequest struct {
 	Number int
 	Head   string // the object ID of its head commit
@@ -38,7 +38,7 @@ type Merges struct {
 
 // MergeState reads the merge of a plan from its pull requests. Counted
 // pull requests are the open and merged ones; one closed without merging
-// does not count, as for the required check (ADR 0023).
+// does not count, as for the required check (ADR 0035).
 func MergeState(prs []PullRequest) Merges {
 	var m Merges
 	for _, pr := range prs {
@@ -67,7 +67,7 @@ type RequirementProblem struct {
 }
 
 // CheckRequirement says what keeps a plan from done when its plan check is
-// required (ADR 0023): for each open or merged pull request of prs, a
+// required (ADR 0035): for each open or merged pull request of prs, a
 // missing check, a newest check that is stale or of another head commit,
 // and a newest check with Findings or cannot-verify criteria that nobody
 // acknowledged. checks are the plan's checks from PullRequestChecks. No

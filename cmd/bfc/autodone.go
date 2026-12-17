@@ -17,7 +17,7 @@ import (
 // bfc sync and in the TUI. It runs only under done.on_merge: auto, for a
 // person (an agent never takes a Gate, ADR 0011), and with gh logged in;
 // otherwise it does nothing, without an error. Under check.required a plan
-// that breaks the rule stays in-progress (ADR 0023).
+// that breaks the rule stays in-progress (ADR 0035).
 //
 // The plans to look at come from one repository-wide gh pr list, through
 // cache when it is not nil; each is confirmed with the plan's own lookup.

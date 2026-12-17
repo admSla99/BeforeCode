@@ -81,7 +81,7 @@ type detailKeys struct {
 	// AskAgain starts it again and Dismiss forgets it.
 	AskAI, StopTurn, AskAgain, Dismiss key.Binding
 	// Check starts the plan check of the pull requests that lack a valid
-	// one (ADR 0023).
+	// one (ADR 0035).
 	Check key.Binding
 	// Acknowledge asks for the reason to acknowledge the selected check
 	// on the checks tab.

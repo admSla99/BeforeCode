@@ -287,7 +287,7 @@ CREATE TABLE plans (
 	self_approval      INTEGER NOT NULL, -- 1 under self-approval (ADR 0016)
 	approvers          TEXT NOT NULL,    -- JSON array
 	tasks              TEXT NOT NULL,    -- JSON object: Task ID -> core.TaskStatus
-	skipped_check      TEXT NOT NULL,    -- ULID of the reason of a done without a plan check (ADR 0023); '' otherwise
+	skipped_check      TEXT NOT NULL,    -- ULID of the reason of a done without a plan check (ADR 0035); '' otherwise
 	merged_prs         TEXT NOT NULL,    -- JSON array: the merged pull requests a done names (plan bfc-1qqj)
 	last_activity      INTEGER NOT NULL, -- Unix seconds; 0 when unknown
 	intent             TEXT,             -- NULL when missing

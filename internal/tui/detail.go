@@ -76,7 +76,7 @@ type PlanDetailScreen struct {
 	thread ThreadTurns
 	turn   aiTurn
 	// canCheck is set by the app when plan checks can run, and check is
-	// the app's checks (ADR 0023).
+	// the app's checks (ADR 0035).
 	canCheck bool
 	check    checkStatus
 	// checkAt is the selected check of the checks tab, and checkStart the
@@ -271,7 +271,7 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.typing, m.reason = "", ""
 		// Request changes needs a reason; for close it is optional. Done
 		// that a required plan check keeps back needs the reason to skip
-		// it (ADR 0023).
+		// it (ADR 0035).
 		skip := a == ActionDone && len(m.detail.CheckProblems) > 0
 		if cancelled || reason == "" && (a == ActionRequestChanges || skip) {
 			return m, nil
