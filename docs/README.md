@@ -51,4 +51,6 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0033-desktop-app-submits-plans.md`](adr/0033-desktop-app-submits-plans.md): the Desktop app submits plans.
 - [`adr/0034-exempt-paths-of-the-edit-hook.md`](adr/0034-exempt-paths-of-the-edit-hook.md): the paths a team edits without a plan.
 - [`adr/0035-required-and-automatic-plan-check.md`](adr/0035-required-and-automatic-plan-check.md): a plan check that can be required before done and run on its own.
+- [`adr/0036-a-worktree-per-task.md`](adr/0036-a-worktree-per-task.md): each Task that `bfc` runs gets a worktree of its own.
 - [`adr/0039-evidence-in-a-handoff.md`](adr/0039-evidence-in-a-handoff.md): a completing Handoff carries the Evidence of its Task.
+- [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.
