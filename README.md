@@ -92,7 +92,7 @@ The demo and the screenshots are recorded from the real `bfc` with `scripts/demo
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Work is tracked as GitHub issues, one thin vertical slice per issue and one small pull request per issue. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and the [code of conduct](CODE_OF_CONDUCT.md); report security problems as [SECURITY.md](SECURITY.md) describes. Agents follow [CLAUDE.md](CLAUDE.md).
+Bug reports, ideas and pull requests are welcome. Work is tracked as GitHub issues, one thin vertical slice per issue and one small pull request per issue. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and the [code of conduct](CODE_OF_CONDUCT.md); report security problems as [SECURITY.md](SECURITY.md) describes. Agents follow [AGENTS.md](AGENTS.md).
 
 ## License
 

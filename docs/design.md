@@ -439,7 +439,10 @@ internal/install/ tests of install.sh and install.ps1 against a fake release
 internal/agent/   Agent interface and harness adapters
 internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote
+desktop/          the Desktop app: its own Go module, Wails v3 + Svelte, runs bfc --json (ADR 0027)
 ```
+
+`internal/core` must not import `store`, `agent` or `tui`, and it does not know which harness is running (`internal/core/imports_test.go`).
 
 ## 7. Implementation phases
 

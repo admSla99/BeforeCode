@@ -1,0 +1,59 @@
+# BeforeCode
+
+`bfc` is a Go TUI/CLI for managing plans for AI coding agents. Use the terms in `CONTEXT.md` exactly in code, issues and docs.
+
+## Decisions that are settled
+
+Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
+
+- Go with Bubble Tea; one static binary named `bfc` (`docs/design.md` §2).
+- Plans are stored in the hidden git ref `refs/beforecode/plans`; no Dolt, no server; SQLite is a disposable cache (ADR 0001, 0005).
+- Only `.beforecode/config.yaml`, `.beforecode/skills/`, `.beforecode/templates/` and the files `bfc setup <harness>` writes live on normal branches (ADR 0010).
+- Git runs through the system `git` binary as a subprocess, never a Go git library (`docs/design.md` §5).
+- GitHub only, one repository per plan; no GitLab, no multi-repo plans (`docs/design.md` §2).
+- Two documents per plan: a short `intent.md` and an agent-facing `plan.md` with acceptance criteria `AC-1`, `AC-2`, … (`docs/design.md` §3).
+- Agents use the `bfc` CLI with `--json`; no MCP server, no daemon (ADR 0008).
+- The Current plan is bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009).
+- Gates and `acknowledge` are for people and refuse to run inside an agent; a hook blocks edits unless the Current plan is approved or in progress (ADR 0011, 0034).
+- Data format v2: Tasks `T-1`, `T-2`, … and append-only events, Handoffs and check results (ADR 0013).
+- The plan check runs locally on request, and `bfc` writes nothing to GitHub (ADR 0015, `docs/adr/0023-required-and-automatic-plan-check.md`).
+- The Grill is stored as Messages; the repository's copy of a skill wins over the one built into `bfc` (ADR 0002).
+- An agent never approves a plan; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
+- The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).
+- An approved plan is implemented from the TUI; the agent runs `bfc start` itself and opens the pull request after the last Task, never a Gate (ADR 0020, 0021, 0024, 0025).
+- Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
+- The Desktop app reviews plans and offers only submit and approve (ADR 0027, 0033).
+- Identity is the git commit author; no signing yet (`docs/design.md` §2).
+- Apache-2.0 (`docs/design.md` §2).
+
+## Rules no check enforces
+
+- Work only on a GitHub issue: one thin vertical slice with acceptance criteria. If the issue is unclear, grill the maintainer before writing code.
+- One issue, one branch, one small pull request that says `Closes #<n>`.
+- Test first. Storage and sync code is tested against temporary git repositories, with a local bare repository as the remote. No network in unit tests. Starting git is slow on Windows, so tests run in parallel (`t.Parallel()`) and never change process state: in `cmd/bfc` run commands with `bfcIn` (the directory goes in the command's context, see `cmd/bfc/workdir.go`), set variables with `setEnv`, not `t.Setenv` or `t.Chdir`, and start from a fixture (`newLocalRepo`, `newClone`, `twoClones`, `sharedProject`, `joinedClones`; `copyFixture` makes a new one). The plan-state helpers (`draftWithPlan`, `approvedTwoTasks`, `claimedPlan`, `approvedPlan`) start from fixtures too, built in `fixture_test.go` without running bfc in each test. In `internal/store` and `internal/index`, pass variables to `store.Open`. A test that must change process state, such as `PATH`, stays serial and says why.
+- Locally run `go build ./...` and the tests of the packages you changed (`go test -count=1 ./internal/tui -run Grill`), then review the diff against the issue's acceptance criteria. Do not run the full `go test ./...` or `golangci-lint run` locally: it is slow on Windows, and CI runs both on every pull request. Check the pull request's CI result instead, and fix what fails there (`docs/ci.md`).
+- If the implementation departs from the issue or `docs/design.md`, say so in the pull request and update the document in the same pull request. Record a non-obvious decision as an ADR in `docs/adr/`.
+- Suggested skills (mattpocock/skills): `grilling` for unclear issues, `prototype` for TUI and state-model questions, `tdd` for implementation, `code-review` before a pull request, `domain-modeling` when touching `CONTEXT.md` or ADRs. They come from the user-installed `mattpocock-skills` plugin, not from this repository; see `CONTRIBUTING.md`. If they are missing, say so instead of guessing their content.
+- Never touch the user's working tree, index or current branch when reading or writing plans. Use `hash-object`, a temporary index (`GIT_INDEX_FILE`), `write-tree`, `commit-tree` and `update-ref`. `bfc start` changes the branch only when the user asks, and never touches the ref (ADR 0009).
+- Events, messages, handoffs and checks are append-only: one new file per item, named by ULID. Never rewrite them. Plan state is derived from `events/`, never stored.
+- Never force-push the ref. On a rejected push, fetch, merge in memory with `git merge-tree --write-tree`, and retry.
+
+## When the work touches X, read Y first
+
+| When the work touches | Read first |
+| --- | --- |
+| A design-affecting change, or a settled decision | `docs/design.md`, then the ADR it cites |
+| Vocabulary in code, issues or docs | `CONTEXT.md` |
+| Plan data, events or the hidden ref | `docs/adr/0002-data-format-v1.md`, `docs/adr/0013-data-format-v2.md`, `docs/design.md` §4 |
+| Plan commands, `bfc prime` or the agent skills in `.beforecode/skills/` | `docs/design.md` §3, "Agents and the Current plan" |
+| Gates, the edit hook or `claude.exempt` | `docs/adr/0011-gates-for-people-and-the-edit-hook.md`, `docs/adr/0034-exempt-paths-of-the-edit-hook.md` |
+| A TUI screen, key, style or test | `docs/tui.md` |
+| Tests, CI, lint, releases or local commands | `docs/ci.md` |
+| The package layout or a new package | `docs/design.md` §6 |
+| The Desktop app | `desktop/README.md`, `docs/adr/0027-desktop-review-app.md` |
+| Contribution workflow | `CONTRIBUTING.md` |
+| Issues, triage labels or domain docs | `docs/agents/` |
+
+## Maintaining this file
+
+A line belongs here only if it is a principle, a pointer, or a rule no check catches. What a check enforces belongs in the check's error message, not here. When a feature's behaviour changes, update the page that owns it and leave a pointer here, not the detail. `CLAUDE.md` only imports this file; edit `AGENTS.md`.
