@@ -57,4 +57,5 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0039-evidence-in-a-handoff.md`](adr/0039-evidence-in-a-handoff.md): a completing Handoff carries the Evidence of its Task.
 - [`adr/0040-a-change-review-before-the-pull-request.md`](adr/0040-a-change-review-before-the-pull-request.md): one Change review of a plan before its pull request.
 - [`adr/0041-a-stronger-model-for-a-blocked-task.md`](adr/0041-a-stronger-model-for-a-blocked-task.md): a person may retry a Blocked Task on the next model of `claude.models`.
+- [`adr/0042-a-gate-on-shell-commands.md`](adr/0042-a-gate-on-shell-commands.md): the sessions `bfc` starts pass their shell commands through a gate: fixed denials, an allow list, then a reviewer model that fails closed.
 - [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.
