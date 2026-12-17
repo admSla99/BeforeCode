@@ -53,6 +53,7 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0035-required-and-automatic-plan-check.md`](adr/0035-required-and-automatic-plan-check.md): a plan check that can be required before done and run on its own.
 - [`adr/0036-a-worktree-per-task.md`](adr/0036-a-worktree-per-task.md): each Task that `bfc` runs gets a worktree of its own.
 - [`adr/0037-the-runner.md`](adr/0037-the-runner.md): a background runner per clone implements approved plans and ends itself.
+- [`adr/0038-tasks-wait-with-after.md`](adr/0038-tasks-wait-with-after.md): a Task names the Tasks it waits for with an `after:` line.
 - [`adr/0039-evidence-in-a-handoff.md`](adr/0039-evidence-in-a-handoff.md): a completing Handoff carries the Evidence of its Task.
 - [`adr/0040-a-change-review-before-the-pull-request.md`](adr/0040-a-change-review-before-the-pull-request.md): one Change review of a plan before its pull request.
 - [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.
