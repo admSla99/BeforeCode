@@ -129,6 +129,19 @@ bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a re
 
 On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` starts the same work in the background with `claude -p` after you confirm the command; the run's log goes to `.git/beforecode/implement/`. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
 
+## Choose the model Claude Code runs
+
+By default `bfc` names no model, so every session it starts runs on Claude Code's default. `claude.models` in `.beforecode/config.yaml` (config version 8, ADR 0041) lists model names from the one that runs Tasks to stronger ones. `bfc` starts every run it begins with `--model` set to the first one: `i` on the tasks tab, the Grill, the answers of `ai` in a Discussion and the plan check.
+
+```yaml
+version: 8
+
+claude:
+  models: [sonnet, opus]
+```
+
+An empty list and an empty name are refused with a message naming `claude.models`; leave the key out to name no model. The list needs config version 8, so everyone in the repository needs a `bfc` that reads it (`bfc update`). `bfc doctor` starts each listed model with the shortest headless turn, which is a real, if tiny, request to Claude Code, and fails for each model Claude Code refuses; without the list the check is skipped.
+
 ## Finish plans when their pull requests are merged
 
 `bfc` reads a plan's pull requests through `gh`, only reading. A plan's pull requests are those whose branch carries its Short ID (as `bfc start` makes it) or whose description has a line `Plan: bfc-5v7x`; the open and merged ones count, a pull request closed without merging does not. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests.
