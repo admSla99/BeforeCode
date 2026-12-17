@@ -54,7 +54,7 @@ type Event struct {
 	SelfApproval bool
 	// SkipCheck marks a done written with bfc done --skip-check: the plan
 	// was marked done without a passing plan check, for the reason in its
-	// Message (ADR 0023). Older bfc ignore the field.
+	// Message (ADR 0035). Older bfc ignore the field.
 	SkipCheck bool
 	// MergedPRs are the numbers of the merged pull requests that a done
 	// was taken for (plan bfc-1qqj); nil for an ordinary done. Older bfc

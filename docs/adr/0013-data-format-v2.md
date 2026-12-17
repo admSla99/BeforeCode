@@ -52,7 +52,7 @@ A Task is a top-level list item in the `## Tasks` section, in the form `- T-<n>:
 | `claimed` | `task` (`T-<n>`) | anyone, agents included | The writer holds the Task |
 | `released` | `task`, `handoff` (ULID) | the holder of the Task | The Task is Paused; anyone may claim it again |
 | `completed` | `task`, `handoff` (ULID) | the holder of the Task | The Task is done |
-| `done` | `message` (optional), `plan_blob`; `skip_check` (optional, ADR 0023), `merged_prs` (optional list of pull request numbers, ADR 0026) | anyone, never with `agent` (a Gate) | `in-progress` → `done`, which is final |
+| `done` | `message` (optional), `plan_blob`; `skip_check` (optional, ADR 0035), `merged_prs` (optional list of pull request numbers, ADR 0026) | anyone, never with `agent` (a Gate) | `in-progress` → `done`, which is final |
 
 An `approved` Event may carry an optional `message`, the ULID of a note Message written in the same commit (`bfc approve -m`, plan bfc-e7ma). This needs no format bump: the Event decoder already reads `message` on any type, and an older reader ignores it.
 

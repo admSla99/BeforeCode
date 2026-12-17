@@ -302,7 +302,7 @@ func checkClaude(_ context.Context, e *env) Result {
 const ghEnv = "BFC_GH"
 
 // checkGh looks for the GitHub CLI when the plan check is required or
-// automatic (ADR 0023), or when done.on_merge is auto (plan bfc-1qqj): bfc
+// automatic (ADR 0035), or when done.on_merge is auto (plan bfc-1qqj): bfc
 // reads the plan's pull requests with it. bfc works without it otherwise,
 // and bfc done --skip-check works without it, so a missing or logged-out
 // gh is only a warning.

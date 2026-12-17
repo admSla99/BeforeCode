@@ -1,0 +1,54 @@
+# Docs index
+
+Every page under `docs/` is listed here with one line on what it owns. `go test ./internal/docscheck` (run by CI) fails when a page is missing from this list or a listed page does not exist.
+
+## Pages
+
+- [`ci.md`](ci.md): CI jobs, the docs check, and the local commands to build and test.
+- [`design.md`](design.md): the settled design decisions and how `bfc` works now.
+- [`guide.md`](guide.md): how a person uses `bfc` day to day.
+- [`release-checklist.md`](release-checklist.md): the steps to cut and check a release.
+- [`tui.md`](tui.md): the terminal UI's screens, keys, styles and test conventions.
+- [`agents/domain.md`](agents/domain.md): how agents read the domain docs (CONTEXT.md and ADRs).
+- [`agents/issue-tracker.md`](agents/issue-tracker.md): how agents use GitHub issues for this repository.
+- [`agents/triage-labels.md`](agents/triage-labels.md): the triage labels and what each one means.
+- [`assets/README.md`](assets/README.md): the images and logos kept in `docs/assets/`.
+
+## Architecture decisions
+
+- [`adr/0001-plans-in-a-hidden-git-ref.md`](adr/0001-plans-in-a-hidden-git-ref.md): plans live in a hidden git ref.
+- [`adr/0002-data-format-v1.md`](adr/0002-data-format-v1.md): the first data format of the plans ref.
+- [`adr/0003-config-file-v1.md`](adr/0003-config-file-v1.md): the `.beforecode/config.yaml` versions 1 to 7.
+- [`adr/0004-sync-merge-and-retry.md`](adr/0004-sync-merge-and-retry.md): syncing the plans ref by merge, retry and conflicts.
+- [`adr/0005-index-cache.md`](adr/0005-index-cache.md): the SQLite index as a disposable cache.
+- [`adr/0006-doctor.md`](adr/0006-doctor.md): `bfc doctor` checks, severities and safe fixes.
+- [`adr/0007-doctor-repairs-the-plans-ref.md`](adr/0007-doctor-repairs-the-plans-ref.md): how `bfc doctor --fix` repairs the plans ref.
+- [`adr/0008-agents-use-the-cli.md`](adr/0008-agents-use-the-cli.md): agents use the CLI, not MCP, and there is no daemon.
+- [`adr/0009-current-plan.md`](adr/0009-current-plan.md): the Current plan is bound to the branch by its Short ID.
+- [`adr/0010-harness-setup-files-on-branches.md`](adr/0010-harness-setup-files-on-branches.md): which files `bfc setup` writes on normal branches.
+- [`adr/0011-gates-for-people-and-the-edit-hook.md`](adr/0011-gates-for-people-and-the-edit-hook.md): gates are for people; the edit hook blocks edits without an approved plan.
+- [`adr/0012-grill-turns-in-the-tui.md`](adr/0012-grill-turns-in-the-tui.md): the Grill's Questions and answers in the TUI.
+- [`adr/0013-data-format-v2.md`](adr/0013-data-format-v2.md): data format v2 with Tasks, Claims, Handoffs and checks.
+- [`adr/0014-plan-check-in-github-actions.md`](adr/0014-plan-check-in-github-actions.md): the plan check runs Claude Code headless in GitHub Actions and stores its result through `bfc`.
+- [`adr/0015-plan-check-locally-on-request.md`](adr/0015-plan-check-locally-on-request.md): the plan check runs locally in Claude Code, on request.
+- [`adr/0016-self-approval.md`](adr/0016-self-approval.md): self-approval with `required_approvals: 0`.
+- [`adr/0017-grill-rounds.md`](adr/0017-grill-rounds.md): the Grill asks in at most three rounds.
+- [`adr/0018-self-update.md`](adr/0018-self-update.md): how `bfc` updates itself from GitHub's release pages.
+- [`adr/0019-skipped-grill-questions.md`](adr/0019-skipped-grill-questions.md): the author may skip a Grill Question.
+- [`adr/0020-implement-from-the-tui.md`](adr/0020-implement-from-the-tui.md): implementing a plan from the TUI.
+- [`adr/0021-run-opens-the-pull-request.md`](adr/0021-run-opens-the-pull-request.md): a non-interactive run opens the pull request when every Task is done.
+- [`adr/0022-ai-answers-in-threads.md`](adr/0022-ai-answers-in-threads.md): the AI answers Questions in their Thread.
+- [`adr/0023-event-ids-after-the-newest-event.md`](adr/0023-event-ids-after-the-newest-event.md): a new Event's ULID comes after the plan's newest Event.
+- [`adr/0024-pasted-prompt-opens-the-pull-request.md`](adr/0024-pasted-prompt-opens-the-pull-request.md): the pasted implementation prompt opens the pull request too.
+- [`adr/0025-agent-starts-the-plan.md`](adr/0025-agent-starts-the-plan.md): the agent runs `bfc start` when a person starts the implementation.
+- [`adr/0026-merged-pull-requests-finish-plans.md`](adr/0026-merged-pull-requests-finish-plans.md): merged pull requests finish their plans.
+- [`adr/0027-desktop-review-app.md`](adr/0027-desktop-review-app.md): a Desktop app for reviewing plans.
+- [`adr/0028-finishing-the-grill-writes-plan-md.md`](adr/0028-finishing-the-grill-writes-plan-md.md): finishing the Grill writes or adapts `plan.md`.
+- [`adr/0029-desktop-release.md`](adr/0029-desktop-release.md): the release ships the Desktop app with `bfc`.
+- [`adr/0030-main-skips-a-tested-tree.md`](adr/0030-main-skips-a-tested-tree.md): a push to main skips the tests of a tree a pull request already tested.
+- [`adr/0031-pasted-implementation-ends-with-a-plan-check.md`](adr/0031-pasted-implementation-ends-with-a-plan-check.md): an implementation from the pasted prompt ends with a plan check.
+- [`adr/0032-tui-theme-from-the-logo.md`](adr/0032-tui-theme-from-the-logo.md): the TUI takes its colors from the logo.
+- [`adr/0033-desktop-app-submits-plans.md`](adr/0033-desktop-app-submits-plans.md): the Desktop app submits plans.
+- [`adr/0034-exempt-paths-of-the-edit-hook.md`](adr/0034-exempt-paths-of-the-edit-hook.md): the paths a team edits without a plan.
+- [`adr/0035-required-and-automatic-plan-check.md`](adr/0035-required-and-automatic-plan-check.md): a plan check that can be required before done and run on its own.
+- [`adr/0039-evidence-in-a-handoff.md`](adr/0039-evidence-in-a-handoff.md): a completing Handoff carries the Evidence of its Task.

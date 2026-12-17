@@ -221,7 +221,7 @@ func writeReview(ctx context.Context, s *store.Store, query string, typ core.Eve
 }
 
 // writeDone is writeReview of a done Event, with skip_check set when the
-// plan is done without a passing plan check (ADR 0023), and merged_prs
+// plan is done without a passing plan check (ADR 0035), and merged_prs
 // naming the merged pull requests it is done for (plan bfc-1qqj), nil for
 // an ordinary done.
 func writeDone(ctx context.Context, s *store.Store, query, reason string, skipCheck bool, mergedPRs []int) (index.Plan, error) {

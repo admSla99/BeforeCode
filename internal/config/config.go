@@ -19,7 +19,7 @@ const Path = ".beforecode/config.yaml"
 // older version.
 const Version = 7
 
-// The values of check.run (version 5, ADR 0023).
+// The values of check.run (version 5, ADR 0035).
 const (
 	// CheckManual: a plan check runs only when someone asks for it.
 	CheckManual = "manual"
@@ -72,7 +72,7 @@ type Config struct {
 	// edits without an approved plan (ADR 0011).
 	EnforceOff bool
 	// CheckRequired is check.required: bfc done refuses a plan whose pull
-	// requests have no passing plan check (ADR 0023).
+	// requests have no passing plan check (ADR 0035).
 	CheckRequired bool
 	// CheckRun is check.run: CheckManual or CheckAuto. Empty means not
 	// set, which is CheckManual.

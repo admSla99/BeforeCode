@@ -88,7 +88,7 @@ func (c *mergeCache) pullRequests(ctx context.Context, env []string, s *store.St
 }
 
 // detailCheck fills what the plan detail shows of the plan check of v, an
-// in-progress plan (ADR 0023): the problems that keep it from done under
+// in-progress plan (ADR 0035): the problems that keep it from done under
 // check.required, and the pull requests to check under check.run: auto.
 // Without either it starts no gh.
 func detailCheck(ctx context.Context, cache *checkCache, env []string, s *store.Store, v index.Plan, cfg config.Config, d *tui.PlanDetail) {
@@ -164,7 +164,7 @@ func mergeMissing(short string, m core.Merges) error {
 }
 
 // tuiChecker is the Checker of the TUI: it runs plan checks with Claude
-// Code through the agent adapter (ADR 0023).
+// Code through the agent adapter (ADR 0035).
 type tuiChecker struct {
 	cmd *cobra.Command
 }

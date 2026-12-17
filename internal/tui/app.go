@@ -43,7 +43,7 @@ type App struct {
 	askQuit  bool
 	stopping bool
 	// check is the app's plan checks, one at a time and never while a run
-	// goes (ADR 0023); stopCheck cancels the one running.
+	// goes (ADR 0035); stopCheck cancels the one running.
 	check     checkStatus
 	stopCheck context.CancelFunc
 }
@@ -63,7 +63,7 @@ type AppOptions struct {
 	// AI's turns out.
 	Thread ThreadTurns
 	// Checker runs plan checks after a run and from the plan detail; nil
-	// leaves them out (ADR 0023).
+	// leaves them out (ADR 0035).
 	Checker Checker
 	// Watcher reads the tip of the local Plans ref; nil leaves watching
 	// out.
@@ -231,7 +231,7 @@ func (m App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.detail.load)
 		}
 		// Under check.run: auto, the plan's pull requests are checked next
-		// (ADR 0023).
+		// (ADR 0035).
 		if msg.event.Err == nil && m.opts.Checker != nil && m.run.shortID != "" {
 			ch, short := m.opts.Checker, m.run.shortID
 			cmds = append(cmds, func() tea.Msg {

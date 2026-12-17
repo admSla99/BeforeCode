@@ -26,7 +26,7 @@ type Status struct {
 	// plan.md, so a Task removed from plan.md keeps its state.
 	Tasks map[string]TaskStatus
 	// SkippedCheck is the ULID of the Message with the reason when the
-	// plan was marked done with --skip-check (ADR 0023), else "".
+	// plan was marked done with --skip-check (ADR 0035), else "".
 	SkippedCheck string
 	// MergedPRs are the numbers of the merged pull requests the plan was
 	// marked done for (plan bfc-1qqj), else nil.

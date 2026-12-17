@@ -112,7 +112,7 @@ func tuiOptions(cmd *cobra.Command) tui.AppOptions {
 // bfc edit for anything that needs the editor.
 type tuiPlans struct {
 	cmd *cobra.Command
-	// checks keeps what gh said about the plans' pull requests (ADR 0023).
+	// checks keeps what gh said about the plans' pull requests (ADR 0035).
 	checks checkCache
 	// merges keeps the plan list's repository-wide gh pr list (plan
 	// bfc-1qqj).

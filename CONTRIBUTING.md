@@ -2,6 +2,8 @@
 
 Thank you for helping. This page describes how work moves from an issue to a merged pull request. Agents follow the same rules, written for them in [AGENTS.md](AGENTS.md).
 
+This repository is developed through Infinitary tasks; the edit hook is for people who use `bfc` directly in Claude Code.
+
 Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). To learn how `bfc` is used before you change it, read the [guide](docs/guide.md).
 
 ## Report a bug or suggest a feature

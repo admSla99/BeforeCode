@@ -20,7 +20,7 @@ func newCheckRunCmd() *cobra.Command {
 or merged pull request, read through gh, with no check of the current
 plan.md and of its head (plan bfc-0q9e). Each check is a new headless
 Claude Code turn with only the tools of a plan check, the same as v in the
-TUI (ADR 0023); it stores its result with bfc check record and sends it
+TUI (ADR 0035); it stores its result with bfc check record and sends it
 with bfc push. The checks run one after another, and bfc check run waits
 for each: the tools it uses go to stderr, then for each pull request its
 number, the last line of the answer and the log of the turn.
