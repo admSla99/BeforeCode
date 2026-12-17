@@ -1,6 +1,6 @@
 # ADR 0020: Start implementing a plan from the TUI: a ready-to-paste prompt, or a background run of `claude -p`
 
-Date: 2026-11-30. Status: accepted; the pull request part of decision 2 is superseded and decision 3 extended by ADR 0021 (the non-interactive run opens the pull request with `gh`); decision 4 is superseded by ADR 0025 (the agent runs `bfc start` on a plan that is not the Current plan). Decided by the maintainer in plan bfc-k11a.
+Date: 2026-11-30. Status: accepted; the pull request part of decision 2 is superseded and decision 3 extended by ADR 0021 (the non-interactive run opens the pull request with `gh`); decision 4 is superseded by ADR 0025 (the agent runs `bfc start` on a plan that is not the Current plan). Decided by the maintainer in plan bfc-k11a. Amended by [ADR 0037](0037-the-runner.md) on 2026-12-17: `i` starts a background runner that outlives the TUI, which this ADR rejected for `i`.
 
 ## Context
 

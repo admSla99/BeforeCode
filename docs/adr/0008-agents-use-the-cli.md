@@ -1,6 +1,6 @@
 # ADR 0008: Agents use the `bfc` CLI, not MCP, and there is no daemon
 
-Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55.
+Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55. Amended by [ADR 0037](0037-the-runner.md) on 2026-12-17: a runner that `bfc run --background` starts and that ends itself is not a daemon.
 
 ## Decision
 

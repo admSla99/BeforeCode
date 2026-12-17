@@ -1,6 +1,6 @@
 # ADR 0037: The runner: a background process per clone that implements approved plans and ends itself
 
-Date: the day it merges. Status: accepted. Decided by the maintainer after a Grill of the questions in #220. Amends [ADR 0008](0008-agents-use-the-cli.md) and [ADR 0020](0020-implement-from-the-tui.md) for the runner only.
+Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #220. Amends [ADR 0008](0008-agents-use-the-cli.md) and [ADR 0020](0020-implement-from-the-tui.md) for the runner only.
 
 ## Context
 
