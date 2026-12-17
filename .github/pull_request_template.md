@@ -1,26 +1,25 @@
 Closes #
 
-## What
+## Intent
 
-<!-- What changed, in a few bullets. -->
+<!-- The need or defect behind the change, in your own words, and the issue's acceptance criteria it covers. -->
 
-## Acceptance criteria covered
+## What changed
 
-<!-- Copy the issue's acceptance criteria. Tick each one and say how it is met. -->
+<!-- What the change does, in a few bullets. Say where it departs from the issue or docs/design.md, and update that document in this pull request; add an ADR in docs/adr/ for a non-obvious decision. -->
 
-- [ ] AC-1:
-- [ ] AC-2:
+## Verified
 
-## Departures from the issue or design
-
-<!-- "None", or what differs from the issue or docs/design.md and why. Update the document in this pull request; add an ADR in docs/adr/ for a non-obvious decision. -->
-
-None.
-
-## How it was tested
-
-<!-- Tests added (written first), manual checks, commands run. -->
+<!-- The exact commands run and what each showed. For each test this change adds or edits: one run against code it should reject (the change reverted, or the guarded behavior broken), and the failure it showed. Never call such a test a flake. -->
 
 - [ ] `go build ./...`
 - [ ] `go test ./...`
 - [ ] `golangci-lint run`
+
+## Risk
+
+<!-- Low, medium or high, with one sentence why. -->
+
+## Not done
+
+<!-- What is left out or unproven, or "Nothing". Weakening, skipping or deleting an existing test needs the maintainer's approval: say who approved it. -->
