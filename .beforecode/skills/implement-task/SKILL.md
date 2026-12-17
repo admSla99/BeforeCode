@@ -21,7 +21,7 @@ When the user names no Task, take the one shown below: the Task you already hold
 8. **Commit** the Task's work in one or more commits, following the repository's commit rules, then push the code branch (`git push -u origin <branch>` the first time), so the next agent in another clone continues from it. Every commit comes before the Handoff. Done when `git status` is clean and the branch is pushed.
 9. **Hand off with `bfc handoff`**: `bfc handoff <id> T-n --done -m <note>` when the Task is finished, with the note structured as in "The Handoff" below. Done when it printed `completed T-n`.
 10. **Send the plans**: `bfc push`. Done when it succeeded.
-11. **Stop.** Work one Task per turn unless the user asked for more. Tell the user what the Task changed, which criteria it covers and what comes next. When it was the last open Task, follow "After the last Task". Done when the user has the report.
+11. **Stop.** Work one Task per turn unless the user asked for more. Tell the user what the Task changed, which criteria it covers and what comes next. End the report with the five headings of "The report" below. When it was the last open Task, follow "After the last Task". Done when the user has the report.
 
 ## The Handoff
 
@@ -47,6 +47,29 @@ The first line is a one-line summary: `bfc ready` and `bfc show` print only that
 ```
 
 Pass it with `-m` in a here-document so the headings keep their lines.
+
+## The report
+
+The final report to the user, like the pull request description, has these headings in this order, each present, "none" when empty:
+
+```
+## Intent
+<the need behind the Task and the acceptance criteria it covers>
+
+## What changed
+<files and behaviour that changed>
+
+## Verified
+<the exact commands run and what each showed; for each test the Task adds or edits, one run against code it should reject (the change reverted, or the guarded behavior broken) and the failure it showed>
+
+## Risk
+<low, medium or high, with one sentence why>
+
+## Not done
+<what is left out or unproven>
+```
+
+A test the Task adds or edits is never called a flake. Weakening, skipping or deleting an existing test needs the maintainer's approval; ask, do not do it.
 
 ## When a check fails or a decision is missing
 
