@@ -128,17 +128,15 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err != nil {
 		return implementSetup{}, err
 	}
-	command := "claude"
-	if cfg, found, err := readConfig(s); err != nil {
+	command, model, err := claudeSettings(s)
+	if err != nil {
 		return implementSetup{}, err
-	} else if found {
-		command = cfg.Command()
 	}
 	return implementSetup{
 		agent: claude.New(claude.Options{Command: command, Env: extraEnv(im.cmd)}),
 		task: agent.Task{
 			Prompt: runPrompt(v.ShortID), AllowedTools: implementTools,
-			PermissionMode: implementMode, Dir: loc.Root,
+			PermissionMode: implementMode, Model: model, Dir: loc.Root,
 		},
 		plan:   v.ID,
 		gitDir: loc.GitDir,

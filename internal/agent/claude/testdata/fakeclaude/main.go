@@ -20,6 +20,17 @@ import (
 )
 
 func main() {
+	// $FAKECLAUDE_REFUSE_MODEL names a model that --model is refused with:
+	// an error result and exit 1, as Claude Code does for a model it does not
+	// know (an unrecorded stand-in; the wording is Claude Code's).
+	if refused := os.Getenv("FAKECLAUDE_REFUSE_MODEL"); refused != "" {
+		if i := slices.Index(os.Args, "--model"); i >= 0 && i+1 < len(os.Args) && os.Args[i+1] == refused {
+			msg := "There's an issue with the selected model (" + refused + "). It may not exist or you may not have access to it."
+			fmt.Printf("{\"type\":\"result\",\"is_error\":true,\"result\":%q,\"session_id\":\"\"}\n", msg)
+			fmt.Fprintln(os.Stderr, msg)
+			os.Exit(1)
+		}
+	}
 	if slices.Contains(os.Args[1:], "--resume") && os.Getenv("FAKECLAUDE_RESUME_FIXTURE") != "" {
 		for _, v := range []string{"FIXTURE", "STDERR", "EXIT"} {
 			_ = os.Setenv("FAKECLAUDE_"+v, os.Getenv("FAKECLAUDE_RESUME_"+v))

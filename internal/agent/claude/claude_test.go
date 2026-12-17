@@ -348,3 +348,51 @@ func TestUnsetVariablesDoNotReachClaudeCode(t *testing.T) {
 		t.Errorf("Claude Code saw %q, want %q", got, "unset 1")
 	}
 }
+
+// Issue #251 AC-2, ADR 0041: a Model is passed as --model, an empty one
+// passes no flag.
+func TestAModelIsPassedAsTheModelFlag(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		model string
+		want  string
+	}{
+		"named": {"sonnet", "-p\n--output-format\nstream-json\n--verbose\n--model\nsonnet\n--\ngo\n"},
+		"empty": {"", "-p\n--output-format\nstream-json\n--verbose\n--\ngo\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			record := filepath.Join(t.TempDir(), "args")
+			a := claude.New(claude.Options{Command: fakeClaude, Env: []string{"FAKECLAUDE_ARGS=" + record}})
+			collect(t.Context(), t, a, agent.Task{Prompt: "go", Model: c.model, Dir: t.TempDir()})
+			data, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, gotArgs, _ := strings.Cut(string(data), "\n")
+			if gotArgs != c.want {
+				t.Errorf("claude was started with\n%s\nwant\n%s", gotArgs, c.want)
+			}
+		})
+	}
+}
+
+func TestACommandLineNamesTheModel(t *testing.T) {
+	t.Parallel()
+	a := claude.New(claude.Options{Command: "claude"})
+	got := a.CommandLine(agent.Task{Prompt: "go", Model: "opus", PermissionMode: "acceptEdits"})
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--model", "opus", "--permission-mode", "acceptEdits", "--", "go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandLine = %q, want %q", got, want)
+	}
+}
+
+// A model that Claude Code refuses ends the turn with an Error that names it.
+func TestAModelThatClaudeRefusesEndsWithAnError(t *testing.T) {
+	t.Parallel()
+	a := claude.New(claude.Options{Command: fakeClaude, Env: []string{"FAKECLAUDE_REFUSE_MODEL=nosuch"}})
+	got := collect(t.Context(), t, a, agent.Task{Prompt: "go", Model: "nosuch", Dir: t.TempDir()})
+	if len(got) != 1 || got[0].Kind != agent.Error || !strings.Contains(got[0].Text, "nosuch") {
+		t.Errorf("events = %+v, want one Error naming nosuch", got)
+	}
+}

@@ -141,3 +141,15 @@ An optional `claude.exempt` key lists the paths the PreToolUse hook allows witho
 - The key is allowed only in version 7; in an older file it is an error that names version 7.
 - `bfc init` writes version 7 and no `exempt` key, so a new repository behaves as before.
 - A version 6 binary stops on a version 7 file with "update bfc"; inside its hook that blocks every edit outside `.beforecode/` and `.claude/` until the clone updates `bfc`.
+
+## Version 8 (2026-12-17, issue #251)
+
+An optional `claude.models` key lists the models `bfc` starts Claude Code with (ADR 0041).
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `claude.models` | list of strings, optional | Model names from the one that runs Tasks to stronger ones. Missing means `bfc` names no model. An empty list, an empty or blank name, an entry that is not a string and a value that is not a list are errors that name the key. |
+
+- The key is allowed only in version 8; in an older file it is an error that names version 8.
+- `bfc init` writes version 8 and no `models` key, so a new repository behaves as before.
+- A version 7 binary stops on a version 8 file with "update bfc".

@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 7). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 8). It works on bytes only.
 package config
 
 import (
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -17,7 +18,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 7
+const Version = 8
 
 // The values of check.run (version 5, ADR 0035).
 const (
@@ -84,6 +85,18 @@ type Config struct {
 	// paths the PreToolUse hook allows without a plan, in the order
 	// written. Use Exempted.
 	Exempt []string
+	// Models is claude.models (version 8, ADR 0041): the models from the
+	// one that runs Tasks to stronger ones. Empty means not set; use Model.
+	Models []string
+}
+
+// Model returns the model that bfc starts Claude Code with: the first of
+// Models, or "" when it is not set, which names no model.
+func (c Config) Model() string {
+	if len(c.Models) == 0 {
+		return ""
+	}
+	return c.Models[0]
 }
 
 // AutoCheck reports whether bfc starts plan checks on its own: check.run
@@ -140,6 +153,7 @@ type file struct {
 		Command *string   `yaml:"command"`
 		Enforce *bool     `yaml:"enforce"`
 		Exempt  yaml.Node `yaml:"exempt"`
+		Models  yaml.Node `yaml:"models"`
 	} `yaml:"claude"`
 	Check *struct {
 		Required yaml.Node `yaml:"required"`
@@ -187,12 +201,18 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: claude.command must not be empty", Path)
 	case f.Claude != nil && f.Claude.Exempt.Kind != 0 && *f.Version < 7:
 		return Config{}, fmt.Errorf("%s: claude.exempt needs version 7", Path)
+	case f.Claude != nil && f.Claude.Models.Kind != 0 && *f.Version < 8:
+		return Config{}, fmt.Errorf("%s: claude.models needs version 8", Path)
 	case f.Done != nil && *f.Version < 6:
 		return Config{}, fmt.Errorf("%s: the done section needs version 6", Path)
 	case f.Done != nil && f.Done.OnMerge != nil && *f.Done.OnMerge != DoneOffer && *f.Done.OnMerge != DoneAuto:
 		return Config{}, fmt.Errorf("%s: done.on_merge must be offer or auto, not %q", Path, *f.Done.OnMerge)
 	}
 	exempt, err := exemptPaths(f)
+	if err != nil {
+		return Config{}, err
+	}
+	models, err := claudeModels(f)
 	if err != nil {
 		return Config{}, err
 	}
@@ -213,6 +233,7 @@ func Parse(data []byte) (Config, error) {
 		}
 		c.EnforceOff = f.Claude.Enforce != nil && !*f.Claude.Enforce
 		c.Exempt = exempt
+		c.Models = models
 	}
 	c.CheckRequired = required
 	if f.Check != nil && f.Check.Run != nil {
@@ -248,6 +269,32 @@ func exemptPaths(f file) ([]string, error) {
 		return nil, nil
 	}
 	return paths, nil
+}
+
+// claudeModels validates claude.models of f and returns its entries, nil
+// when it is not set. It is read from a node so that a value that is not a
+// list of names gets an error naming the key.
+func claudeModels(f file) ([]string, error) {
+	if f.Claude == nil || f.Claude.Models.Kind == 0 {
+		return nil, nil
+	}
+	n := f.Claude.Models
+	var models []string
+	if n.Kind != yaml.SequenceNode || n.Decode(&models) != nil {
+		return nil, fmt.Errorf("%s: claude.models must be a list of model names", Path)
+	}
+	if len(models) == 0 {
+		return nil, fmt.Errorf("%s: claude.models must not be empty; leave it out to name no model", Path)
+	}
+	for i, m := range models {
+		if n.Content[i].ShortTag() != "!!str" {
+			return nil, fmt.Errorf("%s: claude.models entry %q is not a string; quote it", Path, m)
+		}
+		if strings.TrimSpace(m) == "" {
+			return nil, fmt.Errorf("%s: claude.models must not have an empty model name", Path)
+		}
+	}
+	return models, nil
 }
 
 // checkRequired validates the check section of f and returns
@@ -306,6 +353,12 @@ claude:
 		b.WriteString("  # Paths edited without a plan: globs from the repository root, ** across directories,\n  # a trailing / for everything under a directory.\n  exempt:\n")
 		for _, p := range c.Exempt {
 			fmt.Fprintf(&b, "    - %s\n", quote(p))
+		}
+	}
+	if len(c.Models) > 0 {
+		b.WriteString("  # Models from the one that runs Tasks to stronger ones. Without the list bfc names no model.\n  models:\n")
+		for _, m := range c.Models {
+			fmt.Fprintf(&b, "    - %s\n", quote(m))
 		}
 	}
 	if c.CheckRequired || c.CheckRun != "" {

@@ -46,6 +46,10 @@ type Task struct {
 	// tools that AllowedTools leaves out, in its own notation (Claude Code:
 	// "acceptEdits"). Empty keeps the harness's default.
 	PermissionMode string
+	// Model is the model the harness runs the turn on, in its own notation
+	// (Claude Code: "sonnet"). Empty names none: the harness uses its own
+	// default (ADR 0041).
+	Model string
 	// Dir is the working directory of the agent.
 	Dir string
 }

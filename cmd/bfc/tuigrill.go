@@ -145,17 +145,16 @@ func (g *tuiGrill) Turn(ctx context.Context, shortID string, t tui.GrillTurn) (<
 	if err != nil {
 		return nil, err
 	}
-	command := "claude"
-	if cfg, found, err := readConfig(s); err != nil {
+	command, model, err := claudeSettings(s)
+	if err != nil {
 		return nil, err
-	} else if found {
-		command = cfg.Command()
 	}
 	r := grillRun{
 		agent:   claude.New(claude.Options{Command: command, Env: extraEnv(g.cmd)}),
 		plan:    v,
 		turn:    t,
 		dir:     loc.Root,
+		model:   model,
 		session: filepath.Join(loc.GitDir, "beforecode", "grill", v.ID.String()+".session"),
 		planBlob: func() string {
 			// The version of plan.md now; a write-plan turn compares it at the end.
@@ -178,6 +177,7 @@ type grillRun struct {
 	plan    index.Plan
 	turn    tui.GrillTurn
 	dir     string
+	model   string
 	session string // the file that keeps the session id
 	// planBlob returns the object of plan.md in the Plans ref, "" when
 	// there is none.
@@ -228,7 +228,7 @@ func (r grillRun) attempt(ctx context.Context, session string, send func(tui.Gri
 	if r.turn.Kind == tui.TurnWritePlan {
 		tools = writePlanTools
 	}
-	events, err := r.agent.Run(ctx, agent.Task{Prompt: r.prompt(session != ""), Session: session, AllowedTools: tools, Dir: r.dir})
+	events, err := r.agent.Run(ctx, agent.Task{Prompt: r.prompt(session != ""), Session: session, AllowedTools: tools, Model: r.model, Dir: r.dir})
 	if err != nil {
 		return false, err
 	}
