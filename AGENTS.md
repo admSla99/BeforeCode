@@ -37,6 +37,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - Never touch the user's working tree, index or current branch when reading or writing plans. Use `hash-object`, a temporary index (`GIT_INDEX_FILE`), `write-tree`, `commit-tree` and `update-ref`. `bfc start` changes the branch only when the user asks, and never touches the ref (ADR 0009).
 - Events, messages, handoffs and checks are append-only: one new file per item, named by ULID. Never rewrite them. Plan state is derived from `events/`, never stored.
 - Never force-push the ref. On a rejected push, fetch, merge in memory with `git merge-tree --write-tree`, and retry.
+- Never change `STRATEGY.md` unless the maintainer explicitly asks for it.
 
 ## When the work touches X, read Y first
 
