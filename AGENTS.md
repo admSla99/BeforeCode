@@ -39,6 +39,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - Events, messages, handoffs and checks are append-only: one new file per item, named by ULID. Never rewrite them. Plan state is derived from `events/`, never stored.
 - `docs/` says how BeforeCode works now; a record of what happened, such as a manual run or a report, goes in an issue or pull request comment, never in `docs/`.
 - Never force-push the ref. On a rejected push, fetch, merge in memory with `git merge-tree --write-tree`, and retry.
+- Never change `STRATEGY.md` unless the maintainer explicitly asks for it.
 
 ## When the work touches X, read Y first
 
