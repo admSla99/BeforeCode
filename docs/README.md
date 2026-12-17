@@ -23,7 +23,7 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0005-index-cache.md`](adr/0005-index-cache.md): the SQLite index as a disposable cache.
 - [`adr/0006-doctor.md`](adr/0006-doctor.md): `bfc doctor` checks, severities and safe fixes.
 - [`adr/0007-doctor-repairs-the-plans-ref.md`](adr/0007-doctor-repairs-the-plans-ref.md): how `bfc doctor --fix` repairs the plans ref.
-- [`adr/0008-agents-use-the-cli.md`](adr/0008-agents-use-the-cli.md): agents use the CLI, not MCP, and there is no daemon.
+- [`adr/0008-agents-use-the-cli.md`](adr/0008-agents-use-the-cli.md): agents use the CLI, not MCP, and there is no daemon (the runner of ADR 0037 ends itself and is not one).
 - [`adr/0009-current-plan.md`](adr/0009-current-plan.md): the Current plan is bound to the branch by its Short ID.
 - [`adr/0010-harness-setup-files-on-branches.md`](adr/0010-harness-setup-files-on-branches.md): which files `bfc setup` writes on normal branches.
 - [`adr/0011-gates-for-people-and-the-edit-hook.md`](adr/0011-gates-for-people-and-the-edit-hook.md): gates are for people; the edit hook blocks edits without an approved plan.
@@ -52,6 +52,7 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0034-exempt-paths-of-the-edit-hook.md`](adr/0034-exempt-paths-of-the-edit-hook.md): the paths a team edits without a plan.
 - [`adr/0035-required-and-automatic-plan-check.md`](adr/0035-required-and-automatic-plan-check.md): a plan check that can be required before done and run on its own.
 - [`adr/0036-a-worktree-per-task.md`](adr/0036-a-worktree-per-task.md): each Task that `bfc` runs gets a worktree of its own.
+- [`adr/0037-the-runner.md`](adr/0037-the-runner.md): a background runner per clone implements approved plans and ends itself.
 - [`adr/0039-evidence-in-a-handoff.md`](adr/0039-evidence-in-a-handoff.md): a completing Handoff carries the Evidence of its Task.
 - [`adr/0040-a-change-review-before-the-pull-request.md`](adr/0040-a-change-review-before-the-pull-request.md): one Change review of a plan before its pull request.
 - [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.

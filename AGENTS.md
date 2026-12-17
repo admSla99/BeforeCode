@@ -14,7 +14,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - Git runs through the system `git` binary as a subprocess, never a Go git library (`docs/design.md` §5).
 - GitHub only, one repository per plan; no GitLab, no multi-repo plans (`docs/design.md` §2).
 - Two documents per plan: a short `intent.md` and an agent-facing `plan.md` with acceptance criteria `AC-1`, `AC-2`, … (`docs/design.md` §3).
-- Agents use the `bfc` CLI with `--json`; no MCP server, no daemon (ADR 0008).
+- Agents use the `bfc` CLI with `--json`; no MCP server, no daemon (ADR 0008). A runner that `bfc run <id> --background` starts and that ends itself when it has nothing to run is not a daemon (ADR 0037).
 - The Current plan is bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009).
 - Gates and `acknowledge` are for people and refuse to run inside an agent; a hook blocks edits unless the Current plan is approved or in progress (ADR 0011, 0034).
 - Data format v2: Tasks `T-1`, `T-2`, … and append-only events, Handoffs and check results (ADR 0013).
@@ -22,8 +22,9 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The Grill is stored as Messages; the repository's copy of a skill wins over the one built into `bfc` (ADR 0002).
 - An agent never approves a plan; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
 - The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).
-- An approved plan is implemented from the TUI; the pasted prompt's agent runs `bfc start` itself and opens the pull request after the last Task and a passing Change review, never a Gate (ADR 0020, 0021, 0024, 0025, 0040).
-- Runs that `bfc` starts (`i` on the tasks tab) work in a worktree per Task, never in the developer's checkout (ADR 0036). The pasted Implementation prompt (`p`) stays in the developer's checkout (ADR 0025).
+- An approved plan is implemented from the TUI; the pasted prompt's agent runs `bfc start` itself and opens the pull request after the last Task and a passing Change review, never a Gate (ADR 0020, 0021, 0024, 0025, 0040). `i` runs it in the background as the runner, which outlives the TUI; ADR 0037 amends ADR 0020 for `i`.
+- Runs that `bfc` starts (`i` on the tasks tab, and the runner) work in a worktree per Task, never in the developer's checkout (ADR 0036). The pasted Implementation prompt (`p`) stays in the developer's checkout (ADR 0025).
+- The runner (ADR 0037) is one per clone and runs at most `run.parallel` (2) sessions at once. It runs only the Claims it made, never takes a Gate, and writes to GitHub only the pull request. It starts only on an approved plan, never a draft, and a `bfc run <id>` while it is alive hands it the plan.
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
 - The Desktop app reviews plans and offers only submit and approve (ADR 0027, 0033).
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
