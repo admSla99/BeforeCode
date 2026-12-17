@@ -30,4 +30,4 @@ The update runs in one `BEGIN IMMEDIATE` transaction with a busy timeout, so two
 ## Considered
 
 - Tracking changes by `git diff --name-only` between commits: tree IDs are simpler and also catch a plan that changed and changed back.
-- `mattn/go-sqlite3`: needs CGO; ruled out by the design (one static binary). FTS5 support of `modernc.org/sqlite` is checked in `docs/research/sqlite-fts5.md`.
+- `mattn/go-sqlite3`: needs CGO; ruled out by the design (one static binary). FTS5 support of `modernc.org/sqlite` is in `docs/design.md` §5.

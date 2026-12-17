@@ -16,7 +16,7 @@ import (
 
 // MinGitVersion is the oldest git release BeforeCode works with. It is set by
 // `git merge-tree --write-tree`, which push and pull need and which first
-// shipped in git 2.38. See docs/research/minimum-git-version.md.
+// shipped in git 2.38. See docs/design.md §4, "How the hidden ref works".
 const MinGitVersion = "2.38"
 
 // Ref is the plans ref: the hidden git ref that holds all plans.

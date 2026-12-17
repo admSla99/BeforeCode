@@ -20,8 +20,8 @@ import (
 // Claude Code (testdata/README.md). The TUI Grill screen, which starts the
 // agent and stores the answers, needs a terminal and has its own tests in
 // internal/tui and cmd/bfc; here the person's answer goes through bfc reply,
-// which writes the same Message. docs/e2e/manual-run-2026-11-20.md is the
-// run through the TUI with a real Claude Code.
+// which writes the same Message. The run through the TUI with a real Claude
+// Code is in a comment on #67.
 
 // claude runs the fake Claude Code in the developer's clone. Its tool is
 // the shell command script, run with CLAUDECODE=1 like every command Claude
