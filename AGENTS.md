@@ -25,6 +25,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - An approved plan is implemented from the TUI; the pasted prompt's agent runs `bfc start` itself and opens the pull request after the last Task and a passing Change review, never a Gate (ADR 0020, 0021, 0024, 0025, 0040). `i` runs it in the background as the runner, which outlives the TUI; ADR 0037 amends ADR 0020 for `i`.
 - Runs that `bfc` starts (`i` on the tasks tab, and the runner) work in a worktree per Task, never in the developer's checkout (ADR 0036). The pasted Implementation prompt (`p`) stays in the developer's checkout (ADR 0025).
 - The runner (ADR 0037) is one per clone and runs at most `run.parallel` (2) sessions at once. It runs only the Claims it made, never takes a Gate, and writes to GitHub only the pull request. It starts only on an approved plan, never a draft, and a `bfc run <id>` while it is alive hands it the plan.
+- A Blocked Task is retried on a stronger model only by a person's press, at most two steps up the `claude.models` list in the config, never by the runner (ADR 0041).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
 - The Desktop app reviews plans and offers only submit and approve (ADR 0027, 0033).
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
