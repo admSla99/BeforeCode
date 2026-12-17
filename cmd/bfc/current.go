@@ -378,6 +378,9 @@ func planBranch(ctx context.Context, s *store.Store, v index.Plan, remote string
 	}{{localBranch, "", local}, {remoteBranch, remote + "/", theirs}} {
 		var found []string
 		for _, b := range place.branches {
+			if _, _, ok := core.SplitTaskBranch(b); ok {
+				continue // the branch of a Task's worktree, not of the plan
+			}
 			if cur, err := core.CurrentPlan(b, ulid.ULID{}, refs); err == nil && cur.ID == v.ID {
 				found = append(found, b)
 			}

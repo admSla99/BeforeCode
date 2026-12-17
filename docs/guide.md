@@ -125,6 +125,17 @@ bfc done bfc-5v7x               # a person marks the plan done when the work is 
 bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a reviewer without bfc
 ```
 
+A Task can have a worktree of its own, so that its work stays out of your checkout:
+
+```
+bfc worktree add bfc-5v7x T-2      # prints .git/beforecode/worktrees/bfc-5v7x/T-2, on the branch <plan branch>--T-2
+bfc worktree list                  # the worktrees bfc made, with plan, Task and branch
+bfc worktree remove bfc-5v7x T-2   # the worktree and its branch; refuses uncommitted changes
+bfc worktree prune                 # those of done and closed plans
+```
+
+`bfc doctor` reports a worktree whose plan is done or closed, or whose Task is completed and already in the plan branch, and `bfc doctor --fix` removes it when it has no uncommitted changes.
+
 ## Implement from the TUI
 
 On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` starts the same work in the background with `claude -p` after you confirm the command; the run's log goes to `.git/beforecode/implement/`. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
