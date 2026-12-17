@@ -333,6 +333,20 @@ func readConfig(s *store.Store) (cfg config.Config, found bool, err error) {
 	return readConfigIn(s.Root())
 }
 
+// claudeSettings returns what bfc starts Claude Code with: the command, and
+// the model of every run that bfc starts, "" when claude.models is not set
+// (ADR 0041).
+func claudeSettings(s *store.Store) (command, model string, err error) {
+	cfg, found, err := readConfig(s)
+	if err != nil {
+		return "", "", err
+	}
+	if !found {
+		return config.DefaultClaudeCommand, "", nil
+	}
+	return cfg.Command(), cfg.Model(), nil
+}
+
 // readConfigIn reads .beforecode/config.yaml of the repository at root.
 func readConfigIn(root string) (cfg config.Config, found bool, err error) {
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(config.Path)))

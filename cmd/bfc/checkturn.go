@@ -61,15 +61,13 @@ func newCheckTurn(ctx context.Context, env []string, s *store.Store, v index.Pla
 	if err != nil {
 		return checkTurn{}, err
 	}
-	command := "claude"
-	if cfg, found, err := readConfig(s); err != nil {
+	command, model, err := claudeSettings(s)
+	if err != nil {
 		return checkTurn{}, err
-	} else if found {
-		command = cfg.Command()
 	}
 	return checkTurn{
 		agent: claude.New(claude.Options{Command: command, Env: env, Unset: []string{agentEnv}}),
-		task:  agent.Task{Prompt: checkPrompt(v.ShortID, pr), AllowedTools: checkTools, Dir: loc.Root},
+		task:  agent.Task{Prompt: checkPrompt(v.ShortID, pr), AllowedTools: checkTools, Model: model, Dir: loc.Root},
 		PR:    pr,
 		Log:   filepath.Join(loc.GitDir, "beforecode", "check", v.ID.String()+"-"+ulid.Make().String()+".log"),
 	}, nil

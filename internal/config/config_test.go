@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 8\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -210,8 +211,8 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 7\n") {
-		t.Errorf("Render does not write version 6:\n%s", data)
+	if data := config.Render(got); !strings.Contains(string(data), "version: 8\n") {
+		t.Errorf("Render does not write version 8:\n%s", data)
 	}
 }
 
@@ -239,7 +240,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 7\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 8\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}
@@ -396,5 +397,54 @@ func TestRenderWritesTheExemptPathsOnlyWhenSet(t *testing.T) {
 		if !strings.Contains(set, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, set)
 		}
+	}
+}
+
+// Issue #251 AC-1, ADR 0041: claude.models needs version 8 and names its key
+// in every refusal.
+func TestParseReadsClaudeModelsInOrder(t *testing.T) {
+	got, err := config.Parse([]byte("version: 8\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  models: [sonnet, opus]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"sonnet", "opus"}; !slices.Equal(got.Models, want) {
+		t.Errorf("Models = %q, want %q", got.Models, want)
+	}
+	if got.Model() != "sonnet" {
+		t.Errorf("Model = %q, want the first model of the list", got.Model())
+	}
+	again, err := config.Parse(config.Render(got))
+	if err != nil || !slices.Equal(again.Models, got.Models) {
+		t.Errorf("Render then Parse = %q, %v; want %q", again.Models, err, got.Models)
+	}
+}
+
+func TestWithoutClaudeModelsNoModelIsNamed(t *testing.T) {
+	got, err := config.Parse([]byte("version: 8\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  enforce: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Model() != "" || got.Models != nil {
+		t.Errorf("Model = %q, Models = %q; want none", got.Model(), got.Models)
+	}
+}
+
+func TestParseRefusesBadClaudeModels(t *testing.T) {
+	const head = "approval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n"
+	for name, c := range map[string]struct{ data, want string }{
+		"version 7":   {"version: 7\n" + head + "  models: [sonnet]\n", "claude.models needs version 8"},
+		"empty list":  {"version: 8\n" + head + "  models: []\n", "claude.models must not be empty"},
+		"empty name":  {"version: 8\n" + head + "  models: [sonnet, \"\"]\n", "claude.models must not have an empty model name"},
+		"blank name":  {"version: 8\n" + head + "  models: [\"  \"]\n", "claude.models must not have an empty model name"},
+		"not a list":  {"version: 8\n" + head + "  models: sonnet\n", "claude.models must be a list"},
+		"not strings": {"version: 8\n" + head + "  models: [4]\n", "claude.models entry"},
+		"null":        {"version: 8\n" + head + "  models:\n", "claude.models"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.Parse([]byte(c.data))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Parse error = %v, want %q", err, c.want)
+			}
+		})
 	}
 }

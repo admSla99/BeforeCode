@@ -76,14 +76,12 @@ func startThreadTurn(ctx context.Context, cmd *cobra.Command, id ulid.ULID) (ind
 	if err != nil {
 		return index.Plan{}, nil, err
 	}
-	command := "claude"
-	if cfg, found, err := readConfig(s); err != nil {
+	command, model, err := claudeSettings(s)
+	if err != nil {
 		return index.Plan{}, nil, err
-	} else if found {
-		command = cfg.Command()
 	}
 	ag := claude.New(claude.Options{Command: command, Env: extraEnv(cmd)})
-	events, err := ag.Run(ctx, agent.Task{Prompt: threadPrompt(id, v.ShortID), AllowedTools: threadTools, Dir: loc.Root})
+	events, err := ag.Run(ctx, agent.Task{Prompt: threadPrompt(id, v.ShortID), AllowedTools: threadTools, Model: model, Dir: loc.Root})
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return index.Plan{}, nil, fmt.Errorf("cannot start Claude Code: %q is not installed or not on PATH (the claude.command of .beforecode/config.yaml names it): %w", command, err)
