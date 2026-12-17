@@ -59,3 +59,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0041-a-stronger-model-for-a-blocked-task.md`](adr/0041-a-stronger-model-for-a-blocked-task.md): a person may retry a Blocked Task on the next model of `claude.models`.
 - [`adr/0042-a-gate-on-shell-commands.md`](adr/0042-a-gate-on-shell-commands.md): the sessions `bfc` starts pass their shell commands through a gate: fixed denials, an allow list, then a reviewer model that fails closed.
 - [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.
+- [`adr/0044-the-first-mate.md`](adr/0044-the-first-mate.md): the First mate, one agent the developer talks to in the Desktop app.
