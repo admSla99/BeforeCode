@@ -1,0 +1,71 @@
+name: macOS
+
+# GitHub's macOS arm64 runners are short of capacity: on pull requests their
+# jobs waited up to 24 minutes for a runner and were often cancelled before
+# they started, while every other job finished in about six minutes. So macOS
+# is tested after the merge, not on pull requests (ADR 0043): on every push to
+# main, once a day, and on request for any branch with
+# `gh workflow run macos.yml --ref <branch>`.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Not cancel-in-progress: a run that waits for a runner is never cancelled by
+# the next push, so main keeps getting tested while merges keep coming. GitHub
+# keeps at most one more run of a branch waiting and cancels an older waiting
+# one, so the macOS queue holds at most two runs of main.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
+# The steps are those of the test and desktop jobs in ci.yml on macOS; the
+# reasons for them are written there. Change both files together.
+jobs:
+  test:
+    name: Test (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: git --version
+      - run: go build ./...
+      - run: go build ./...
+        env:
+          CGO_ENABLED: "0"
+      - run: go test -race -count=1 -timeout 30m ./...
+
+  desktop:
+    name: Desktop app (macos-latest)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - run: go vet ./...
+      - run: go test -count=1 -timeout 30m ./...
+      - run: npm ci
+        working-directory: desktop/frontend
+      - run: npm run check
+        working-directory: desktop/frontend
+      - run: npm test
+        working-directory: desktop/frontend
+      - run: wails3 build

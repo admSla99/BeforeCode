@@ -63,18 +63,18 @@ jobs:
             } >>"$GITHUB_STEP_SUMMARY"
           fi
 
+  # macOS is not tested here: GitHub's macOS runners often took longer to
+  # start than every other job took to finish, so .github/workflows/macos.yml
+  # tests macOS after the merge (ADR 0043). Test (ubuntu-latest) and Lint are
+  # the required checks; keep their names.
   test:
-    name: Test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: Test (ubuntu-latest)
     needs: already-tested
     # Runs on pull requests, where already-tested is skipped, and on a push to
     # main unless a pull request run already tested this tree. !cancelled()
     # keeps the job when already-tested is skipped or fails.
     if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -161,13 +161,13 @@ jobs:
 
   # The Desktop app (ADR 0027, plan bfc-0nec) is its own Go module in
   # desktop/, so the jobs above never build it and bfc gets no Wails
-  # dependency.
+  # dependency. macos.yml builds it on macOS (ADR 0043).
   desktop:
     name: Desktop app (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     needs: already-tested
     # Runs on pull requests, where already-tested is skipped, and on a push to
     # main unless a pull request run already tested this tree. !cancelled()

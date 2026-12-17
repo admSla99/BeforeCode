@@ -1,6 +1,6 @@
 # ADR 0030: A push to main skips the tests of a tree a pull request already tested
 
-Date: 2026-12-15. Status: accepted. Decided by the maintainer in plan bfc-0wnw.
+Date: 2026-12-15. Status: accepted. Decided by the maintainer in plan bfc-0wnw. Amended by [ADR 0043](0043-macos-after-the-merge.md) on 2026-12-17: the test and Desktop jobs of `ci.yml` no longer run on macOS, `.github/workflows/macos.yml` tests macOS on every push to `main` whether or not the tree was tested, and branch protection requires `Test (ubuntu-latest)` and `Lint` only.
 
 ## Context
 
