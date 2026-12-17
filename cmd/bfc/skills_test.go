@@ -120,7 +120,7 @@ func TestDoctorWarnsAboutAPlanCheckSkillFromBeforeTheLocalRun(t *testing.T) {
 	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "skills", "plan-check", "bfc check record", "delete")
 }
 
-// bfc-nxpr AC-7 to AC-10: the implement-task skill is built in and holds
+// bfc-nxpr AC-7 to AC-10 and #229 AC-1 to AC-3: the implement-task skill is built in and holds
 // the steps in order, each with "Done when", the rules for a failing check
 // or a missing decision, the Handoff headings and the pull-request step.
 func TestImplementTaskSkillIsBuiltIn(t *testing.T) {
@@ -132,7 +132,7 @@ func TestImplementTaskSkillIsBuiltIn(t *testing.T) {
 	skill := string(data)
 
 	// AC-7: the numbered steps, in this order.
-	steps := []string{"Current plan", "bfc pull", "bfc claim", "Read", "tests first", "Implement", "checks", "Commit", "bfc handoff", "bfc push", "Stop"}
+	steps := []string{"Current plan", "bfc pull", "bfc claim", "Read", "name what delivery and evidence take", "tests first", "Implement", "checks", "Read the whole diff", "Commit", "bfc handoff", "bfc push", "Stop"}
 	at := 0
 	for i, s := range steps {
 		head := fmt.Sprintf("\n%d. **", i+1)
@@ -162,6 +162,13 @@ func TestImplementTaskSkillIsBuiltIn(t *testing.T) {
 		"one-line summary", "## Changed", "## Acceptance criteria", "## Tests", "## Left", "## Questions",
 		// AC-10
 		"gh pr create", "Plan: <Short ID>", "Never merge", "Gate",
+		// #229 AC-1: before the first edit, confirm delivery and evidence
+		// with calls that change nothing.
+		"Before your first edit", "`git push --dry-run`", "the runner's version",
+		// #229 AC-2: a reject run, then repeated passes without retries.
+		"against code it should reject", "several times in a row, with no retries",
+		// #229 AC-3: the whole diff is read against the Task and plan.md.
+		"Read the whole diff", "Revert every change the plan did not ask for",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("implement-task does not say %q", want)

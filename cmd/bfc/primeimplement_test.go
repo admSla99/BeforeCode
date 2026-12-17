@@ -221,6 +221,11 @@ func TestPrimeImplementCommand(t *testing.T) {
 	}
 
 	out = mustBfc(t, dir, "prime", "implement", short)
+	// The built-in skill counts against the 8 kB cap: it must leave room for
+	// the Task, its criteria and plan.md whole.
+	if strings.Contains(out, "is cut here") {
+		t.Errorf("the built-in skill leaves no room for the plan:\n%s", out)
+	}
 	for _, want := range []string{"# Implement one Task", "## Task T-1", "you hold it", "Half done.\n\n## Left\nThe retries."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("bfc prime implement %s lacks %q:\n%s", short, want, out)
