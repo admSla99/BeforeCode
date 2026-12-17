@@ -56,9 +56,7 @@ These skills are for developing BeforeCode. They are different from the skills B
    golangci-lint run
    ```
 
-   `-count=1` turns off the test cache: its bookkeeping, which checks every file and variable a test read after the test binary exits, takes longer than the `cmd/bfc` tests themselves on Windows.
-
-   CI runs the same checks on Linux, macOS and Windows, every `go test` with `-count=1` and `-timeout 30m`. On Windows the `cmd/bfc` tests are split over four jobs by `scripts/test-shard.sh`; `scripts/test-shard.sh --list <index> <count> ./cmd/bfc` prints the tests of one shard. A push to `main` whose tree a successful pull request run already tested runs only `Lint` (ADR 0030). All of them must pass before a pull request can be merged.
+   Why `-count=1` is used, and what CI runs on each pull request, are in `docs/ci.md`.
 5. **Review your own diff against the issue.** Fill in the pull request template: which acceptance criteria are covered, how you tested them, and anything that departs from the issue.
 6. **Departures are documented.** If the implementation must differ from the issue or from `docs/design.md`, say so in the pull request and update the document in the same pull request. Record a non-obvious decision as an ADR in `docs/adr/`.
 

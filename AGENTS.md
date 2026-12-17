@@ -16,7 +16,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The Current plan is bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009).
 - Gates and `acknowledge` are for people and refuse to run inside an agent; a hook blocks edits unless the Current plan is approved or in progress (ADR 0011, 0034).
 - Data format v2: Tasks `T-1`, `T-2`, … and append-only events, Handoffs and check results (ADR 0013).
-- The plan check runs locally on request, and `bfc` writes nothing to GitHub (ADR 0015, 0023).
+- The plan check runs locally on request, and `bfc` writes nothing to GitHub (ADR 0015, `docs/adr/0023-required-and-automatic-plan-check.md`).
 - The Grill is stored as Messages; the repository's copy of a skill wins over the one built into `bfc` (ADR 0002).
 - An agent never approves a plan; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
 - The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).
@@ -30,11 +30,10 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 
 - Work only on a GitHub issue: one thin vertical slice with acceptance criteria. If the issue is unclear, grill the maintainer before writing code.
 - One issue, one branch, one small pull request that says `Closes #<n>`.
-- Test first. Storage and sync code is tested against temporary git repositories, with a local bare repository as the remote. Unit tests make no network calls.
-- Tests run in parallel (`t.Parallel()`) and never change process state. In `cmd/bfc`, run commands with `bfcIn`, set variables with `setEnv`, and start from a fixture (`newLocalRepo`, `newClone`, `twoClones`, …). A test that must change process state, such as `PATH`, stays serial and says why.
-- Locally run `go build ./...` and the tests of the packages you changed, with `-count=1` (`docs/ci.md`). Do not run the full `go test ./...` or `golangci-lint run` locally; CI runs both on every pull request.
+- Test first. Storage and sync code is tested against temporary git repositories, with a local bare repository as the remote. No network in unit tests. Starting git is slow on Windows, so tests run in parallel (`t.Parallel()`) and never change process state: in `cmd/bfc` run commands with `bfcIn` (the directory goes in the command's context, see `cmd/bfc/workdir.go`), set variables with `setEnv`, not `t.Setenv` or `t.Chdir`, and start from a fixture (`newLocalRepo`, `newClone`, `twoClones`, `sharedProject`, `joinedClones`; `copyFixture` makes a new one). The plan-state helpers (`draftWithPlan`, `approvedTwoTasks`, `claimedPlan`, `approvedPlan`) start from fixtures too, built in `fixture_test.go` without running bfc in each test. In `internal/store` and `internal/index`, pass variables to `store.Open`. A test that must change process state, such as `PATH`, stays serial and says why.
+- Locally run `go build ./...` and the tests of the packages you changed (`go test -count=1 ./internal/tui -run Grill`), then review the diff against the issue's acceptance criteria. Do not run the full `go test ./...` or `golangci-lint run` locally: it is slow on Windows, and CI runs both on every pull request. Check the pull request's CI result instead, and fix what fails there (`docs/ci.md`).
 - If the implementation departs from the issue or `docs/design.md`, say so in the pull request and update the document in the same pull request. Record a non-obvious decision as an ADR in `docs/adr/`.
-- Suggested skills (mattpocock/skills): `grilling`, `prototype`, `tdd`, `code-review` and `domain-modeling`. They come from the user-installed plugin, not this repository (see `CONTRIBUTING.md`). If they are missing, say so instead of guessing their content.
+- Suggested skills (mattpocock/skills): `grilling` for unclear issues, `prototype` for TUI and state-model questions, `tdd` for implementation, `code-review` before a pull request, `domain-modeling` when touching `CONTEXT.md` or ADRs. They come from the user-installed `mattpocock-skills` plugin, not from this repository; see `CONTRIBUTING.md`. If they are missing, say so instead of guessing their content.
 - Never touch the user's working tree, index or current branch when reading or writing plans. Use `hash-object`, a temporary index (`GIT_INDEX_FILE`), `write-tree`, `commit-tree` and `update-ref`. `bfc start` changes the branch only when the user asks, and never touches the ref (ADR 0009).
 - Events, messages, handoffs and checks are append-only: one new file per item, named by ULID. Never rewrite them. Plan state is derived from `events/`, never stored.
 - Never force-push the ref. On a rejected push, fetch, merge in memory with `git merge-tree --write-tree`, and retry.
