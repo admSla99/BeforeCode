@@ -165,10 +165,22 @@ func Parse(command string) Line {
 }
 
 // expandsBraces reports whether the { at rs[i] opens a brace expansion such
-// as {a,b} or {1..3}: a } before any blank, with a comma or .. between.
+// as {a,b} or {1..3}: a } before any unquoted blank, with a comma or ..
+// between. Quoted runs are skipped, as the shell expands {"a b",c}.
 func expandsBraces(rs []rune, i int) bool {
 	for j := i + 1; j < len(rs); j++ {
 		switch rs[j] {
+		case '\'', '"': // a quoted run may hold blanks and a }
+			end := j + 1
+			for end < len(rs) && rs[end] != rs[j] {
+				if rs[j] == '"' && rs[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			j = end
+		case '\\':
+			j++
 		case ' ', '\t', '\n', ';', '&', '|':
 			return false
 		case '}':
@@ -201,7 +213,7 @@ func expands(rs []rune, i int) bool {
 // keeps such a part off the fast path of gate.allow.
 func (p Part) Effective() (words []string, ok bool) {
 	words, ok = p.Words, true
-	for len(words) >= 3 && words[0] == "bfc" && words[1] == "evidence" && words[2] == "run" {
+	for len(words) >= 3 && commandName(words[0]) == "bfc" && words[1] == "evidence" && words[2] == "run" {
 		inner, i := false, 3
 		for ; i < len(words) && !inner; i++ {
 			switch w := words[i]; {
@@ -293,9 +305,9 @@ func stripPrefixes(words []string) []string {
 		switch w := words[0]; {
 		case assignment.MatchString(w):
 			words = words[1:]
-		case slices.Contains([]string{"command", "exec", "nohup", "time"}, w):
+		case slices.Contains([]string{"command", "exec", "nohup", "time"}, commandName(w)):
 			words = words[1:]
-		case w == "env":
+		case commandName(w) == "env":
 			words = words[1:]
 			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || assignment.MatchString(words[0])) {
 				skip := 1
