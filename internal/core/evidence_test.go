@@ -111,3 +111,14 @@ func TestTrimOutputKeepsTheEnd(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A Handoff in the append-only plans ref may carry a short or missing hash;
+// printing its Evidence must not panic, or bfc show fails for that plan in
+// every clone.
+func TestEvidenceLinesWithAShortHash(t *testing.T) {
+	e := core.Evidence{Files: []core.EvidenceFile{{Name: "a.log", SHA256: "abc"}, {Name: "b.log"}}}
+	got := strings.Join(core.EvidenceLines(true, e), "\n")
+	if !strings.Contains(got, "file: a.log  sha256 abc") || !strings.Contains(got, "file: b.log") {
+		t.Errorf("lines:\n%s", got)
+	}
+}

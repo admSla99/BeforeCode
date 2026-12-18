@@ -24,7 +24,8 @@ import (
 // permissions of the repository's .claude/settings.json (ADR 0036, ADR
 // 0020). They are bfc, and the git commands that read the worktree or
 // commit and merge in it: no push, switch, reset or branch command. docs/
-// design.md lists them too.
+// design.md lists them too. Bash(bfc:*) also admits any command wrapped as
+// bfc evidence run -- <command> (ADR 0039).
 var implementTools = []string{
 	"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
 	"Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)",

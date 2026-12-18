@@ -32,7 +32,7 @@ func EvidenceLines(done bool, e Evidence) []string {
 		lines = append(lines, "  not done: "+n)
 	}
 	for _, f := range e.Files {
-		lines = append(lines, "  file: "+f.Name+"  sha256 "+f.SHA256[:12])
+		lines = append(lines, "  file: "+f.Name+"  sha256 "+f.SHA256[:min(12, len(f.SHA256))])
 	}
 	return lines
 }

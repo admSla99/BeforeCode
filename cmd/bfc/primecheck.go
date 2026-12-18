@@ -16,8 +16,8 @@ import (
 const checkSkill = beforecode.SkillsDir + "/plan-check/SKILL.md"
 
 // runPrimeCheck is bfc prime check [id]: the plan-check skill, then what a
-// pull request is checked against: the plan's acceptance criteria, its Out
-// of scope, plan.md and the shape of the result bfc check record reads
+// pull request is checked against: the plan's acceptance criteria, the
+// Evidence of the completed Tasks, its Out of scope, plan.md and the shape of the result bfc check record reads
 // (ADR 0015). Like bfc prime it never fails over plans and stays within
 // primeLimit.
 func runPrimeCheck(cmd *cobra.Command, args []string) error {
