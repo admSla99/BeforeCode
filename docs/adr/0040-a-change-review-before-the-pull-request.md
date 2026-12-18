@@ -9,7 +9,7 @@ The plan check ([ADR 0015](0015-plan-check-locally-on-request.md), [ADR 0023, re
 ## Decision
 
 - After the last Task is merged into the plan branch and before the pull request, the runner runs a Change review; `bfc review <id>` (#231) runs one by hand, for example after a pasted implementation.
-- The reviewer is a new `claude -p` session that never saw the work, with read-only tools (`Read`, `Grep`, `Glob` and `git diff`, `git log`, `git show`), on the strongest model of `claude.models` ([ADR 0041](0041-a-stronger-model-for-a-blocked-task.md)); without that list it uses the model the Tasks ran on. It reads `plan.md` with its acceptance criteria, the Handoffs with their Evidence ([ADR 0039](0039-evidence-in-a-handoff.md)) and the diff of the plan branch against its base.
+- The reviewer is a new `claude -p` session that never saw the work, with read-only tools (`Read`, `Grep`, `Glob`, `bfc show` and `git diff`, `git log`, `git show`, `git range-diff`), on the strongest model of `claude.models` ([ADR 0041](0041-a-stronger-model-for-a-blocked-task.md)); without that list it uses the model the Tasks ran on. It reads `plan.md` with its acceptance criteria, the Handoffs with their Evidence ([ADR 0039](0039-evidence-in-a-handoff.md)) and the diff of the plan branch against its base.
 - It returns Review findings, each `blocking` or `advice`, with a file and line where it can. Its verdict is stored as `reviews/<ULID>.md` in the plan's directory of the plans ref, append-only like Handoffs.
 - A Change review with only advice passes. The advice is shown with the plan before merge (#234).
 - Blocking Review findings start a fix session in a worktree of the plan branch (`.git/beforecode/worktrees/<Short ID>/review`, branch `<plan branch>--review`), which commits its fixes locally and is merged like a Task (ADR 0036). The next round reads only what changed since the commit it reviewed (`git range-diff` and `git diff`), with the previous round's Review findings.
@@ -28,5 +28,6 @@ The plan check ([ADR 0015](0015-plan-check-locally-on-request.md), [ADR 0023, re
 
 - `CONTEXT.md` gains **Change review** and **Review finding**, and says that a Review finding is not a Finding of the plan check.
 - `bfc show` and `bfc show --json` list the Change reviews of a plan; the tasks tab shows the newest one.
+- `bfc review --no-fix` is what the pasted prompt runs; a round whose answer cannot be read is recorded as `failed` and not counted.
 - A Change review costs one session on the strongest model per round, at most four sessions per plan.
 - `bfc review` is #231; rigor levels that may skip or deepen it are #232.

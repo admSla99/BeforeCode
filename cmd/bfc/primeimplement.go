@@ -133,7 +133,7 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 		done = done && t.State == core.TaskCompleted
 	}
 	if done {
-		text := fmt.Sprintf("Every Task of %s is completed. Follow \"After the last Task\" in the skill above: tell the user and offer the pull request.", p.ShortID)
+		text := fmt.Sprintf("Every Task of %s is completed. Follow \"After the last Task\" in the skill above: run `bfc review %s --no-fix` before the pull request, then tell the user and offer it.", p.ShortID, p.ShortID)
 		if v.AutoCheck {
 			text += "\n\n" + autoCheckNote(p.ShortID)
 		}

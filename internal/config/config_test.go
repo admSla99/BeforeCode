@@ -413,6 +413,10 @@ func TestParseReadsClaudeModelsInOrder(t *testing.T) {
 	if got.Model() != "sonnet" {
 		t.Errorf("Model = %q, want the first model of the list", got.Model())
 	}
+	// ADR 0040: the Change review runs on the strongest model, the last.
+	if got.StrongestModel() != "opus" {
+		t.Errorf("StrongestModel = %q, want the last model of the list", got.StrongestModel())
+	}
 	again, err := config.Parse(config.Render(got))
 	if err != nil || !slices.Equal(again.Models, got.Models) {
 		t.Errorf("Render then Parse = %q, %v; want %q", again.Models, err, got.Models)
@@ -424,8 +428,8 @@ func TestWithoutClaudeModelsNoModelIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Model() != "" || got.Models != nil {
-		t.Errorf("Model = %q, Models = %q; want none", got.Model(), got.Models)
+	if got.Model() != "" || got.StrongestModel() != "" || got.Models != nil {
+		t.Errorf("Model = %q, Strongest = %q, Models = %q; want none", got.Model(), got.StrongestModel(), got.Models)
 	}
 }
 

@@ -15,7 +15,7 @@ When the user names no Task, take the one shown below: the Task you already hold
 2. **Get the latest**: `bfc pull`, and `git pull` on the code branch when it has an upstream. Done when both succeeded.
 3. **Claim the Task**: `bfc claim <id> T-n --json`. The first Claim wins: when it fails, take the next Task `bfc ready <id> --json` offers, run `bfc prime implement <id> T-n` for it, and tell the user. Done when the Claim printed you as the holder.
 4. **Read** the Task, the acceptance criteria it touches, `plan.md` (run `bfc show <id>` when it is cut below) and every earlier Handoff of the Task, oldest first; a Paused Task continues where its last stopped. Done when you can name the criteria this Task covers and what is left of it.
-5. **Before your first edit, name what delivery and evidence take** (pushing, the pull request, the test runner, anything a criterion needs shown) and confirm each with a call that changes nothing: the runner's version, `git push --dry-run`. Close a gap you can; for one only another person can close, stop as in "When a check fails or a decision is missing". Done when each need is confirmed or you stopped.
+5. **Before your first edit, name what delivery and evidence take** (pushing, the pull request, the test runner) and confirm each with a call that changes nothing: the runner's version, `git push --dry-run`. Close a gap you can; for one only another person can close, stop as in "When a check fails or a decision is missing". Done when each need is confirmed or you stopped.
 6. **Write the tests first**, following the repository's test conventions: tests for each criterion the Task covers, named after it where the repository does so. Done when the new tests fail for the reason the Task fixes.
 7. **Implement** the Task as `plan.md` describes it, and nothing outside it. Done when the new tests and the old ones pass.
 8. **Run the repository's checks** (`CLAUDE.md` or `CONTRIBUTING.md` name them) as `bfc evidence run -- <command>`; `bfc` records the reading, you never type one. Run each test the Task adds or edits once with `--rejects` against code it should reject and see it fail, then several times in a row, with no retries, and see it pass. Done when every check passes; when one fails and you cannot fix it within the Task, see "When a check fails or a decision is missing".
@@ -48,11 +48,9 @@ The first line is a one-line summary (`bfc ready` and `bfc show` print only it).
 <open Questions, with their ULIDs>
 ```
 
-Pass it with `-m` in a here-document.
-
 ## The report
 
-The final report to the user, like the pull request description, has these headings in order, each present, "none" when empty:
+The final report, like the pull request description, has these headings in order, each present, "none" when empty:
 
 ```
 ## Intent
@@ -86,6 +84,8 @@ Implement `plan.md` as approved. When the work must depart from it, record the d
 
 ## After the last Task
 
-When every Task is completed and the user's request already asked for the pull request, as the prompt of a non-interactive run does, open it without asking again: push the code branch, run `gh pr view`, and open one only when there is none. Otherwise, tell the user every Task is done and offer one pull request for the plan. Only when the user says yes, run `gh pr create` with a line `Plan: <Short ID>` in the body, so `bfc check find` and `bfc prime check` find the plan. Follow the repository's rules for pull requests. Never merge it and never take a Gate (`done` or any other): those are for people in the `bfc` TUI.
+Before the pull request, run `bfc review <Short ID> --no-fix`; fix blocking findings and rerun, at most 3 fix rounds.
+
+When every Task is completed and the user's request already asked for the pull request, as the prompt of a non-interactive run does, open it without asking again: push the code branch, run `gh pr view`, and open one only when there is none. Otherwise, tell the user every Task is done and offer one pull request for the plan. Only when the user says yes, run `gh pr create` with a line `Plan: <Short ID>` in the body, so `bfc check find` and `bfc prime check` find the plan. Follow the repository's pull request rules. Never merge it and never take a Gate (`done` or any other): those are for people in the `bfc` TUI.
 
 When `bfc prime implement` asks for the plan check (under `check.run: auto`), run it after the pull request is open: `bfc check run <id> --json` with a long timeout, then report its result. Do not check the pull request yourself.

@@ -169,7 +169,7 @@ func TestPrimeImplementNotes(t *testing.T) {
 		"draft":    {draft, []string{"draft", "not approved or in-progress", "Gate"}},
 		"unknown":  {unknown, []string{"T-9 is not a Task of bfc-5v7x", "- T-1: Add the client.", "- T-2: Wire the flag,"}},
 		"no tasks": {noTasks, []string{"bfc-5v7x has no Tasks"}},
-		"done":     {done, []string{"Every Task of bfc-5v7x is completed", "After the last Task"}},
+		"done":     {done, []string{"Every Task of bfc-5v7x is completed", "After the last Task", "`bfc review bfc-5v7x --no-fix`"}},
 	} {
 		out := renderImplementString(t, c.v)
 		for _, want := range c.want {
@@ -313,7 +313,7 @@ func TestPrimeImplementAsksForThePlanCheckUnderAuto(t *testing.T) {
 	if strings.Contains(manual, "bfc check run") {
 		t.Errorf("without auto the note mentions bfc check run:\n%s", manual)
 	}
-	if want := "Every Task of bfc-5v7x is completed. Follow \"After the last Task\" in the skill above: tell the user and offer the pull request.\n"; !strings.HasSuffix(manual, want) {
+	if want := "Every Task of bfc-5v7x is completed. Follow \"After the last Task\" in the skill above: run `bfc review bfc-5v7x --no-fix` before the pull request, then tell the user and offer it.\n"; !strings.HasSuffix(manual, want) {
 		t.Errorf("without auto the note changed:\n%s", manual)
 	}
 	for name, tasks := range map[string]map[string]core.TaskStatus{"paused": paused, "open": open} {

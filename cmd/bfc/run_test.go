@@ -70,7 +70,11 @@ func invocations(t *testing.T, file string) []invocation {
 		if i < 0 {
 			t.Fatalf("no -- in %q", lines)
 		}
-		out = append(out, invocation{dir: strings.TrimPrefix(lines[0], "dir="), opts: lines[1:i], prompt: strings.Join(lines[i+1:], "\n")})
+		inv := invocation{dir: strings.TrimPrefix(lines[0], "dir="), opts: lines[1:i], prompt: strings.Join(lines[i+1:], "\n")}
+		if strings.HasPrefix(inv.prompt, "You review the change") {
+			continue // the Change review has its own tests (issue #231)
+		}
+		out = append(out, inv)
 	}
 	return out
 }

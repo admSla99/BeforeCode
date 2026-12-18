@@ -24,9 +24,10 @@ plans/<ULID>/
   messages/<ULID>.md
   handoff/<ULID>.md            new: one Handoff per file
   checks/<ULID>.md             new: one plan check result per file
+  reviews/<ULID>.md            new: one Change review round per file
 ```
 
-`handoff/` and `checks/` are append-only like `events/` and `messages/`: files are never modified, renamed or deleted.
+`handoff/`, `checks/` and `reviews/` are append-only like `events/` and `messages/`: files are never modified, renamed or deleted.
 
 ### 3. Tasks in `plan.md`
 
@@ -127,6 +128,40 @@ out_of_scope:
 ### 7. Acknowledgements
 
 A Message (ADR 0002 section 7) may have the new `ref` form `checks/<ULID>`. A Message with such a `ref`, written by a person (no `agent`) with `bfc acknowledge`, is an **Acknowledgement** of that check: its Findings no longer wait on anyone. A newer check of the same pull request needs its own. The reason stays in the Discussion.
+
+### 8. Change reviews
+
+File `plans/<plan ULID>/reviews/<review ULID>.md`, written by `bfc review` (ADR 0040), one per round of the Change review. Like `checks/`, the directory is additive: a v2 ref without it is valid and no earlier file changes.
+
+```markdown
+---
+author:
+  name: Ada
+  email: ada@example.com
+at: 2026-11-22T11:00:00Z
+agent: claude-code
+model: opus
+round: 1
+verdict: blocking
+head_sha: 9f2c…
+base_sha: 1a7e…
+plan_blob: 3b18e512dba79e4c8300dd08aeb37f8e728b8dad
+findings:
+  - severity: blocking
+    file: internal/mail/retry.go
+    line: 41
+    text: The retry loop never stops on a permanent error.
+  - severity: advice
+    file: internal/mail/retry.go
+    text: The constant could be named.
+---
+
+<the reviewer's summary>
+```
+
+- `verdict` is `pass`, `blocking` or `failed`. `failed` is a round whose answer could not be read or whose session failed; it has no findings and is not counted as a round. `pass` has no blocking finding and `blocking` has at least one.
+- `severity` is `blocking` or `advice`; `file` and `line` are optional.
+- `round` is 1 plus the number of `blocking` reviews since the last `pass`. A `blocking` review after the third fix round blocks the plan.
 
 ## Considered options
 

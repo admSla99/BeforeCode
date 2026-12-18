@@ -99,6 +99,16 @@ func (c Config) Model() string {
 	return c.Models[0]
 }
 
+// StrongestModel returns the model of the Change review (ADR 0040): the last
+// of Models, or "" when it is not set, which names no model, so that the
+// review runs on the model the Tasks ran on.
+func (c Config) StrongestModel() string {
+	if len(c.Models) == 0 {
+		return ""
+	}
+	return c.Models[len(c.Models)-1]
+}
+
 // AutoCheck reports whether bfc starts plan checks on its own: check.run
 // is auto.
 func (c Config) AutoCheck() bool { return c.CheckRun == CheckAuto }

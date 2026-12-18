@@ -23,7 +23,8 @@ import (
 // commits it and records where it ran. Anywhere else, such as the last
 // session in the developer's checkout, it only records.
 func sessionScript(record string) string {
-	return `case "$PWD" in */worktrees/*) n=$(basename "$PWD"); echo run >> "$n.txt"; git add "$n.txt"; git commit -qm "work on $n"; esac; echo "$PWD" >> '` + filepath.ToSlash(record) + `'`
+	// The reviewer of the Change review passes the plan branch (issue #231).
+	return `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=` + filepath.ToSlash(claudeFixture("review-pass.jsonl")) + `"; exit 0;; esac; case "$PWD" in */worktrees/*) n=$(basename "$PWD"); echo run >> "$n.txt"; git add "$n.txt"; git commit -qm "work on $n"; esac; echo "$PWD" >> '` + filepath.ToSlash(record) + `'`
 }
 
 // implementedRepo is implementRepo with a commit, as bfc worktree add needs
@@ -117,7 +118,9 @@ func taskLog(t *testing.T, dir, short, task string) string {
 // branch as they were.
 func TestImplementRunWorksEachTaskInItsWorktreeAndMergesIt(t *testing.T) {
 	t.Parallel()
-	dir, short, id, argsFile, record := implementedRepo(t)
+	dir, short, id, _, record := implementedRepo(t)
+	argsLog := filepath.Join(t.TempDir(), "args.log")
+	setEnv(t, "FAKECLAUDE_ARGS_LOG", argsLog)
 	plan := short + "-payments"
 	writeFile(t, filepath.Join(dir, "mine.txt"), "staged work of the developer\n")
 	gitIn(t, dir, "add", "mine.txt")
@@ -168,16 +171,17 @@ func TestImplementRunWorksEachTaskInItsWorktreeAndMergesIt(t *testing.T) {
 		t.Error("the log of T-1 has the lines of T-2")
 	}
 
-	// The last session, T-2's: where it ran and what it may use.
-	opts, prompt := claudeArgs(t, argsFile)
-	if want := taskPrompt(short, "T-2", plan+"--T-2", plan); prompt != want {
-		t.Errorf("prompt = %q, want %q", prompt, want)
+	// The last Task session, T-2's: where it ran and what it may use.
+	runs := invocations(t, argsLog)
+	last := runs[len(runs)-1]
+	if want := taskPrompt(short, "T-2", plan+"--T-2", plan); last.prompt != want {
+		t.Errorf("prompt = %q, want %q", last.prompt, want)
 	}
-	if i := slices.Index(opts, "--allowedTools"); i < 0 || !slices.Equal(opts[i+1:i+1+len(implementTools)], implementTools) {
-		t.Errorf("allowed tools = %q, want %q", opts, implementTools)
+	if i := slices.Index(last.opts, "--allowedTools"); i < 0 || !slices.Equal(last.opts[i+1:i+1+len(implementTools)], implementTools) {
+		t.Errorf("allowed tools = %q, want %q", last.opts, implementTools)
 	}
-	if first, _, _ := strings.Cut(readFile(t, argsFile), "\n"); !strings.HasSuffix(filepath.ToSlash(first), worktreeSuffix(short, "T-2")) {
-		t.Errorf("claude ran in %s, want the worktree of T-2", first)
+	if !strings.HasSuffix(filepath.ToSlash(last.dir), worktreeSuffix(short, "T-2")) {
+		t.Errorf("claude ran in %s, want the worktree of T-2", last.dir)
 	}
 }
 

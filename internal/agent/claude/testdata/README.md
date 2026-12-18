@@ -44,3 +44,10 @@ What the recording showed about the command line of Claude Code 2.1.328:
   continues it.
 - A failed `--resume` prints a `result` line with `is_error: true` and the
   message in `errors`, writes the same message to standard error and exits 1.
+
+## Written by hand
+
+`review-pass.jsonl` is not a recording: it is the one `result` line of a
+reviewer's turn (issue #231, ADR 0040) whose answer is a passing verdict, in
+the shape the adapter reads from a real turn. The tests of `bfc review` write
+the other answers they need as the same kind of line.
