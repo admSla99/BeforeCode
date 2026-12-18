@@ -599,7 +599,7 @@ func runChangeReview(cmd *cobra.Command, query, base string, noFix, asJSON bool)
 	if err != nil {
 		return err
 	}
-	var progress io.Writer = cmd.ErrOrStderr()
+	progress := cmd.ErrOrStderr()
 	r := &changeReviewRun{ctx: ctx, cmd: cmd, setup: su, noFix: noFix, say: func(format string, a ...any) {
 		_, _ = fmt.Fprintf(progress, format+"\n", a...)
 	}}
