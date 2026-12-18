@@ -101,7 +101,7 @@ func TestAppTasksTabShowsEvidenceAboveTheNote(t *testing.T) {
 	d := f.details["bfc-5v7x"]
 	d.Tasks[0].Handoffs[0].Evidence = core.EvidenceLines(true, core.Evidence{
 		Checks: []core.EvidenceCheck{
-			{Command: "go test ./...", Result: "failed", Output: "FAIL: TestRefund"},
+			{Command: "go test ./...", Result: "failed", Output: "FAIL: TestRefund (a refund of an unpaid order must return 409, got 200 after the retry of the webhook)"},
 			{Command: "go test -run TestRefund ./...", Result: "passed", Rejects: true},
 			{Command: "Works on macOS.", Result: "unchecked"},
 		},

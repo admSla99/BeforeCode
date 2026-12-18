@@ -4,7 +4,7 @@ T-1  Add the Stripe client.
 Handoff 01JD3K8Q2W5V7X9Y0Z1A2B3C9A · completed by Jana Nováková                 
   Evidence:                                                                     
     failed  go test ./...                                                       
-      | FAIL: TestRefund                                                        
+      | FAIL: TestRefund (a refund of an unpaid order must return 409, got 200 a
     passed (rejects)  go test -run TestRefund ./...                             
     unchecked  Works on macOS.                                                  
     not done: The EU switch.                                                    
