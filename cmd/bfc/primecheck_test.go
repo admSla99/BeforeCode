@@ -11,7 +11,8 @@ import (
 	"github.com/admSla99/BeforeCode/internal/core"
 )
 
-func renderCheckTopicString(t *testing.T, v topicView) string {
+func renderCheckTopicString(t *testing.T, tv topicView) string {
+	v := checkView{topicView: tv}
 	t.Helper()
 	var b bytes.Buffer
 	if err := renderCheckTopic(&b, v); err != nil {

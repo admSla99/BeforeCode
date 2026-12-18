@@ -464,3 +464,38 @@ func waitForFile(t *testing.T, path string) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// ADR 0039, ADR 0045: bfc writes the completing Handoff of a Task of i, and
+// its Evidence is the readings the session made with bfc evidence run in the
+// Task's worktree; a session without one completes its Task with the reason
+// "the session recorded no reading", since it cannot pass --no-checks.
+func TestImplementRunRecordsTheEvidenceOfEachSession(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _, record := implementedRepo(t)
+	script := `case "$PWD" in */T-1) '` + filepath.ToSlash(bfcBinary(t)) + `' evidence run -- git status >/dev/null; esac; ` + sessionScript(record)
+	setEnv(t, "FAKECLAUDE_EXEC", script)
+
+	if _, ev := prepareAndRun(t, dir, short); ev.Err != nil {
+		t.Fatalf("the run failed: %v", ev.Err)
+	}
+
+	handoffs := map[string]core.Handoff{}
+	for _, e := range events(t, dir, id) {
+		if e.Type != core.Completed {
+			continue
+		}
+		hid := ulid.MustParseStrict(e.Handoff)
+		h, err := core.ParseHandoff(hid, []byte(gitIn(t, dir, "show", plansRef+":"+core.HandoffPath(id, hid))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		handoffs[e.Task] = h
+	}
+	t1, t2 := handoffs["T-1"].Evidence, handoffs["T-2"].Evidence
+	if len(t1.Checks) != 1 || t1.Checks[0].Command != "git status" || t1.Checks[0].Result != core.CheckPassed || t1.NoChecks != "" {
+		t.Errorf("T-1 Evidence = %+v, want the one reading of git status and no reason", t1)
+	}
+	if len(t2.Checks) != 0 || t2.NoChecks != "the session recorded no reading with bfc evidence run" {
+		t.Errorf("T-2 Evidence = %+v, want no reading and the reason", t2)
+	}
+}

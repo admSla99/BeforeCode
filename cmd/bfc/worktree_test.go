@@ -144,7 +144,7 @@ func TestWorktreeAddRefusesWhatHasNoWorktree(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := approvedWithCommit(t)
 	mustBfc(t, dir, "claim", short, "T-1")
-	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done")
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done", "--no-checks", "no check ran")
 	draft, _ := newPlan(t, dir, "Only a draft")
 
 	for _, tc := range []struct {

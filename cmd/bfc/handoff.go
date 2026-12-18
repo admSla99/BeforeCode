@@ -18,7 +18,8 @@ import (
 )
 
 func newHandoffCmd() *cobra.Command {
-	var text string
+	var text, noChecks string
+	var unchecked, notDone []string
 	var done, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "handoff [<plan-id>] T-n [-m <note>] [--done]",
@@ -28,6 +29,12 @@ with what is done and what comes next. With --done the Task is completed;
 without it the Task is released and Paused, and anyone may claim it again
 and read the note first. Without a plan ID it is a Task of the Current plan.
 The note comes from -m or, without it, from stdin.
+
+With --done the Handoff also records the Evidence of the Task (ADR 0039):
+the readings bfc evidence run made since the Claim, as checks, and the files
+kept for the Task with their SHA-256. A completing Handoff without a reading
+is refused unless --no-checks gives the reason. --unchecked records a claim
+you did not check, --not-done what the Task leaves undone; both may repeat.
 
 Only the holder of the Task may hand it off; agents may. Nothing is pushed:
 run bfc push so the next one sees it.`,
@@ -44,16 +51,65 @@ run bfc push so the next one sees it.`,
 			if err != nil {
 				return err
 			}
-			return runHandoff(cmd, query, task, note, done, asJSON)
+			flags := handoffFlags{unchecked: unchecked, notDone: notDone, noChecks: noChecks, noChecksGiven: cmd.Flags().Changed("no-checks")}
+			return runHandoff(cmd, query, task, note, done, asJSON, flags)
 		},
 	}
 	cmd.Flags().StringVarP(&text, "message", "m", "", "the note: what is done and what comes next (default: read from stdin)")
 	cmd.Flags().BoolVar(&done, "done", false, "the Task is completed; without it the Task is released and Paused")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the Handoff as JSON for scripts and agents")
+	cmd.Flags().StringArrayVar(&unchecked, "unchecked", nil, "a claim you did not check, recorded with the result unchecked (repeatable)")
+	cmd.Flags().StringArrayVar(&notDone, "not-done", nil, "something the Task leaves undone (repeatable)")
+	cmd.Flags().StringVar(&noChecks, "no-checks", "", "with --done and without a reading: the reason there is none")
 	return cmd
 }
 
-func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool) error {
+// handoffFlags are the flags of bfc handoff that record Evidence.
+type handoffFlags struct {
+	unchecked, notDone []string
+	noChecks           string
+	noChecksGiven      bool
+	// noReading is the reason recorded when --done has no reading and no
+	// --no-checks, for a Handoff that no person types: the run of the TUI.
+	noReading string
+}
+
+// handoffEvidence is the Evidence of the Handoff of task: the readings since
+// its Claim and its files with --done, and what the flags say.
+func handoffEvidence(ctx context.Context, s *store.Store, v index.Plan, task string, done bool, f handoffFlags) (core.Evidence, error) {
+	var e core.Evidence
+	if f.noChecksGiven && !done {
+		return e, errors.New("--no-checks goes with --done")
+	}
+	if done {
+		dir, err := evidenceDir(ctx, s, v.ShortID, task)
+		if err != nil {
+			return e, err
+		}
+		if e.Checks, err = readingsSince(dir, v.Status.Tasks[task].Claim.Event); err != nil {
+			return e, err
+		}
+		if e.Files, err = evidenceFiles(dir); err != nil {
+			return e, err
+		}
+		e.NoChecks = strings.TrimSpace(f.noChecks)
+		if len(e.Readings()) == 0 && e.NoChecks == "" {
+			e.NoChecks = f.noReading
+		}
+	}
+	for _, claim := range f.unchecked {
+		e.Checks = append(e.Checks, core.EvidenceCheck{Command: strings.TrimSpace(claim), Result: core.CheckUnchecked})
+	}
+	for _, item := range f.notDone {
+		e.NotDone = append(e.NotDone, strings.TrimSpace(item))
+	}
+	if err := core.CheckEvidence(done, e, f.noChecksGiven); err != nil {
+		return e, err
+	}
+	return e, core.ValidateEvidence(e)
+}
+
+func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool, flags handoffFlags) error {
 	ctx := cmd.Context()
 	s, err := openPlans(cmd, forWriting)
 	if err != nil {
@@ -68,7 +124,7 @@ func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool)
 	if err != nil {
 		return err
 	}
-	h, eventID, err := handoffTask(ctx, cmd, s, v, task, note, done, insideAgent(cmd))
+	h, eventID, err := handoffTask(ctx, cmd, s, v, task, note, done, insideAgent(cmd), flags)
 	if err != nil {
 		return err
 	}
@@ -175,13 +231,20 @@ type handoffJSON struct {
 	Done    bool        `json:"done"`
 	Note    string      `json:"note"`
 	Event   string      `json:"event"`
+	// Evidence is what the Handoff recorded (ADR 0039); absent for a Handoff
+	// written before it.
+	Evidence *core.Evidence `json:"evidence,omitempty"`
 }
 
 func toHandoffJSON(v index.Plan, h core.Handoff, event string) handoffJSON {
-	return handoffJSON{
+	j := handoffJSON{
 		ID: h.ID.String(), Plan: v.ID.String(), ShortID: v.ShortID, Task: h.Task, Author: h.Author,
 		At: h.At.UTC().Format(time.RFC3339), Agent: h.Agent, Done: h.Done, Note: h.Note, Event: event,
 	}
+	if h.Evidence.Recorded() {
+		j.Evidence = &h.Evidence
+	}
+	return j
 }
 
 // writeTasks prints the Tasks section of bfc show: each Task of plan.md
@@ -233,6 +296,9 @@ func writeHandoff(b *strings.Builder, h core.Handoff, prefix string) {
 		what = "completed"
 	}
 	fmt.Fprintf(b, "  Handoff %s  %s%s %s by %s:\n", h.ID, prefix, h.Task, what, throughAgent(orDash(h.Author.Name), h.Agent))
+	for _, line := range core.EvidenceLines(h.Done, h.Evidence) {
+		b.WriteString(strings.TrimRight("    "+line, " ") + "\n")
+	}
 	for _, line := range strings.Split(h.Note, "\n") {
 		b.WriteString(strings.TrimRight("    "+line, " ") + "\n")
 	}
@@ -242,7 +308,7 @@ func writeHandoff(b *strings.Builder, h core.Handoff, prefix string) {
 // completed (done) or released Event as the git author, with agent as the
 // harness that did the work, "" for a person. It is the write of bfc
 // handoff and of the run of the TUI, which hands a Task off for its agent.
-func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v index.Plan, task, note string, done bool, agent string) (core.Handoff, ulid.ULID, error) {
+func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v index.Plan, task, note string, done bool, agent string, flags handoffFlags) (core.Handoff, ulid.ULID, error) {
 	if err := core.CheckWritable(v.Status); err != nil {
 		return core.Handoff{}, ulid.ULID{}, err
 	}
@@ -253,6 +319,10 @@ func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v inde
 	if err := core.CheckHandoff(v.Status, v.Plan, task, actor); err != nil {
 		return core.Handoff{}, ulid.ULID{}, err
 	}
+	evidence, err := handoffEvidence(ctx, s, v, task, done, flags)
+	if err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
 	now := time.Now()
 	ids, err := eventIDs(ctx, s, v.ID, now)
 	if err != nil {
@@ -260,7 +330,7 @@ func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v inde
 	}
 	h := core.Handoff{
 		ID: ids.Next(), Author: actor, At: now, Agent: agent,
-		Task: task, Done: done, Note: note,
+		Task: task, Done: done, Note: note, Evidence: evidence,
 	}
 	e := core.Event{
 		ID: ids.Next(), Type: core.Released, Plan: v.ID,

@@ -147,7 +147,8 @@ const primeInstructions = "# BeforeCode\n\n" +
 	"  - `bfc reply <message-ULID> -m <text>`: answer a Question; add `--verbatim` when you record the user's own words.\n" +
 	"  - `bfc start <id>`: only when the user asks to work on a plan; it switches the branch, which makes the plan the Current plan.\n" +
 	"  - `bfc ready [id] --json` and `bfc claim [id] [T-n] --json`: list the open and Paused Tasks of approved plans, and take one before you work on it; the first Claim wins, so when it fails, take another.\n" +
-	"  - `bfc handoff [id] T-n -m <what is done, what comes next> [--done]`: before you stop working on a Task you hold, hand it off: `--done` when it is finished, else it is Paused for the next one. Then run `bfc push`.\n" +
+	"  - `bfc evidence run [--rejects] -- <command>`: run each check of a Task you hold this way, so `bfc` records the reading; `--rejects` for a new test against code it should reject.\n" +
+	"  - `bfc handoff [id] T-n -m <what is done, what comes next> [--done]`: before you stop working on a Task you hold, hand it off: `--done` when it is finished (it needs a reading from `bfc evidence run`, or `--no-checks \"<reason>\"`), else it is Paused for the next one. Then run `bfc push`.\n" +
 	"  - `bfc prime implement [id] [T-n]`: when the user asks you to implement a plan or a Task; it prints the steps, from the Claim to the Handoff, with the Task, its acceptance criteria and earlier Handoffs.\n" +
 	"  - `bfc prime check`: when the user asks you to check a pull request against its plan; it prints the steps, from the pull request to the stored check.\n" +
 	"- Gates are for people: `submit`, `approve`, `request-changes`, `withdraw`, `close` and `done` refuse to run inside an agent, and so does `acknowledge`. " +
