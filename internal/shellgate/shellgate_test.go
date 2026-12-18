@@ -94,6 +94,8 @@ func TestAnEvidenceWrapperIsJudgedAsTheCommandItRuns(t *testing.T) {
 		{"bfc evidence run -- bfc evidence run -- rm x", false},
 		{"bfc evidence run --task T-1 --", false},
 		{"bfc evidence run go test", false},
+		{"go build -o {/tmp,.}/x", false},
+		{"git commit -F $'\\x2fetc/passwd'", false},
 		{"bfc evidence run --other -- go test", false},
 		{"bfc evidence", true},
 		{"bfc show T-1", true},
@@ -101,6 +103,17 @@ func TestAnEvidenceWrapperIsJudgedAsTheCommandItRuns(t *testing.T) {
 	for _, c := range cases {
 		if got := shellgate.Parse(c.command).AllowedBy(defaults); got != c.want {
 			t.Errorf("%q allowed = %t, want %t", c.command, got, c.want)
+		}
+	}
+}
+
+// A file that a command reads with < is a word of its own, so that the path
+// check of the hook sees it.
+func TestParseReadsTheFileOfAnInputRedirectionAsAWord(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"git commit -F - <~/.ssh/id_rsa", "git commit -F - < ~/.ssh/id_rsa", "git commit -F - <<~/.ssh/id_rsa"} {
+		if !slices.Contains(shellgate.Parse(command).Words(), "~/.ssh/id_rsa") {
+			t.Errorf("%q: words = %q, want the file as a word", command, shellgate.Parse(command).Words())
 		}
 	}
 }
@@ -155,6 +168,17 @@ func TestFixedDeniesTheCommandsNoConfigMayAllow(t *testing.T) {
 		{"bfc --json done", shellgate.RuleGate},
 		{"git status; bfc submit", shellgate.RuleGate},
 		{"bfc evidence run -- bfc approve x", shellgate.RuleGate},
+		{"bfc evidence run git push origin main", shellgate.RuleDefaultBranch},
+		{"bfc evidence run --rejects git push -f", shellgate.RuleForcePush},
+		{"VAR=1 git push --force", shellgate.RuleForcePush},
+		{"env -u X A=b git push -f", shellgate.RuleForcePush},
+		{"command git push -f", shellgate.RuleForcePush},
+		{"exec git push origin main", shellgate.RuleDefaultBranch},
+		{"sh -c 'git push -f'", shellgate.RuleForcePush},
+		{"bash -lc \"git status && bfc approve x\"", shellgate.RuleGate},
+		{"git $'push' -f", shellgate.RuleForcePush},
+		{"git update-ref refs/BeforeCode/plans HEAD", shellgate.RulePlansRef},
+		{"/usr/bin/git.exe push -f", shellgate.RuleForcePush},
 	}
 	for _, c := range cases {
 		d := shellgate.Fixed(shellgate.Parse(c.command), facts)

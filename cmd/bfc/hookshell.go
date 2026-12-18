@@ -85,10 +85,21 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 	verdict := g.judge()
 	g.log(verdict)
 	if verdict.allow {
-		return allow(cmd, "bfc hook shell: "+verdict.reason)
+		// An allow decision overrides the --allowedTools of the session, so
+		// only a session that works on a Task gets one. The thread, check and
+		// pull-request sessions keep their own tool list, which is what ADR
+		// 0022 and ADR 0035 promise of them: a command that passes is neither
+		// allowed nor denied here.
+		if taskMark.MatchString(mark) {
+			return allow(cmd, "bfc hook shell: "+verdict.reason)
+		}
+		return nil
 	}
 	return deny(cmd, "bfc hook shell denied this command ("+verdict.step+"): "+verdict.reason+"."+denialAdvice)
 }
+
+// taskMark matches the BFC_RUN of a session that works on a Task.
+var taskMark = regexp.MustCompile(`^[^/]+/T-[0-9]+$`)
 
 // verdict is the decision on one command and what decided it.
 type verdict struct {
@@ -161,7 +172,7 @@ func openStoreAt(cmd *cobra.Command, dir string) (*store.Store, error) {
 // fixed is step 1. It returns the first fixed denial the command reaches.
 func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	facts := shellgate.Facts{Gates: gateCommands}
-	if mentionsPush(line) {
+	if line.MentionsPush() {
 		def, _, err := g.defaultBranch()
 		if err != nil {
 			return nil, err
@@ -182,18 +193,6 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 		}
 	}
 	return nil, nil
-}
-
-// mentionsPush reports whether a part of line runs git push, the only fixed
-// denial that needs the default branch.
-func mentionsPush(line shellgate.Line) bool {
-	for _, p := range line.Parts {
-		words, _ := p.Effective()
-		if len(words) > 1 && words[0] == "git" && slices.Contains(words[1:], "push") {
-			return true
-		}
-	}
-	return false
 }
 
 // ignorablePaths are the names of the devices a command may always use.

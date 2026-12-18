@@ -35,8 +35,7 @@ type Facts struct {
 // Fixed returns the first fixed denial that the words of l reach, nil when
 // there is none. The paths a command names are not judged here.
 func Fixed(l Line, f Facts) *Denial {
-	for _, p := range l.Parts {
-		words, _ := p.Effective()
+	for _, words := range l.Commands() {
 		if d := fixedPart(words, f); d != nil {
 			return d
 		}
@@ -44,11 +43,22 @@ func Fixed(l Line, f Facts) *Denial {
 	return nil
 }
 
+// MentionsPush reports whether the line runs git push, the one fixed denial
+// that needs the default branch.
+func (l Line) MentionsPush() bool {
+	for _, words := range l.Commands() {
+		if sub, _ := gitSubcommand(words); sub == "push" {
+			return true
+		}
+	}
+	return false
+}
+
 func fixedPart(words []string, f Facts) *Denial {
 	if len(words) == 0 {
 		return nil
 	}
-	if words[0] == "bfc" {
+	if commandName(words[0]) == "bfc" {
 		for _, w := range words[1:] {
 			if strings.HasPrefix(w, "-") {
 				continue
@@ -67,7 +77,7 @@ func fixedPart(words []string, f Facts) *Denial {
 		}
 	}
 	if slices.ContainsFunc(words, func(w string) bool {
-		return strings.Contains(strings.ReplaceAll(w, `\`, "/"), "refs/beforecode")
+		return strings.Contains(strings.ToLower(strings.ReplaceAll(w, `\`, "/")), "refs/beforecode")
 	}) && !readsRefs(sub) {
 		return &Denial{RulePlansRef, "it names refs/beforecode/, which only bfc writes"}
 	}
@@ -83,7 +93,7 @@ func readsRefs(sub string) bool {
 // gitSubcommand returns the git command of words and its arguments, "" when
 // words do not run git. Options before the command are skipped.
 func gitSubcommand(words []string) (string, []string) {
-	if words[0] != "git" {
+	if commandName(words[0]) != "git" {
 		return "", nil
 	}
 	for i := 1; i < len(words); i++ {

@@ -453,6 +453,25 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 			t.Errorf("BFC_RUN of the sessions = %q, want %q", got, want)
 		}
 	})
+	t.Run("the pull request", func(t *testing.T) {
+		t.Parallel()
+		ana, _, _ := twoClones(t)
+		commit(t, ana)
+		gitIn(t, ana, "push", "-q", "origin", "HEAD")
+		short, _ := approvedTwoTasks(t, ana, "Payments")
+		mustBfc(t, ana, "push")
+		writeFile(t, filepath.Join(ana, ".beforecode", "config.yaml"),
+			"version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
+		record := filepath.Join(t.TempDir(), "sessions")
+		setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
+		marks := markTo(t, sessionScript(record)+"; ")
+		if _, ev := prepareAndRun(t, ana, short); ev.Err != nil {
+			t.Fatalf("the run failed: %v", ev.Err)
+		}
+		if got := marks(); len(got) != 3 || got[2] != short+"/pull-request" {
+			t.Errorf("BFC_RUN of the sessions = %q, want the pull request's %s/pull-request last", got, short)
+		}
+	})
 	t.Run("a plan check", func(t *testing.T) {
 		t.Parallel()
 		dir, short, _, _ := checkRunRepo(t, "")
@@ -475,4 +494,56 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 			t.Errorf("BFC_RUN of the answer = %q, want %s/thread", got, short)
 		}
 	})
+}
+
+// Issue #256 and ADR 0022: an allow decision of the hook overrides the
+// --allowedTools of a session, so only a session of a Task gets one. In the
+// sessions that answer in a Thread, check a plan or open the pull request a
+// command that passes is left to the tool list of the session; a denial
+// still binds all of them.
+func TestShellHookLeavesTheToolListOfOtherSessionsInCharge(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	answers(t, "ALLOW: fine")
+	for _, what := range []string{"T-1", "T-12", "thread", "check", "pull-request"} {
+		setEnv(t, runEnv, e.short+"/"+what)
+		decision, _ := shell(t, e.wt, "git status && go vet ./...").decision(t)
+		reviewed, _ := shell(t, e.wt, "ls").decision(t)
+		want := ""
+		if strings.HasPrefix(what, "T-") {
+			want = "allow"
+		}
+		if decision != want || reviewed != want {
+			t.Errorf("%s: a listed command got %q and a reviewed one %q, want %q for both", what, decision, reviewed, want)
+		}
+		if decision, _ := shell(t, e.wt, "git push --force").decision(t); decision != "deny" {
+			t.Errorf("%s: a force push got %q, want deny", what, decision)
+		}
+	}
+}
+
+// Issue #256 AC-3: the words that a path check and the lexer cannot read
+// literally are denied or sent to the reviewer, never passed on gate.allow.
+func TestShellHookDoesNotPassWhatTheShellWouldSpellAnotherWay(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "gate:\n  allow: [git, go, cat, echo]\n")
+	answers(t, "DENY: unreadable")
+	for _, c := range []struct{ command, rule string }{
+		{"git commit -F - <~/.ssh/id_rsa", "no path outside the worktree"},
+		{"git commit -F - </etc/passwd", "no path outside the worktree"},
+		{"VAR=1 git push --force", "no force push"},
+		{"sh -c 'git push origin main'", "no push to the default branch"},
+	} {
+		decision, reason := shell(t, e.wt, c.command).decision(t)
+		if decision != "deny" || !strings.Contains(reason, c.rule) {
+			t.Errorf("%q: decision = %q, reason = %q; want a denial naming %q", c.command, decision, reason, c.rule)
+		}
+	}
+	for _, command := range []string{"go build -o {/tmp,.}/x", "git log $'-1'"} {
+		before := e.reviewed(t)
+		decision, reason := shell(t, e.wt, command).decision(t)
+		if decision != "deny" || !strings.Contains(reason, "unreadable") || e.reviewed(t) != before+1 {
+			t.Errorf("%q: decision = %q, reason = %q; want one review instead of gate.allow", command, decision, reason)
+		}
+	}
 }

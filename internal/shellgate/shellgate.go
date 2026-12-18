@@ -10,6 +10,7 @@
 package shellgate
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -82,7 +83,14 @@ func Parse(command string) Line {
 					word = append(word, rs[i])
 				}
 			}
+		case c == '$' && i+1 < len(rs) && (rs[i+1] == '\'' || rs[i+1] == '"'):
+			// $'...' (ANSI-C quoting) can spell any character, so the words
+			// it makes cannot be trusted; the quotes still delimit them.
+			l.Dynamic = true
 		case c == '`' || c == '$' && expands(rs, i):
+			l.Dynamic = true
+			word, inWord = append(word, c), true
+		case c == '{' && expandsBraces(rs, i):
 			l.Dynamic = true
 			word, inWord = append(word, c), true
 		case c == '(' || c == ')':
@@ -125,8 +133,17 @@ func Parse(command string) Line {
 			for i+1 < len(rs) && (rs[i+1] == '>' || rs[i+1] == '|') {
 				i++
 			}
-		case c == '<' && i+1 < len(rs) && rs[i+1] == '(':
-			l.Dynamic = true
+		case c == '<':
+			// Input redirection: the file is a word of its own, so its path
+			// is judged like any other.
+			if i+1 < len(rs) && rs[i+1] == '(' {
+				l.Dynamic = true
+				continue
+			}
+			flushWord()
+			for i+1 < len(rs) && rs[i+1] == '<' {
+				i++
+			}
 		default:
 			word, inWord = append(word, c), true
 		}
@@ -147,6 +164,21 @@ func Parse(command string) Line {
 	return l
 }
 
+// expandsBraces reports whether the { at rs[i] opens a brace expansion such
+// as {a,b} or {1..3}: a } before any blank, with a comma or .. between.
+func expandsBraces(rs []rune, i int) bool {
+	for j := i + 1; j < len(rs); j++ {
+		switch rs[j] {
+		case ' ', '\t', '\n', ';', '&', '|':
+			return false
+		case '}':
+			body := string(rs[i+1 : j])
+			return strings.Contains(body, ",") || strings.Contains(body, "..")
+		}
+	}
+	return false
+}
+
 // expands reports whether the $ at rs[i] starts an expansion.
 func expands(rs []rune, i int) bool {
 	if i+1 >= len(rs) {
@@ -163,30 +195,35 @@ func expands(rs []rune, i int) bool {
 //
 // runs <command> (ADR 0039), and that is what the gate judges: with the
 // prefix bfc in gate.allow the wrapper would let any command through. ok is
-// false for a wrapper without a command after --, which bfc refuses to run.
+// false for a wrapper that is not exactly that form. bfc still runs one
+// without the -- (its argument parser accepts it), so the words from the
+// first word that is not a flag come back, for the fixed denials; ok false
+// keeps such a part off the fast path of gate.allow.
 func (p Part) Effective() (words []string, ok bool) {
-	words = p.Words
+	words, ok = p.Words, true
 	for len(words) >= 3 && words[0] == "bfc" && words[1] == "evidence" && words[2] == "run" {
-		inner := false
-		for i := 3; i < len(words) && !inner; i++ {
+		inner, i := false, 3
+		for ; i < len(words) && !inner; i++ {
 			switch w := words[i]; {
 			case w == "--":
 				words, inner = words[i+1:], true
-				if len(words) == 0 {
-					return p.Words, false
-				}
 			case w == "--rejects", strings.HasPrefix(w, "--task="), strings.HasPrefix(w, "--rejects="):
 			case w == "--task":
 				i++
+			case strings.HasPrefix(w, "-"):
+				ok = false
 			default:
-				return p.Words, false
+				return words[i:], false
 			}
 		}
 		if !inner {
-			return p.Words, false
+			return words[min(i, len(words)):], false
+		}
+		if len(words) == 0 {
+			return words, false
 		}
 	}
-	return words, true
+	return words, ok
 }
 
 // AllowedBy reports whether every part of the line starts with one of the
@@ -209,12 +246,76 @@ func (l Line) AllowedBy(prefixes []string) bool {
 	return true
 }
 
-// Words returns the words of every part, each part as it runs.
+// Words returns the words of every command that the line runs, see Commands.
 func (l Line) Words() []string {
 	var all []string
-	for _, p := range l.Parts {
-		w, _ := p.Effective()
-		all = append(all, w...)
+	for _, c := range l.Commands() {
+		all = append(all, c...)
 	}
 	return all
+}
+
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// shells are the commands whose -c argument is a command line.
+var shells = []string{"sh", "bash", "zsh", "dash", "ksh"}
+
+// Commands returns the words of each command that the line runs, as the
+// fixed denials and the path check must see them: a wrapper of bfc evidence
+// run removed, leading NAME=value, env, command, exec, nohup and time
+// removed, and the string of sh -c and the like read as a line of its own.
+func (l Line) Commands() [][]string { return l.commands(0) }
+
+func (l Line) commands(depth int) [][]string {
+	var out [][]string
+	for _, p := range l.Parts {
+		words, _ := p.Effective()
+		words = stripPrefixes(words)
+		if len(words) == 0 {
+			continue
+		}
+		out = append(out, words)
+		if depth < 3 && slices.Contains(shells, commandName(words[0])) {
+			for i := 1; i+1 < len(words); i++ {
+				if w := words[i]; strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") && strings.HasSuffix(w, "c") {
+					out = append(out, Parse(words[i+1]).commands(depth+1)...)
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// stripPrefixes removes what runs another command without being it.
+func stripPrefixes(words []string) []string {
+	for len(words) > 0 {
+		switch w := words[0]; {
+		case assignment.MatchString(w):
+			words = words[1:]
+		case slices.Contains([]string{"command", "exec", "nohup", "time"}, w):
+			words = words[1:]
+		case w == "env":
+			words = words[1:]
+			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || assignment.MatchString(words[0])) {
+				skip := 1
+				if words[0] == "-u" || words[0] == "-C" || words[0] == "-S" {
+					skip = 2
+				}
+				words = words[min(skip, len(words)):]
+			}
+		default:
+			return words
+		}
+	}
+	return words
+}
+
+// commandName is the command of word without its directory and .exe.
+func commandName(word string) string {
+	word = strings.ReplaceAll(word, `\`, "/")
+	if i := strings.LastIndex(word, "/"); i >= 0 {
+		word = word[i+1:]
+	}
+	return strings.TrimSuffix(word, ".exe")
 }
