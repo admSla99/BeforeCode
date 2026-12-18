@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -30,7 +31,11 @@ of a file in the repository unless the Current plan is approved or
 in-progress. Files under .beforecode/ and .claude/, files outside the
 repository, and files that match claude.exempt in .beforecode/config.yaml
 (globs from the repository root such as docs/ or **/*.md) are allowed in
-every plan state. claude.enforce: false turns the hook off.`,
+every plan state. claude.enforce: false turns the hook off.
+
+In a worktree that bfc made for a Task or a review (ADR 0036), the hook also
+blocks an edit whose path, links followed, leads outside the worktree or into
+its .git, whatever the plan state and claude.exempt say.`,
 		Args: cobra.NoArgs,
 		RunE: runPreToolUse,
 	})
@@ -85,6 +90,11 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 	loc, err := store.Locate(cmd.Context(), wd, extraEnv(cmd)...)
 	key := ""
 	if err == nil {
+		// Before claude.enforce and claude.exempt: the blast radius of a
+		// session in a worktree of bfc holds whatever the plan state is.
+		if reason := leavesWorktree(loc.Root, cwd, path); reason != "" {
+			return deny(cmd, reason)
+		}
 		// The config is a file read, no git start, so an exempt path
 		// (claude.exempt, plan bfc-94vc) is allowed here too. A config that
 		// cannot be read exempts only .beforecode/ and .claude/.
@@ -104,6 +114,36 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 		}
 	}
 	return err
+}
+
+// bfcWorktree matches the root of a worktree that bfc made: a Task's or the
+// review's of a plan, beneath the git common directory (ADR 0036, ADR 0040).
+var bfcWorktree = regexp.MustCompile(`(?i)/\.git/beforecode/worktrees/bfc-[0-9a-z]+/(T-[0-9]+|review)$`)
+
+// leavesWorktree returns the reason to refuse an edit of path when root is a
+// worktree of bfc and the path, links followed, is outside it or inside its
+// .git. It returns "" for any other repository and for an edit that stays
+// inside. A relative path is relative to cwd.
+func leavesWorktree(root, cwd, path string) string {
+	wt := realPath(root)
+	slash := filepath.ToSlash(wt)
+	if path == "" || !bfcWorktree.MatchString(slash) {
+		return ""
+	}
+	abs := path
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(cwd, abs)
+	}
+	real := followLinks(abs)
+	rel, err := filepath.Rel(wt, real)
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		first, _, _ := strings.Cut(rel, string(filepath.Separator))
+		if first != ".git" && (!caseInsensitiveFS || !strings.EqualFold(first, ".git")) {
+			return ""
+		}
+		return fmt.Sprintf("bfc hook pre-tool-use blocks the edit of %s: it resolves to %s, inside the .git of the worktree %s that bfc made for this session; edit files of the worktree outside .git", path, filepath.ToSlash(real), filepath.ToSlash(wt))
+	}
+	return fmt.Sprintf("bfc hook pre-tool-use blocks the edit of %s: it resolves to %s, outside the worktree %s that bfc made for this session; only files inside the worktree (not its .git) can be edited", path, filepath.ToSlash(real), filepath.ToSlash(wt))
 }
 
 // checkEdit is the full check of an edit of path. It writes the decision
@@ -239,4 +279,37 @@ func realPath(path string) string {
 		rest = append([]string{filepath.Base(p)}, rest...)
 		p = parent
 	}
+}
+
+// followLinks is realPath that also follows what filepath.EvalSymlinks leaves
+// alone: a junction on Windows, which still leads out of a worktree. It
+// follows at most 40 links, like the kernel, and then returns the path as it
+// stands.
+func followLinks(path string) string {
+	path = realPath(path)
+	for range 40 {
+		moved := false
+		for i := 0; i < len(path) && !moved; i++ {
+			if !os.IsPathSeparator(path[i]) && i != len(path)-1 {
+				continue
+			}
+			prefix := path[:i+1]
+			if i != len(path)-1 {
+				prefix = path[:i]
+			}
+			target, err := os.Readlink(prefix)
+			if err != nil || prefix == "" {
+				continue
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(prefix), target)
+			}
+			path = realPath(filepath.Join(target, path[len(prefix):]))
+			moved = true
+		}
+		if !moved {
+			return path
+		}
+	}
+	return path
 }
