@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/oklog/ulid/v2"
 
@@ -91,19 +90,23 @@ func planFiles(t *testing.T, dir, branch string) []string {
 	return strings.Fields(gitIn(t, dir, "ls-tree", "-r", "--name-only", branch))
 }
 
-// prepareAndRun prepares the run and runs it to its end.
+// prepareAndRun prepares the run, as the confirmation of i does, and runs
+// the runner on the plan to its end in this process, as bfc run does. The
+// event's Result is what the runner printed.
 func prepareAndRun(t *testing.T, dir, short string) (tui.ImplementRun, tui.ImplementEvent) {
 	t.Helper()
-	im := implementIn(t, dir)
-	r, err := im.Prepare(context.Background(), short)
+	r, err := implementIn(t, dir).Prepare(context.Background(), short)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := runImplement(t, im, r)
-	if len(got) != 1 {
-		t.Fatalf("events = %+v, want one", got)
-	}
-	return r, got[0]
+	out, runErr := bfcIn(t, dir, "run", short)
+	return r, tui.ImplementEvent{Result: out, Err: runErr}
+}
+
+// taskLog is the log of a Task of the plan in the clone's git directory.
+func taskLog(t *testing.T, dir, short, task string) string {
+	t.Helper()
+	return filepath.Join(gitIn(t, dir, "rev-parse", "--absolute-git-dir"), "beforecode", "run", short, task+".log")
 }
 
 // AC-1, AC-2, AC-4: the run claims each Task in the order of plan.md, runs
@@ -121,7 +124,7 @@ func TestImplementRunWorksEachTaskInItsWorktreeAndMergesIt(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "notes.txt"), "untracked\n")
 	before := checkoutOf(t, dir)
 
-	r, ev := prepareAndRun(t, dir, short)
+	_, ev := prepareAndRun(t, dir, short)
 
 	if ev.Err != nil {
 		t.Fatalf("the run failed: %v", ev.Err)
@@ -155,9 +158,14 @@ func TestImplementRunWorksEachTaskInItsWorktreeAndMergesIt(t *testing.T) {
 			t.Errorf("the result lacks %q:\n%s", want, ev.Result)
 		}
 	}
-	log := readFile(t, r.Log)
-	if !strings.Contains(log, `"kind":"bfc"`) || !strings.Contains(log, `"kind":"result"`) || !strings.HasPrefix(filepath.ToSlash(r.Log), gitIn(t, dir, "rev-parse", "--absolute-git-dir")) {
-		t.Errorf("log %s:\n%s", r.Log, log)
+	for _, task := range []string{"T-1", "T-2"} {
+		log := readFile(t, taskLog(t, dir, short, task))
+		if !strings.Contains(log, `"kind":"bfc"`) || !strings.Contains(log, `"kind":"result"`) || !strings.Contains(log, "claimed "+task) {
+			t.Errorf("the log of %s:\n%s", task, log)
+		}
+	}
+	if strings.Contains(readFile(t, taskLog(t, dir, short, "T-1")), "claimed T-2") {
+		t.Error("the log of T-1 has the lines of T-2")
 	}
 
 	// The last session, T-2's: where it ran and what it may use.
@@ -320,7 +328,7 @@ func TestImplementRunKeepsThePausedTaskWorktreeAndContinuesThere(t *testing.T) {
 	setEnv(t, "FAKECLAUDE_STDERR", "no credits left")
 	setEnv(t, "FAKECLAUDE_EXIT", "1")
 
-	r, ev := prepareAndRun(t, dir, short)
+	_, ev := prepareAndRun(t, dir, short)
 
 	if ev.Err == nil || !strings.Contains(ev.Err.Error(), "no credits left") {
 		t.Fatalf("the run's error = %v, want the session's", ev.Err)
@@ -334,7 +342,7 @@ func TestImplementRunKeepsThePausedTaskWorktreeAndContinuesThere(t *testing.T) {
 	if !branchExists(t, dir, plan+"--T-1") || !strings.Contains(mustBfc(t, dir, "worktree", "list"), "T-1") {
 		t.Error("the worktree of the Paused Task is gone")
 	}
-	if !strings.Contains(readFile(t, r.Log), "no credits left") {
+	if !strings.Contains(readFile(t, taskLog(t, dir, short, "T-1")), "no credits left") {
 		t.Error("the log lacks the error")
 	}
 
@@ -413,55 +421,11 @@ func TestImplementRunPushesThePlanBranchAndOpensThePullRequest(t *testing.T) {
 	if first, _, _ := strings.Cut(readFile(t, argsFile), "\n"); !sameDir(t, strings.TrimPrefix(first, "dir="), ana) {
 		t.Errorf("the last session ran in %s, want the checkout %s", first, ana)
 	}
-	if lines := strings.Split(ev.Result, "\n"); lines[len(lines)-1] != "hi" || !strings.Contains(ev.Result, "pushed "+plan+" to origin") {
+	if lines := strings.Split(strings.TrimSpace(ev.Result), "\n"); lines[len(lines)-1] != "hi" || !strings.Contains(ev.Result, "pushed "+plan+" to origin") {
 		t.Errorf("the result does not end with the pull request's line:\n%s", ev.Result)
 	}
 	if got := checkoutOf(t, ana); got != before {
 		t.Errorf("the run changed the developer's checkout:\n%s", got)
-	}
-}
-
-// ADR 0020: cancelling a run that has claimed a Task releases the Task
-// with a Handoff that says it was stopped, and keeps its worktree.
-func TestImplementRunCancelledReleasesTheClaim(t *testing.T) {
-	t.Parallel()
-	dir, short, id, argsFile := implementRepo(t)
-	setEnv(t, "FAKECLAUDE_HANG", "1")
-	im := implementIn(t, dir)
-	r, err := im.Prepare(context.Background(), short)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	ch, err := im.Run(ctx, r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForFile(t, argsFile)
-	cancel()
-	for range ch {
-	}
-	if got := taskStates(t, dir, id); got["T-1"] != core.TaskPaused {
-		t.Errorf("Task states = %v, want T-1 Paused", got)
-	}
-	if !strings.Contains(mustBfc(t, dir, "worktree", "list"), "T-1") {
-		t.Error("the worktree is gone")
-	}
-}
-
-// waitForFile waits until the fake Claude Code has written its arguments,
-// which it does first, before it runs and hangs.
-func waitForFile(t *testing.T, path string) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("claude did not start")
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 

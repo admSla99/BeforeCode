@@ -1,0 +1,501 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
+	"github.com/admSla99/BeforeCode/internal/store"
+)
+
+// newRunCmd is bfc run, the runner of ADR 0037 (issue #222): it implements
+// an approved or in-progress plan, one Task at a time, each in its own
+// worktree, and opens the pull request after the last one.
+func newRunCmd() *cobra.Command {
+	var background bool
+	cmd := &cobra.Command{
+		Use:   "run <id>",
+		Short: "Implement an approved plan without a person watching (the runner)",
+		Long: `Implements an approved or in-progress plan: for each Task in the order of plan.md
+it claims the Task, starts Claude Code in the Task's worktree, waits for its
+Handoff and merges the Task into the plan branch; after the last Task it
+opens the pull request. A draft plan or one in review is refused.
+
+There is one runner per clone, kept by a lock in .git/beforecode/run/. When
+a runner is alive, bfc run hands it the plan and exits; the runner ends
+itself when it has nothing left to run. --background starts the runner
+detached from the terminal. Each Task's output goes to
+.git/beforecode/run/<Short ID>/T-<n>.log.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runRun(cmd, args[0], background)
+		},
+	}
+	cmd.Flags().BoolVar(&background, "background", false, "start the runner detached from the terminal and return at once")
+	cmd.AddCommand(newRunStopCmd(), newRunStatusCmd())
+	return cmd
+}
+
+func runRun(cmd *cobra.Command, query string, background bool) error {
+	su, err := newImplementSetup(cmd.Context(), cmd, query, true)
+	if err != nil {
+		return err
+	}
+	short := su.plan.ShortID
+	if background {
+		line, err := startRunner(cmd, su.run, short)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), line)
+		return err
+	}
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	defer stop()
+	return runRunner(ctx, cmd, su.run, short, cmd.OutOrStdout())
+}
+
+// startRunner makes sure a runner works on the plan without waiting for it:
+// it hands the plan to the runner that is alive, or starts a detached one.
+func startRunner(cmd *cobra.Command, d runDir, short string) (string, error) {
+	handed, line, err := handOverTo(d, short)
+	if err != nil || handed {
+		return line, err
+	}
+	// No runner is alive, or the one that was ended before it read the plan.
+	if err := spawnRunner(cmd, d, short); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("started a runner in the background for %s; its output is in %s, and bfc run status lists what it does.", short, d.runnerLog()), nil
+}
+
+// handOverTo gives the plan to the runner that is alive, if one is. It
+// reports false when none is, or when the one that was ended before it could
+// read the plan.
+func handOverTo(d runDir, short string) (bool, string, error) {
+	rec, alive, err := d.readLock(staleAfter)
+	if err != nil || !alive {
+		return false, "", err
+	}
+	d.clearStop(short)
+	if err := d.handOver(short); err != nil {
+		return false, "", err
+	}
+	if _, still, err := d.readLock(staleAfter); err != nil || !still {
+		d.unqueue(short)
+		return false, "", err
+	}
+	return true, fmt.Sprintf("handed %s to %s; bfc run status lists what it does.", short, describeHolder(rec)), nil
+}
+
+// spawnRunner starts bfc run <id> as a process that outlives this one: its
+// own session or process group, no terminal, its output in runner.log.
+func spawnRunner(cmd *cobra.Command, d runDir, short string) error {
+	exe, err := executable(cmd)
+	if err != nil {
+		return err
+	}
+	wd, err := workDir(cmd)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(string(d), 0o755); err != nil {
+		return err
+	}
+	logf, err := os.OpenFile(d.runnerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = logf.Close() }()
+	c := exec.Command(exe, "run", short)
+	c.Dir = wd
+	c.Env = append(os.Environ(), extraEnv(cmd)...)
+	c.Stdout, c.Stderr = logf, logf
+	detach(c)
+	if err := c.Start(); err != nil {
+		return fmt.Errorf("starting the runner: %w", err)
+	}
+	return c.Process.Release()
+}
+
+// runRunner is the runner: it takes the lock of the clone and works the
+// plan, then the plans handed to it, one Task at a time, and ends when none
+// is left. When a runner is alive it hands the plan to it instead. It
+// returns the failures of the plans it worked, joined.
+func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, out io.Writer) error {
+	if err := os.MkdirAll(d.queue(), 0o755); err != nil {
+		return err
+	}
+	lock, holder, err := d.acquire(os.Getpid(), staleAfter)
+	if err != nil {
+		return err
+	}
+	if lock == nil {
+		_, line, err := handOverTo(d, short)
+		if err != nil {
+			return err
+		}
+		if line == "" {
+			return fmt.Errorf("the runner of this clone (process %d) ended while %s was handed over; run bfc run %s again", holder.PID, short, short)
+		}
+		_, err = fmt.Fprintln(out, line)
+		return err
+	}
+	rctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
+
+	var errs []error
+	d.clearStop(short)
+	d.unqueue(short)
+	queue := append([]string{short}, d.queued()...)
+	for {
+		for len(queue) > 0 {
+			next := queue[0]
+			if err := runPlan(rctx, cmd, d, next, out); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", next, err))
+			}
+			if rctx.Err() != nil {
+				lock.release()
+				return errors.Join(append(errs, context.Cause(rctx))...)
+			}
+			// A plan handed over while it ran is the plan just worked: its
+			// failure or stop is what the person was told, not a reason to
+			// claim its Tasks again. The queue is read from disk, where a
+			// plan stays until it has been worked.
+			d.unqueue(next)
+			queue = d.queued()
+		}
+		// Nothing is left. Release the lock first, then look once more: a
+		// plan handed over while the runner was deciding to end is taken by
+		// whichever runner holds the lock next.
+		lock.release()
+		if len(d.queued()) == 0 {
+			return errors.Join(errs...)
+		}
+		again, _, err := d.acquire(os.Getpid(), staleAfter)
+		if err != nil || again == nil {
+			return errors.Join(append(errs, err)...)
+		}
+		lock = again
+		lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
+		queue = d.queued()
+	}
+}
+
+// stopPoll is how often the runner looks for a stop request.
+const stopPoll = 200 * time.Millisecond
+
+// runPlan works one plan of the runner until it has nothing to run, and
+// records how it ended in the plan's state file. A failed session is its
+// error; the runner goes on with the plans handed to it.
+func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, out io.Writer) error {
+	su, err := newImplementSetup(ctx, cmd, short, true)
+	if err != nil {
+		_ = d.writeState(planState{ShortID: short, State: runFailed, Message: err.Error()})
+		_, _ = fmt.Fprintf(out, "%s: %v\n", short, err)
+		return err
+	}
+	st := planState{Plan: su.plan.ID.String(), ShortID: short}
+	if d.stopRequested(short) {
+		d.clearStop(short)
+		st.State, st.Message = runStopped, short+" was stopped with bfc run stop before it started."
+		_ = d.writeState(st)
+		_, _ = fmt.Fprintln(out, st.Message)
+		return nil
+	}
+	s, err := openPlans(cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	st.State = runRunning
+	_ = d.writeState(st)
+
+	pctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		t := time.NewTicker(stopPoll)
+		defer t.Stop()
+		for {
+			select {
+			case <-pctx.Done():
+				return
+			case <-t.C:
+				if d.stopRequested(short) {
+					cancel(errStopped)
+					return
+				}
+			}
+		}
+	}()
+
+	w := &implementWork{ctx: pctx, cmd: cmd, s: s, su: su, dir: d, out: out}
+	if err := w.useLog("plan"); err != nil {
+		return err
+	}
+	runErr := w.run()
+	w.closeLog()
+	d.clearStop(short)
+
+	st.State, st.Message = w.end, w.endMsg
+	switch {
+	case runErr != nil && w.end == "":
+		st.State, st.Message = runStopped, "interrupted: "+runErr.Error()+"; bfc run "+short+" continues it."
+	case st.State == "":
+		st.State = runIdle
+	}
+	_ = d.writeState(st)
+	return runErr
+}
+
+// newRunStopCmd is bfc run stop.
+func newRunStopCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop <id>",
+		Short: "Stop the sessions of a plan; each running Task is released with a Handoff",
+		Long: `Stops the runner's sessions on one plan. Each Task the runner is working on is
+released with a Handoff that says it was stopped; its worktree and branch stay,
+so that bfc run <id> takes it up again.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return runStop(cmd, args[0]) },
+	}
+}
+
+// stopWait is how long bfc run stop waits for the runner to end the
+// sessions of a plan it works on before it goes on.
+const stopWait = 30 * time.Second
+
+func runStop(cmd *cobra.Command, query string) error {
+	ctx := cmd.Context()
+	s, err := openPlans(cmd, forWriting)
+	if err != nil {
+		return err
+	}
+	v, err := resolvePlan(ctx, s, query)
+	if err != nil {
+		return err
+	}
+	if err := core.CheckPerson(insideAgent(cmd) != ""); err != nil {
+		return err
+	}
+	d, err := runDirOf(ctx, s)
+	if err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	var running []string
+	for _, t := range core.TaskViews(v.Status, v.Plan) {
+		if _, ours := d.ours(v, t.ID); ours && t.State == core.TaskClaimed {
+			running = append(running, t.ID)
+		}
+	}
+	if err := d.requestStop(v.ShortID); err != nil {
+		return err
+	}
+	// The runner ends the sessions of the plan it is working on, releases
+	// their Tasks and clears the request. A plan it is not working on keeps
+	// the request until the runner gets to it and skips the plan.
+	if _, alive, _ := d.readLock(staleAfter); alive {
+		if st, _ := d.readState(v.ShortID); st.State == runRunning {
+			deadline := time.Now().Add(stopWait)
+			for d.stopRequested(v.ShortID) && time.Now().Before(deadline) {
+				time.Sleep(stopPoll / 2)
+			}
+		}
+	} else {
+		d.clearStop(v.ShortID)
+	}
+	// What the runner released is Paused by now; a Claim still held belongs to
+	// a runner that is gone.
+	v, err = loadPlan(ctx, s, v.ID)
+	if err != nil {
+		return err
+	}
+	for _, task := range running {
+		if v.Status.Tasks[task].State != core.TaskClaimed {
+			continue
+		}
+		if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", false); err != nil {
+			return err
+		}
+		d.dropRecord(v.ShortID, task)
+	}
+	if !d.stopRequested(v.ShortID) {
+		_ = d.writeState(planState{Plan: v.ID.String(), ShortID: v.ShortID, State: runStopped, Message: v.ShortID + " was stopped with bfc run stop."})
+	}
+	_, err = fmt.Fprintf(out, "stopped %s: %d running %s released with a Handoff that says so.\n", v.ShortID, len(running), plural(len(running), "Task"))
+	return err
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
+}
+
+// runDirOf is where the runner keeps its files in the clone of s.
+func runDirOf(ctx context.Context, s *store.Store) (runDir, error) {
+	common, err := s.CommonDir(ctx)
+	if err != nil {
+		return "", err
+	}
+	return runDir(strings.TrimSuffix(common, "/") + "/" + runDirName), nil
+}
+
+// statusJSON is the --json shape of bfc run status, documented in
+// docs/design.md.
+type statusJSON struct {
+	Runner statusRunner `json:"runner"`
+	Plans  []statusPlan `json:"plans"`
+}
+
+type statusRunner struct {
+	Alive bool       `json:"alive"`
+	PID   int        `json:"pid,omitempty"`
+	Since *time.Time `json:"since,omitempty"`
+	Log   string     `json:"log"`
+}
+
+type statusPlan struct {
+	Plan    string       `json:"plan,omitempty"`
+	ShortID string       `json:"short_id"`
+	Title   string       `json:"title,omitempty"`
+	State   string       `json:"state"`
+	Message string       `json:"message,omitempty"`
+	Tasks   []statusTask `json:"tasks"`
+}
+
+type statusTask struct {
+	Task    string `json:"task"`
+	State   string `json:"state"`
+	Running bool   `json:"running"`
+	Session string `json:"session,omitempty"`
+	Log     string `json:"log,omitempty"`
+}
+
+func newRunStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "List the plans and Tasks the runner works on",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			st, err := runStatus(cmd)
+			if err != nil {
+				return err
+			}
+			return printStatus(cmd.OutOrStdout(), st, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the status as JSON")
+	return cmd
+}
+
+// runStatus reads what the runner of this clone does: the lock, and for each
+// plan it has a state for or was handed, the plan's Tasks with the session of
+// each Task this runner claimed.
+func runStatus(cmd *cobra.Command) (statusJSON, error) {
+	ctx := cmd.Context()
+	s, err := openPlans(cmd, forReading)
+	if err != nil {
+		return statusJSON{}, err
+	}
+	d, err := runDirOf(ctx, s)
+	if err != nil {
+		return statusJSON{}, err
+	}
+	out := statusJSON{Plans: []statusPlan{}, Runner: statusRunner{Log: d.runnerLog()}}
+	if rec, alive, err := d.readLock(staleAfter); err != nil {
+		return statusJSON{}, err
+	} else if alive {
+		out.Runner.Alive, out.Runner.PID = true, rec.PID
+		started := rec.Started
+		out.Runner.Since = &started
+	}
+	all, err := loadPlansWithDocuments(ctx, s)
+	if err != nil {
+		return statusJSON{}, err
+	}
+	byShort := map[string]index.Plan{}
+	for _, p := range all {
+		byShort[p.ShortID] = p
+	}
+	shorts := d.stateShorts()
+	for _, q := range d.queued() {
+		if !slices.Contains(shorts, q) {
+			shorts = append(shorts, q)
+		}
+	}
+	for _, short := range shorts {
+		sp := statusPlan{ShortID: short, State: runWaiting, Tasks: []statusTask{}}
+		if st, ok := d.readState(short); ok {
+			sp.State, sp.Message = st.State, st.Message
+		}
+		if p, ok := byShort[short]; ok {
+			sp.Plan, sp.Title = p.ID.String(), p.Title
+			for _, t := range core.TaskViews(p.Status, p.Plan) {
+				rec, ours := d.ours(p, t.ID)
+				task := statusTask{Task: t.ID, State: string(t.State), Running: ours && t.State == core.TaskClaimed, Session: rec.Session}
+				if _, err := os.Stat(d.taskLog(short, t.ID)); err == nil {
+					task.Log = d.taskLog(short, t.ID)
+				}
+				sp.Tasks = append(sp.Tasks, task)
+			}
+		}
+		out.Plans = append(out.Plans, sp)
+	}
+	return out, nil
+}
+
+func printStatus(w io.Writer, st statusJSON, asJSON bool) error {
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(st)
+	}
+	if st.Runner.Alive {
+		_, _ = fmt.Fprintf(w, "runner: alive (process %d)\n", st.Runner.PID)
+	} else {
+		_, _ = fmt.Fprintln(w, "runner: not running")
+	}
+	if len(st.Plans) == 0 {
+		_, err := fmt.Fprintln(w, "no plans")
+		return err
+	}
+	for _, p := range st.Plans {
+		line := p.ShortID + " " + p.State
+		if p.Title != "" {
+			line += ": " + p.Title
+		}
+		_, _ = fmt.Fprintln(w, line)
+		if p.Message != "" {
+			_, _ = fmt.Fprintln(w, "  "+firstLine(p.Message))
+		}
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, t := range p.Tasks {
+			run := ""
+			if t.Running {
+				run = "running"
+			}
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", t.Task, t.State, run, t.Log)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	return nil
+}

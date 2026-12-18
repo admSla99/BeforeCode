@@ -6,7 +6,9 @@
 // started with --resume and $FAKECLAUDE_RESUME_FIXTURE is set, it uses the
 // $FAKECLAUDE_RESUME_* variables instead, so that a resumed turn can fail
 // while a new one succeeds. $FAKECLAUDE_EXEC, when set, is a shell command
-// it runs first, standing in for a tool the agent runs.
+// it runs first, standing in for a tool the agent runs. $FAKECLAUDE_ARGS_LOG,
+// when set, is a file every start appends its arguments to, as one block
+// that starts with "start", so that a test can read all of a run's sessions.
 package main
 
 import (
@@ -43,6 +45,16 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
+	}
+	if path := os.Getenv("FAKECLAUDE_ARGS_LOG"); path != "" {
+		wd, _ := os.Getwd()
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		fmt.Fprintf(f, "start\ndir=%s\n%s\n", wd, strings.Join(os.Args[1:], "\n"))
+		_ = f.Close()
 	}
 	if script := os.Getenv("FAKECLAUDE_EXEC"); script != "" {
 		c := exec.Command("sh", "-c", script)

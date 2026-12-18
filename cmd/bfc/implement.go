@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/agent"
@@ -113,10 +112,10 @@ func promptBody(shortID string) string {
 		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. "
 }
 
-// tuiImplement is the Implementer of the TUI (ADR 0020): it runs Claude
-// Code non-interactively on each open or Paused Task of a plan, in a
-// worktree of its own (ADR 0036), through the agent adapter, and keeps the
-// run's output in a log in the clone's git directory.
+// tuiImplement is the Implementer of the TUI (ADR 0020, ADR 0037): Prepare
+// works out what the confirmation shows, and Run hands the plan to the
+// runner (bfc run), which works its Tasks in a worktree each, outside the
+// TUI.
 type tuiImplement struct {
 	cmd *cobra.Command
 }
@@ -133,18 +132,26 @@ type implementSetup struct {
 	model  string
 	plan   index.Plan
 	root   string // the developer's checkout, where the last session runs
-	gitDir string
 	branch switchBranch
 	// worktrees is the directory beneath which each Task's worktree lies.
 	worktrees string
 	// remote is "" in local mode.
 	remote string
+	// run is where the runner keeps its files in this clone.
+	run runDir
 }
 
 // setup checks that the plan may be implemented now (core.CheckImplement)
 // and works out where the run works.
 func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSetup, error) {
-	s, err := openPlans(im.cmd, forReading)
+	return newImplementSetup(ctx, im.cmd, shortID, false)
+}
+
+// newImplementSetup is setup for any command. The runner (runner true) also
+// takes a plan whose Tasks are all claimed or completed, which it continues
+// or ends; `i` needs an open or Paused Task to start.
+func newImplementSetup(ctx context.Context, cmd *cobra.Command, shortID string, runner bool) (implementSetup, error) {
+	s, err := openPlans(cmd, forReading)
 	if err != nil {
 		return implementSetup{}, err
 	}
@@ -152,7 +159,8 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err != nil {
 		return implementSetup{}, err
 	}
-	if err := core.CheckImplement(v.Status, v.Plan, insideAgent(im.cmd) != ""); err != nil {
+	inside := insideAgent(cmd) != ""
+	if err := core.CheckImplement(v.Status, v.Plan, inside); err != nil && (!runner || inside || !core.HasWork(v.Status.State)) {
 		return implementSetup{}, err
 	}
 	// In local mode there is no remote, as in runStart.
@@ -164,11 +172,11 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err != nil {
 		return implementSetup{}, err
 	}
-	wd, err := workDir(im.cmd)
+	wd, err := workDir(cmd)
 	if err != nil {
 		return implementSetup{}, err
 	}
-	loc, err := store.Locate(ctx, wd, extraEnv(im.cmd)...)
+	loc, err := store.Locate(ctx, wd, extraEnv(cmd)...)
 	if err != nil {
 		return implementSetup{}, err
 	}
@@ -180,12 +188,17 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err != nil {
 		return implementSetup{}, err
 	}
+	common, err := s.CommonDir(ctx)
+	if err != nil {
+		return implementSetup{}, err
+	}
 	return implementSetup{
-		agent: claude.New(claude.Options{Command: command, Env: extraEnv(im.cmd)}),
-		model: model, plan: v, root: loc.Root, gitDir: loc.GitDir,
+		agent: claude.New(claude.Options{Command: command, Env: extraEnv(cmd)}),
+		model: model, plan: v, root: loc.Root,
 		branch:    switchBranch{name: b.name, kindText: b.kindText(remote)},
 		worktrees: path.Dir(probe),
 		remote:    remote,
+		run:       runDir(filepath.Join(common, filepath.FromSlash(runDirName))),
 	}, nil
 }
 
@@ -262,7 +275,7 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	return tui.ImplementRun{
 		ShortID:       shortID,
 		CommandLine:   strings.Join(shown, " "),
-		Log:           filepath.Join(su.gitDir, "beforecode", "implement", su.plan.ID.String()+"-"+ulid.Make().String()+".log"),
+		Log:           filepath.Join(string(su.run), su.plan.ShortID, "T-<n>.log"),
 		Settings:      settings,
 		SettingsFound: statErr == nil,
 		Branch:        su.branch.name,
@@ -273,36 +286,22 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	}, nil
 }
 
-// Run implements tui.Implementer. It checks the plan again, then works the
-// Tasks one after another (see implementWork.run) and writes each Event of
-// the agent as a JSON line to r.Log.
+// Run implements tui.Implementer. It hands the plan to the runner (ADR
+// 0037), which outlives the TUI: it starts a detached runner, or gives the
+// plan to the one that is alive, and the one event says which. The Tasks'
+// output is in their logs, and bfc run status lists what the runner does.
 func (im *tuiImplement) Run(ctx context.Context, r tui.ImplementRun) (<-chan tui.ImplementEvent, error) {
 	su, err := im.setup(ctx, r.ShortID)
 	if err != nil {
 		return nil, err
 	}
-	s, err := openPlans(im.cmd, forWriting)
+	line, err := startRunner(im.cmd, su.run, su.plan.ShortID)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(r.Log), 0o755); err != nil {
-		return nil, err
-	}
-	log, err := os.OpenFile(r.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	out := make(chan tui.ImplementEvent)
-	go func() {
-		defer close(out)
-		defer func() { _ = log.Close() }()
-		w := &implementWork{ctx: ctx, cmd: im.cmd, s: s, su: su, log: log}
-		result, runErr := w.run()
-		select {
-		case out <- tui.ImplementEvent{Result: result, Err: runErr}:
-		case <-ctx.Done():
-		}
-	}()
+	out := make(chan tui.ImplementEvent, 1)
+	out <- tui.ImplementEvent{Result: line}
+	close(out)
 	return out, nil
 }
 
