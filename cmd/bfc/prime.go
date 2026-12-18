@@ -122,7 +122,7 @@ func gatherPrime(cmd *cobra.Command, args []string) primeView {
 			v.Handoffs = notes
 		}
 	}
-	v.Waiting = gatherWaiting(ctx, s, v.Identity, views)
+	v.Waiting = gatherWaiting(ctx, s, extraEnv(cmd), &mergeCache{}, v.Identity, views)
 	for _, pv := range views {
 		if v.Plan == nil && pv.Status.State == core.StateApproved {
 			v.Approved = append(v.Approved, core.PlanRef{ID: pv.ID, ShortID: pv.ShortID, Title: pv.Title})
@@ -294,6 +294,9 @@ func writeWaiting(b *strings.Builder, v primeView) {
 	writeList(b, w.Reviews, func(r core.PlanRef) string {
 		return fmt.Sprintf("- Review %s %s: tell the user to open `bfc`, select it and press `a` to approve.", r.ShortID, r.Title)
 	}, "`bfc list --state in-review --json`")
+	writeList(b, w.Merges, func(m core.WaitingMerge) string {
+		return fmt.Sprintf("- Merge %s %s: every Task is completed, the Change review passed and pull request #%d is open: tell the user to open `bfc`, select it to read the summary, then merge it on GitHub.", m.ShortID, m.Title, m.PR)
+	}, "`bfc inbox --json`")
 	writeList(b, w.Questions, func(q core.WaitingQuestion) string {
 		return fmt.Sprintf("- Question %s in %s from %s%s: %s", q.Message.ID, q.ShortID, q.Message.Author.Email, refSuffix(q.Message.Ref), firstLine(q.Message.Body))
 	}, "`bfc show <id> --json` lists the open Questions of a plan")

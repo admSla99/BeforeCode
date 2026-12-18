@@ -179,7 +179,39 @@ func (p *tuiPlans) Inbox(ctx context.Context) (tui.InboxData, error) {
 	if err != nil {
 		return tui.InboxData{}, err
 	}
-	return tui.InboxData{Me: me, Waiting: gatherWaiting(ctx, s, me, views), Work: gatherWork(ctx, s, me, views)}, nil
+	return tui.InboxData{Me: me, Waiting: gatherWaiting(ctx, s, extraEnv(p.cmd), &p.merges, me, views), Work: gatherWork(ctx, s, me, views)}, nil
+}
+
+// MergeSummary reads the plan and what core.SummarizeMerge needs of it: its
+// Handoffs, Change reviews and plan checks.
+func (p *tuiPlans) MergeSummary(ctx context.Context, shortID string, pr int) (core.MergeSummary, error) {
+	s, err := p.open()
+	if err != nil {
+		return core.MergeSummary{}, err
+	}
+	v, err := resolvePlan(ctx, s, shortID)
+	if err != nil {
+		return core.MergeSummary{}, err
+	}
+	doc, err := s.Read(ctx, core.PlanDir(v.ID)+"/plan.md")
+	if err != nil {
+		return core.MergeSummary{}, err
+	}
+	pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Plan: doc}
+	if pw.Handoffs, err = readHandoffs(ctx, s, v.ID); err != nil {
+		return core.MergeSummary{}, err
+	}
+	if pw.Reviews, err = readReviews(ctx, s, v.ID); err != nil {
+		return core.MergeSummary{}, err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return core.MergeSummary{}, err
+	}
+	if pw.Checks, err = planChecks(ctx, s, v.ID, msgs); err != nil {
+		return core.MergeSummary{}, err
+	}
+	return core.SummarizeMerge(pw, pr), nil
 }
 
 // Claim takes the Task as the current user with the code of bfc claim.

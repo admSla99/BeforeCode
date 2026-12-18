@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,11 @@ type fakePlans struct {
 	// check from waiting, in a new slice, as a reload after the write does.
 	acks   []string
 	ackErr error
+	// summaries are "shortID #pr" for each MergeSummary, which returns
+	// summary and summaryErr.
+	summaries  []string
+	summary    core.MergeSummary
+	summaryErr error
 }
 
 func (f *fakePlans) Load(context.Context) ([]PlanRow, error) { return f.plans, f.err }
@@ -82,6 +88,11 @@ func (f *fakePlans) Inbox(context.Context) (InboxData, error) {
 		work = core.Work{Yours: []core.YourPlan{}, Ready: []core.WorkTask{}, Paused: []core.PausedTask{}}
 	}
 	return InboxData{Me: f.me, Waiting: f.waiting, Work: work}, f.err
+}
+
+func (f *fakePlans) MergeSummary(_ context.Context, shortID string, pr int) (core.MergeSummary, error) {
+	f.summaries = append(f.summaries, fmt.Sprintf("%s #%d", shortID, pr))
+	return f.summary, f.summaryErr
 }
 
 func (f *fakePlans) Claim(_ context.Context, shortID, task string) error {

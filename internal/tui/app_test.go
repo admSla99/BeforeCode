@@ -110,6 +110,12 @@ func (f *fakeTeam) Inbox(ctx context.Context) (InboxData, error) {
 	return f.plans.Inbox(ctx)
 }
 
+func (f *fakeTeam) MergeSummary(ctx context.Context, shortID string, pr int) (core.MergeSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.plans.MergeSummary(ctx, shortID, pr)
+}
+
 func (f *fakeTeam) Claim(ctx context.Context, shortID, task string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

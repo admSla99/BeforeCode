@@ -24,16 +24,18 @@ func newInboxCmd() *cobra.Command {
 		Short: "List what waits on you: Findings, reviews and Questions",
 		Long: `List what waits on the git author of this clone, as the TUI's Inbox and
 Prime's Waiting on you do: the Findings of plan checks on your plans that are
-not acknowledged, the plans in review you may approve now, and the open
-Questions addressed to you. It reads only this clone; bfc pull brings what
-others wrote.`,
+not acknowledged, the plans in review you may approve now, the open
+Questions addressed to you, and the plans of yours that wait only for the
+merge of their open pull request (every Task completed and the last Change
+review passed), which it reads with gh. It reads only this clone; bfc pull
+brings what others wrote.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := openPlans(cmd, forReading)
 			if err != nil {
 				return err
 			}
-			me, w, err := loadWaiting(cmd.Context(), s)
+			me, w, err := loadWaiting(cmd.Context(), s, extraEnv(cmd), &mergeCache{})
 			if err != nil {
 				return err
 			}
@@ -48,7 +50,7 @@ others wrote.`,
 }
 
 // loadWaiting returns the git author of the clone and what waits on them.
-func loadWaiting(ctx context.Context, s *store.Store) (core.Person, core.Waiting, error) {
+func loadWaiting(ctx context.Context, s *store.Store, env []string, prs *mergeCache) (core.Person, core.Waiting, error) {
 	me, err := currentUser(ctx, s)
 	if err != nil {
 		return core.Person{}, core.Waiting{}, err
@@ -57,15 +59,19 @@ func loadWaiting(ctx context.Context, s *store.Store) (core.Person, core.Waiting
 	if err != nil {
 		return core.Person{}, core.Waiting{}, err
 	}
-	return me, gatherWaiting(ctx, s, me, views), nil
+	return me, gatherWaiting(ctx, s, env, prs, me, views), nil
 }
 
 // gatherWaiting reads the Messages and plan checks of the plans that can
 // have something waiting and returns what waits on me (core.WaitingOn). A
 // plan whose files cannot be read is left out, so one broken plan does not
-// hide the rest; bfc doctor reports it.
-func gatherWaiting(ctx context.Context, s *store.Store, me core.Person, views []index.Plan) core.Waiting {
+// hide the rest; bfc doctor reports it. The pull requests are read with gh
+// (env says which, prs keeps its answer) only when a plan of mine has all
+// its Tasks completed and a passing Change review; without gh, or logged
+// out, no plan waits for its merge, without an error.
+func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *mergeCache, me core.Person, views []index.Plan) core.Waiting {
 	var work []core.PlanWork
+	var maybe []int // indexes in work of plans that may be ready to merge
 	for _, v := range views {
 		if !core.Waits(v.Status.State) {
 			continue
@@ -78,9 +84,47 @@ func gatherWaiting(ctx context.Context, s *store.Store, me core.Person, views []
 		if err != nil {
 			continue
 		}
-		work = append(work, core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Messages: msgs, Checks: checks})
+		pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Messages: msgs, Checks: checks}
+		if mergeCandidate(ctx, s, me, v, &pw) {
+			maybe = append(maybe, len(work))
+		}
+		work = append(work, pw)
+	}
+	if len(maybe) > 0 {
+		if byPlan, err := prs.pullRequests(ctx, env, s, views); err == nil {
+			for _, i := range maybe {
+				work[i].PullRequests = byPlan[work[i].ID]
+			}
+		}
 	}
 	return core.WaitingOn(me, work)
+}
+
+// mergeCandidate reads the plan.md and the Change reviews of v into pw and
+// reports whether the plan may be ready to merge: it is mine, in progress,
+// every Task is completed and its newest Change review passed. A plan whose
+// files cannot be read is no candidate.
+func mergeCandidate(ctx context.Context, s *store.Store, me core.Person, v index.Plan, pw *core.PlanWork) bool {
+	if v.Status.State != core.StateInProgress || !strings.EqualFold(v.Status.Author.Email, me.Email) {
+		return false
+	}
+	doc := v.Plan
+	if doc == nil {
+		var err error
+		if doc, err = s.Read(ctx, core.PlanDir(v.ID)+"/plan.md"); err != nil {
+			return false
+		}
+	}
+	tasks := core.TaskViews(v.Status, doc)
+	if len(tasks) == 0 || slices.ContainsFunc(tasks, func(t core.TaskView) bool { return t.State != core.TaskCompleted }) {
+		return false
+	}
+	rs, err := readReviews(ctx, s, v.ID)
+	if err != nil || len(rs) == 0 {
+		return false
+	}
+	pw.Plan, pw.Reviews = doc, rs
+	return slices.MaxFunc(rs, func(a, b core.ChangeReview) int { return a.ID.Compare(b.ID) }).Verdict == core.VerdictPass
 }
 
 // gatherWork returns the work of me among the plans (core.WorkOf), with
@@ -131,6 +175,12 @@ func printInbox(w io.Writer, in core.Waiting) error {
 			fmt.Fprintf(&b, "  %s  %s\n", r.ShortID, r.Title)
 		}
 	}
+	if len(in.Merges) > 0 {
+		section("Merges", len(in.Merges))
+		for _, m := range in.Merges {
+			fmt.Fprintf(&b, "  %s  PR #%d  %s\n", m.ShortID, m.PR, m.Title)
+		}
+	}
 	if len(in.Questions) > 0 {
 		section("Questions", len(in.Questions))
 		for _, q := range in.Questions {
@@ -147,6 +197,12 @@ type inboxJSON struct {
 	Findings  []inboxFindingJSON  `json:"findings"`
 	Reviews   []inboxPlanJSON     `json:"reviews"`
 	Questions []inboxQuestionJSON `json:"questions"`
+	Merges    []inboxMergeJSON    `json:"merges"`
+}
+
+type inboxMergeJSON struct {
+	inboxPlanJSON
+	PR int `json:"pr"`
 }
 
 type inboxPlanJSON struct {
@@ -179,7 +235,7 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 
 func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
 	out := inboxJSON{
-		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{},
+		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{},
 	}
 	for _, f := range in.Findings {
 		out.Findings = append(out.Findings, inboxFindingJSON{
@@ -189,6 +245,9 @@ func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
 	}
 	for _, r := range in.Reviews {
 		out.Reviews = append(out.Reviews, toInboxPlanJSON(r))
+	}
+	for _, m := range in.Merges {
+		out.Merges = append(out.Merges, inboxMergeJSON{inboxPlanJSON: toInboxPlanJSON(m.PlanRef), PR: m.PR})
 	}
 	for _, q := range in.Questions {
 		m := q.Message

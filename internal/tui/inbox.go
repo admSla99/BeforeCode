@@ -20,7 +20,8 @@ import (
 // current user, then four sections: Ready for you (Findings, reviews and
 // Questions), Your work (the plans where they hold a Claim, as a tree of
 // Done, Now and Next), Ready for an agent (the open Tasks) and Paused.
-// Enter opens the plan of the selected line; c claims the selected Task;
+// Enter opens the plan of the selected line, or for a Merge line the summary
+// of what is done (issue #234); c claims the selected Task;
 // K acknowledges the check of the selected Finding, with a reason.
 type Inbox struct {
 	plans  Plans
@@ -46,6 +47,11 @@ type Inbox struct {
 	reason  string     // the reason typed so far
 	ackBusy string     // "the check of PR #n on bfc-…" while it is written
 	ackErr  error      // the error of the last Acknowledgement
+
+	sum       *core.MergeSummary // the summary of a Merge item, shown instead of the sections
+	sumBusy   string             // "bfc-… PR #n" while the summary loads
+	sumErr    error              // the error of the last summary
+	sumScroll int                // the first line of the summary shown
 }
 
 // NewInbox returns the Inbox screen. It loads when the program starts.
@@ -96,6 +102,9 @@ type inboxItem struct {
 	check    string
 	pr       int
 	findings int
+	// merge is the pull request of a Merge line, 0 on other lines: enter
+	// opens its summary instead of the plan.
+	merge int
 }
 
 // inboxSection is a section of the Inbox: its header and its lines, some
@@ -139,6 +148,12 @@ func (m Inbox) sections() []inboxSection {
 	}
 	for _, r := range w.Reviews {
 		ready = append(ready, item("review "+r.ShortID, r.ShortID, "", "Review    "+m.th.short.Render(r.ShortID)+"  "+r.Title))
+	}
+	for _, mg := range w.Merges {
+		l := item(fmt.Sprintf("merge %s %d", mg.ShortID, mg.PR), mg.ShortID, "",
+			fmt.Sprintf("Merge     %s  PR #%d  %s", m.th.short.Render(mg.ShortID), mg.PR, mg.Title))
+		l.item.merge = mg.PR
+		ready = append(ready, l)
 	}
 	for _, q := range w.Questions {
 		ready = append(ready, item("question "+q.Message.ID.String(), q.ShortID, "",
@@ -287,6 +302,11 @@ func (m Inbox) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		before := m.items()
 		m.data, m.loadErr, m.loaded = msg.data, msg.err, true
 		m.cursor = keepSelection(before, m.items(), m.cursor, func(it inboxItem) string { return it.key })
+	case mergeSummaryMsg:
+		m.sumBusy, m.sumErr = "", msg.err
+		if msg.err == nil {
+			m.sum, m.sumScroll = &msg.sum, 0
+		}
 	case claimDoneMsg:
 		m.claiming, m.claimErr = "", msg.err
 		if msg.err == nil {
@@ -309,6 +329,9 @@ func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.acking != nil {
 		return m.typeReason(msg)
 	}
+	if m.sum != nil {
+		return m.summaryKey(msg)
+	}
 	var cmd tea.Cmd
 	switch {
 	case key.Matches(msg, m.keys.Quit):
@@ -318,7 +341,16 @@ func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Down):
 		m.cursor = min(m.cursor+1, max(len(m.items())-1, 0))
 	case key.Matches(msg, m.keys.Open):
-		if it, ok := m.selected(); ok {
+		if it, ok := m.selected(); ok && it.merge > 0 {
+			if m.sumBusy == "" {
+				m.sumBusy, m.sumErr = fmt.Sprintf("%s PR #%d", it.shortID, it.merge), nil
+				plans := m.plans
+				cmd = func() tea.Msg {
+					sum, err := plans.MergeSummary(context.Background(), it.shortID, it.merge)
+					return mergeSummaryMsg{sum, err}
+				}
+			}
+		} else if ok {
 			cmd = func() tea.Msg { return openPlanMsg{it.shortID} }
 		}
 	case key.Matches(msg, m.keys.Claim) && m.claiming == "":
@@ -339,6 +371,26 @@ func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		cmd = func() tea.Msg { return switchScreenMsg{} }
 	}
 	m.updateKeys()
+	return m, cmd
+}
+
+// summaryKey handles a key while the summary of a Merge item is shown: up
+// and down scroll, enter opens the plan, esc goes back to the Inbox.
+func (m Inbox) summaryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch {
+	case key.Matches(msg, m.keys.Quit):
+		return m, tea.Quit
+	case key.Matches(msg, m.keys.Up):
+		m.sumScroll = max(m.sumScroll-1, 0)
+	case key.Matches(msg, m.keys.Down):
+		m.sumScroll++
+	case key.Matches(msg, m.keys.Open):
+		short := m.sum.ShortID
+		cmd = func() tea.Msg { return openPlanMsg{short} }
+	case key.Matches(msg, m.keys.Cancel):
+		m.sum = nil
+	}
 	return m, cmd
 }
 
@@ -390,9 +442,11 @@ func (m *Inbox) updateKeys() {
 // and the help line on the bottom row. Every line is cut to the width.
 func (m Inbox) View() tea.View {
 	header := []string{m.header()}
-	if m.loaded && m.loadErr == nil {
+	switch {
+	case m.sum != nil: // no box: the summary needs its lines
+	case m.loaded && m.loadErr == nil:
 		header = append(header, strings.Split(m.summary(), "\n")...)
-	} else {
+	default:
 		header = append(header, "")
 	}
 	var footer []string
@@ -401,6 +455,11 @@ func (m Inbox) View() tea.View {
 		footer = append(footer, m.th.dim.Render("Claiming "+m.claiming+"…"))
 	case m.claimErr != nil:
 		footer = append(footer, m.th.err.Render(oneLine(m.claimErr.Error())))
+	}
+	if m.sumBusy != "" {
+		footer = append(footer, m.th.dim.Render("Reading the summary of "+m.sumBusy+"…"))
+	} else if m.sumErr != nil {
+		footer = append(footer, m.th.err.Render(oneLine(m.sumErr.Error())))
 	}
 	switch {
 	case m.acking != nil:
@@ -415,6 +474,8 @@ func (m Inbox) View() tea.View {
 	}
 	helpLine := m.help.View(m.keys)
 	switch {
+	case m.sum != nil:
+		helpLine = m.help.ShortHelpView([]key.Binding{m.keys.Up, m.keys.Down, m.keys.OpenPlan, m.keys.Back})
 	case m.acking != nil:
 		helpLine = m.help.ShortHelpView([]key.Binding{m.keys.Confirm, m.keys.Cancel})
 	case m.hint():
@@ -427,6 +488,10 @@ func (m Inbox) View() tea.View {
 	bodyHeight := max(m.height-len(header)-len(footer), 1)
 	body, focus := m.body()
 	start := min(max(focus-bodyHeight+1, 0), max(len(body)-bodyHeight, 0))
+	if m.sum != nil {
+		body = append([]string{m.summaryTitle(), ""}, m.summaryLines(*m.sum)...)
+		start = min(m.sumScroll, max(len(body)-bodyHeight, 0))
+	}
 	body = body[start:min(len(body), start+bodyHeight)]
 	for len(body) < bodyHeight {
 		body = append(body, "")
@@ -448,7 +513,7 @@ func (m Inbox) header() string {
 func (m Inbox) summary() string {
 	w := m.data.Waiting
 	text := m.th.title.Render("You're clear.") + "  " + m.th.dim.Render("Nothing needs you right now.")
-	if n := len(w.Findings) + len(w.Reviews) + len(w.Questions); n > 0 {
+	if n := len(w.Findings) + len(w.Reviews) + len(w.Merges) + len(w.Questions); n > 0 {
 		head := fmt.Sprintf("%d things need you.", n)
 		if n == 1 {
 			head = "1 thing needs you."
@@ -457,7 +522,7 @@ func (m Inbox) summary() string {
 		for _, k := range []struct {
 			n    int
 			noun string
-		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Questions), "Question"}} {
+		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Merges), "merge"}, {len(w.Questions), "Question"}} {
 			if k.n > 0 {
 				kinds = append(kinds, plural(k.n, k.noun))
 			}

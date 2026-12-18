@@ -42,6 +42,9 @@ type Plans interface {
 	// their work (core.WorkOf). It returns a *NotSetUpError when the
 	// repository has no Plans ref.
 	Inbox(ctx context.Context) (InboxData, error)
+	// MergeSummary returns what the Inbox shows of a plan that waits for the
+	// merge of its pull request pr (core.SummarizeMerge), read fresh.
+	MergeSummary(ctx context.Context, shortID string, pr int) (core.MergeSummary, error)
 	// Claim takes the Task of the plan as the current user, the way
 	// bfc claim does; a Claim that loses fails with its error.
 	Claim(ctx context.Context, shortID, task string) error
