@@ -429,10 +429,25 @@ func (m PlanDetailScreen) checkLines() []string {
 func (m PlanDetailScreen) implementLines() []string {
 	if r := m.confirm; r != nil {
 		lines := []string{"Start Claude Code on " + r.ShortID + " in the background?"}
-		if r.Branch != "" { // not the Current plan (ADR 0025)
-			lines = append(lines, truncate("Switches to "+r.Branch+" ("+r.BranchKind+") first.", m.width))
+		// Each Task works in a worktree of its own and never in the
+		// developer's checkout (ADR 0036).
+		lines = append(lines, truncate("Each open or Paused Task works in a worktree of its own:", m.width))
+		for _, l := range wrap(r.Worktrees+worktreeSep(r.Worktrees)+"T-<n>", m.width-2) {
+			lines = append(lines, "  "+m.th.dim.Render(l))
+		}
+		lines = append(lines, truncate("on the branch "+r.Branch+"--T-<n>", m.width))
+		for _, l := range wrap("Its commits are merged into "+r.Branch+" ("+r.BranchKind+"); your checkout, index and branch stay as they are.", m.width) {
+			lines = append(lines, l)
+		}
+		if r.HeldBy != "" {
+			for _, l := range wrap(r.HeldBy+" has "+r.Branch+" checked out, so a merge waits: the run ends after the first Task, which stays completed until you switch that checkout to another branch.", m.width) {
+				lines = append(lines, m.th.warn.Render(l))
+			}
 		}
 		for _, l := range wrap(r.CommandLine, m.width-2) {
+			lines = append(lines, "  "+m.th.dim.Render(l))
+		}
+		for _, l := range wrap("it may use only: "+strings.Join(r.Tools, " "), m.width-2) {
 			lines = append(lines, "  "+m.th.dim.Render(l))
 		}
 		for _, l := range wrap("log: "+r.Log, m.width-2) {
@@ -1278,4 +1293,12 @@ func (m PlanDetailScreen) blockingHint() string {
 	default:
 		return "Approval waits on " + plural(n, "open Question") + "; tab to the discussion to answer them"
 	}
+}
+
+// worktreeSep is the separator of a path, as that path spells it.
+func worktreeSep(dir string) string {
+	if strings.Contains(dir, `\`) {
+		return `\`
+	}
+	return "/"
 }

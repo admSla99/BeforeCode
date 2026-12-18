@@ -24,13 +24,13 @@ type fakeImplementer struct {
 	prepareErr error
 	// noSettings makes Prepare report a missing .claude/settings.json.
 	noSettings bool
-	// branch and kind are the branch Prepare names, "" for the Current
-	// plan.
-	branch, kind string
-	runs         []ImplementRun
-	release      chan ImplementEvent
-	stopped      chan struct{}
-	exited       chan struct{}
+	// branch and kind are the plan branch Prepare names; heldBy is the
+	// checkout that has it checked out.
+	branch, kind, heldBy string
+	runs                 []ImplementRun
+	release              chan ImplementEvent
+	stopped              chan struct{}
+	exited               chan struct{}
 }
 
 func newFakeImplementer() *fakeImplementer {
@@ -39,7 +39,7 @@ func newFakeImplementer() *fakeImplementer {
 	return &fakeImplementer{release: make(chan ImplementEvent, 1), stopped: make(chan struct{}), exited: exited}
 }
 
-const fakeCommandLine = "claude -p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools 'Bash(bfc:*)' 'Bash(git:*)' -- <implementation prompt>"
+const fakeCommandLine = "claude -p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools 'Bash(bfc:*)' 'Bash(git add:*)' -- <implementation prompt of the Task>"
 
 func (f *fakeImplementer) Prompt(shortID string) string { return "Implement the plan " + shortID + "." }
 
@@ -47,10 +47,15 @@ func (f *fakeImplementer) Prepare(_ context.Context, shortID string) (ImplementR
 	if f.prepareErr != nil {
 		return ImplementRun{}, f.prepareErr
 	}
+	branch, kind := f.branch, f.kind
+	if branch == "" {
+		branch, kind = "bfc-5v7x-payments", "local"
+	}
 	return ImplementRun{
 		ShortID: shortID, CommandLine: fakeCommandLine, Log: "/repo/.git/beforecode/implement/run.log",
 		Settings: "/repo/.claude/settings.json", SettingsFound: !f.noSettings,
-		Branch: f.branch, BranchKind: f.kind,
+		Branch: branch, BranchKind: kind, HeldBy: f.heldBy,
+		Worktrees: "/repo/.git/beforecode/worktrees/" + shortID, Tools: []string{"Bash(bfc:*)", "Bash(git add:*)"},
 	}, nil
 }
 
@@ -172,7 +177,9 @@ func TestImplementConfirmationOnAnotherPlan(t *testing.T) {
 	send(tm, "i")
 	waitFor(t, tm, "enter: start")
 	out := screen(t, tm)
-	for _, want := range []string{"Switches to feat/bfc-5v7x (from origin) first.", "--permission-mode acceptEdits", "log: /repo/.git/beforecode/implement/run.log", "/repo/.claude/settings.json"} {
+	// AC-3 of #217: the confirmation names the worktrees and the branch the
+	// commits are merged into, not a branch the run switches to.
+	for _, want := range []string{"--permission-mode acceptEdits", "log: /repo/.git/beforecode/implement/run.log", "/repo/.claude/settings.json"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the confirmation lacks %q:\n%s", want, out)
 		}
@@ -238,8 +245,14 @@ func TestImplementConfirmation(t *testing.T) {
 	if strings.Contains(out, "(not found)") {
 		t.Errorf("an existing settings file is shown as not found:\n%s", out)
 	}
-	if strings.Contains(out, "Switches to") { // bfc-cvxz AC-3: the Current plan
-		t.Errorf("the confirmation names a branch on the Current plan:\n%s", out)
+	// #217 AC-3: the worktree and the branch, never "Switches to".
+	for _, want := range []string{"worktree of its own", "/repo/.git/beforecode/worktrees/bfc-5v7x/T-<n> on the branch bfc-5v7x-payments--T-<n>", "merged into bfc-5v7x-payments (local)", "your checkout, index and branch stay as they are", "it may use only: Bash(bfc:*) Bash(git add:*)"} {
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), want) {
+			t.Errorf("the confirmation lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Switches to") || strings.Contains(out, "checked out") {
+		t.Errorf("the confirmation switches a branch or names a holder that is none:\n%s", out)
 	}
 	golden(t, out)
 }
@@ -364,4 +377,18 @@ func TestImplementQuitWithoutARun(t *testing.T) {
 	tm := openTasks(t, implementTeam(), newFakeImplementer())
 	send(tm, "q")
 	tm.WaitFinished(t, teatest.WithFinalTimeout(waitLimit))
+}
+
+// ADR 0036, #217 AC-3: when a checkout holds the plan branch, the
+// confirmation names that checkout and says the merge waits.
+func TestImplementConfirmationNamesTheCheckoutThatHoldsTheBranch(t *testing.T) {
+	im := newFakeImplementer()
+	im.heldBy = "/home/ana/BeforeCode"
+	tm := openTasks(t, implementTeam(), im)
+	send(tm, "i")
+	waitFor(t, tm, "enter: start")
+	out := strings.Join(strings.Fields(screen(t, tm)), " ")
+	if want := "/home/ana/BeforeCode has bfc-5v7x-payments checked out, so a merge waits"; !strings.Contains(out, want) {
+		t.Errorf("the confirmation lacks %q:\n%s", want, out)
+	}
 }

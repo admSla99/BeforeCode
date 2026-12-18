@@ -5,16 +5,16 @@ bfc-5v7x  Payments via Stri…   plan.md   intent.md   tasks   discussion   chec
                                                                                 
                                                                                 
                                                                                 
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
 Start Claude Code on bfc-5v7x in the background?
+Each open or Paused Task works in a worktree of its own:
+  /repo/.git/beforecode/worktrees/bfc-5v7x/T-<n>
+on the branch bfc-5v7x-payments--T-<n>
+Its commits are merged into bfc-5v7x-payments (local); your checkout, index and
+branch stay as they are.
   claude -p --output-format stream-json --verbose --permission-mode acceptEdits 
-  --allowedTools 'Bash(bfc:*)' 'Bash(git:*)' -- <implementation prompt>
+  --allowedTools 'Bash(bfc:*)' 'Bash(git add:*)' -- <implementation prompt of
+  the Task>
+  it may use only: Bash(bfc:*) Bash(git add:*)
   log: /repo/.git/beforecode/implement/run.log
 Besides the tools above, it may run only the commands allowed in
   /repo/.claude/settings.json (not found)
