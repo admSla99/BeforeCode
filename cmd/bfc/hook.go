@@ -138,7 +138,7 @@ func leavesWorktree(root, cwd, path string) string {
 	rel, err := filepath.Rel(wt, real)
 	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		first, _, _ := strings.Cut(rel, string(filepath.Separator))
-		if first != ".git" && !(caseInsensitiveFS && strings.EqualFold(first, ".git")) {
+		if first != ".git" && (!caseInsensitiveFS || !strings.EqualFold(first, ".git")) {
 			return ""
 		}
 		return fmt.Sprintf("bfc hook pre-tool-use blocks the edit of %s: it resolves to %s, inside the .git of the worktree %s that bfc made for this session; edit files of the worktree outside .git", path, filepath.ToSlash(real), filepath.ToSlash(wt))
