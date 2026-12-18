@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/oklog/ulid/v2"
 
@@ -427,21 +426,5 @@ func TestImplementRunPushesThePlanBranchAndOpensThePullRequest(t *testing.T) {
 	}
 	if got := checkoutOf(t, ana); got != before {
 		t.Errorf("the run changed the developer's checkout:\n%s", got)
-	}
-}
-
-// waitForFile waits until the fake Claude Code has written its arguments,
-// which it does first, before it runs and hangs.
-func waitForFile(t *testing.T, path string) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("claude did not start")
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
