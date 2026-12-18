@@ -436,9 +436,7 @@ func (m PlanDetailScreen) implementLines() []string {
 			lines = append(lines, "  "+m.th.dim.Render(l))
 		}
 		lines = append(lines, truncate("on the branch "+r.Branch+"--T-<n>", m.width))
-		for _, l := range wrap("Its commits are merged into "+r.Branch+" ("+r.BranchKind+"); your checkout, index and branch stay as they are.", m.width) {
-			lines = append(lines, l)
-		}
+		lines = append(lines, wrap("Its commits are merged into "+r.Branch+" ("+r.BranchKind+"); your checkout, index and branch stay as they are.", m.width)...)
 		if r.HeldBy != "" {
 			for _, l := range wrap(r.HeldBy+" has "+r.Branch+" checked out, so a merge waits: the run ends after the first Task, which stays completed until you switch that checkout to another branch.", m.width) {
 				lines = append(lines, m.th.warn.Render(l))
