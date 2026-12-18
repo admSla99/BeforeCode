@@ -61,6 +61,7 @@ func TestParseChangeReviewRefusesWhatContradictsItself(t *testing.T) {
 		"no reviewed commit":                  func(r *ChangeReview) { r.Head = "" },
 		"round 0":                             func(r *ChangeReview) { r.Round = 0 },
 		"an unknown verdict":                  func(r *ChangeReview) { r.Verdict = "maybe" },
+		"a failed review with findings":       func(r *ChangeReview) { r.Verdict = VerdictFailed },
 	} {
 		r := sampleReview()
 		mutate(&r)
