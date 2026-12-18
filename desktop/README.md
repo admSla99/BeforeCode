@@ -2,6 +2,8 @@
 
 The Desktop app reviews plans of a BeforeCode repository (ADR 0027): it opens a clone, lists its plans, shows a plan's Intent and Plan document with an outline, its Discussion (comments, replies, Questions), asks Claude Code about a part of the plan, lets the author submit a draft for review, and approves a plan with an optional note: submit and approve are the only Gates it offers (ADR 0033); withdraw, close and done stay in the TUI and the CLI. It syncs the plans ref with `bfc sync` every 15 s while the window is focused. It reaches plans only by running `bfc … --json`: it runs the `bfc` next to its executable (on macOS also the one beside `bfc-desktop.app`), else the one on `PATH` (ADR 0029).
 
+In the decided design (ADR 0044, #264), the Inbox is the start screen and has one text box for the First mate: each message runs `bfc firstmate -m … --json`, and the app runs `bfc firstmate wake --json` when a repository opens and after each sync that brings changes. The First mate's reply shows under the developer's message when its turn ends; what waits on the developer, a Question, a draft to submit or a plan to approve, is an Inbox item. Closing the window stops a running turn; a runner the First mate started keeps going (ADR 0037).
+
 It is a Wails v3 app with a Svelte + TypeScript frontend, a Go module of its own, built into its own binary `bfc-desktop`. The `bfc` binary does not depend on it.
 
 ## Download and install
