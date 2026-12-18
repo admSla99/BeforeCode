@@ -39,11 +39,24 @@ const HookArgs = "hook pre-tool-use"
 // checks (ADR 0011).
 const HookMatcher = "Edit|Write|MultiEdit|NotebookEdit"
 
+// ShellHookArgs are the arguments of bfc that Claude Code runs as the
+// PreToolUse hook on Bash, the shell gate of the sessions bfc starts
+// (ADR 0042).
+const ShellHookArgs = "hook shell"
+
+// ShellHookMatcher names the Claude Code tool that runs shell commands.
+const ShellHookMatcher = "Bash"
+
 // HookBinary returns the bfc binary that command runs as the PreToolUse
 // hook, such as "bfc" or a quoted path to bfc.exe, and false when command
 // is not bfc's hook.
-func HookBinary(command string) (string, bool) {
-	bin, ok := strings.CutSuffix(strings.TrimSpace(command), " "+HookArgs)
+func HookBinary(command string) (string, bool) { return binaryOf(command, HookArgs) }
+
+// ShellHookBinary is HookBinary for the shell gate.
+func ShellHookBinary(command string) (string, bool) { return binaryOf(command, ShellHookArgs) }
+
+func binaryOf(command, args string) (string, bool) {
+	bin, ok := strings.CutSuffix(strings.TrimSpace(command), " "+args)
 	bin = strings.Trim(strings.TrimSpace(bin), `"'`)
 	if !ok || strings.TrimSuffix(filepath.Base(filepath.FromSlash(bin)), ".exe") != "bfc" {
 		return "", false
@@ -72,6 +85,12 @@ func (h Hook) CoversEdits() bool {
 	return true
 }
 
+// CoversShell reports whether the hook runs for Bash. An empty matcher or
+// "*" runs for every tool.
+func (h Hook) CoversShell() bool {
+	return h.Matcher == "" || h.Matcher == "*" || slices.Contains(strings.Split(h.Matcher, "|"), ShellHookMatcher)
+}
+
 // preToolUse is the part of a PreToolUse entry of the settings that bfc
 // reads.
 type preToolUse struct {
@@ -85,9 +104,10 @@ type hookCommand struct {
 }
 
 // hook returns the entry as bfc's Hook, false when it does not run it.
-func (e preToolUse) hook() (Hook, bool) {
+// binary is HookBinary or ShellHookBinary.
+func (e preToolUse) hook(binary func(string) (string, bool)) (Hook, bool) {
 	for _, h := range e.Hooks {
-		if _, ok := HookBinary(h.Command); ok {
+		if _, ok := binary(h.Command); ok {
 			return Hook{e.Matcher, h.Command}, true
 		}
 	}
@@ -97,7 +117,12 @@ func (e preToolUse) hook() (Hook, bool) {
 // FindHook returns the first PreToolUse entry of the settings in data that
 // runs bfc's hook, false when there is none. It fails when data is not
 // valid JSON.
-func FindHook(data []byte) (Hook, bool, error) {
+func FindHook(data []byte) (Hook, bool, error) { return findHook(data, HookBinary) }
+
+// FindShellHook is FindHook for the shell gate, bfc hook shell.
+func FindShellHook(data []byte) (Hook, bool, error) { return findHook(data, ShellHookBinary) }
+
+func findHook(data []byte, binary func(string) (string, bool)) (Hook, bool, error) {
 	var settings struct {
 		Hooks struct {
 			PreToolUse []preToolUse `json:"PreToolUse"`
@@ -107,7 +132,7 @@ func FindHook(data []byte) (Hook, bool, error) {
 		return Hook{}, false, err
 	}
 	for _, e := range settings.Hooks.PreToolUse {
-		if h, ok := e.hook(); ok {
+		if h, ok := e.hook(binary); ok {
 			return h, true, nil
 		}
 	}
@@ -118,6 +143,7 @@ func FindHook(data []byte) (Hook, bool, error) {
 // for HookMatcher: the hook's command and the permissions.
 type Rules struct {
 	Command string   // the hook, such as "bfc hook pre-tool-use"
+	Shell   string   // the shell gate, such as "bfc hook shell"; empty adds none
 	Allow   []string // permissions.allow, such as "Bash(bfc prime:*)"
 	Deny    []string // permissions.deny
 }
@@ -141,9 +167,16 @@ func MergeSettings(data []byte, r Rules) ([]byte, []Change, error) {
 			return nil, nil, err
 		}
 	}
-	changes, err := mergeHook(&settings, r.Command)
+	changes, err := mergeHook(&settings, hookKind{r.Command, HookBinary, HookMatcher, Hook.CoversEdits})
 	if err != nil {
 		return nil, nil, err
+	}
+	if r.Shell != "" {
+		more, err := mergeHook(&settings, hookKind{r.Shell, ShellHookBinary, ShellHookMatcher, Hook.CoversShell})
+		if err != nil {
+			return nil, nil, err
+		}
+		changes = append(changes, more...)
 	}
 	perms, err := mergePermissions(&settings, r.Allow, r.Deny)
 	if err != nil {
@@ -161,8 +194,19 @@ func MergeSettings(data []byte, r Rules) ([]byte, []Change, error) {
 	return out.Bytes(), changes, nil
 }
 
-// mergeHook makes hooks.PreToolUse run command for HookMatcher.
-func mergeHook(settings *object, command string) ([]Change, error) {
+// hookKind is one of the PreToolUse hooks of bfc: the command that runs it,
+// how to recognise a command that runs it, the tools it is for and whether
+// an entry's matcher covers them.
+type hookKind struct {
+	command string
+	binary  func(string) (string, bool)
+	matcher string
+	covers  func(Hook) bool
+}
+
+// mergeHook makes hooks.PreToolUse run k.command for k.matcher.
+func mergeHook(settings *object, k hookKind) ([]Change, error) {
+	command, matcher := k.command, k.matcher
 	hooks, err := settings.object("hooks")
 	if err != nil {
 		return nil, err
@@ -179,7 +223,7 @@ func mergeHook(settings *object, command string) ([]Change, error) {
 			return false
 		}
 		var ok bool
-		h, ok = e.hook()
+		h, ok = e.hook(k.binary)
 		return ok
 	})
 	switch {
@@ -187,24 +231,24 @@ func mergeHook(settings *object, command string) ([]Change, error) {
 		entry, err := marshal(struct {
 			Matcher string        `json:"matcher"`
 			Hooks   []hookCommand `json:"hooks"`
-		}{HookMatcher, []hookCommand{{"command", command}}})
+		}{matcher, []hookCommand{{"command", command}}})
 		if err != nil {
 			return nil, err
 		}
 		entries = append(entries, entry)
-		change = Change{"added", fmt.Sprintf("hooks.PreToolUse %s for %s", command, HookMatcher)}
+		change = Change{"added", fmt.Sprintf("hooks.PreToolUse %s for %s", command, matcher)}
 	default:
-		if h.CoversEdits() {
+		if k.covers(h) {
 			return nil, nil
 		}
 		entry, err := parseObject(entries[i])
 		if err != nil {
 			return nil, fmt.Errorf("%q is not a JSON object", "hooks.PreToolUse")
 		}
-		matcher, _ := marshal(HookMatcher) // a string always marshals
-		entry.set("matcher", matcher)
+		want, _ := marshal(matcher) // a string always marshals
+		entry.set("matcher", want)
 		entries[i] = entry.marshal()
-		change = Change{"updated", fmt.Sprintf("hooks.PreToolUse %s for %s, was %q", h.Command, HookMatcher, h.Matcher)}
+		change = Change{"updated", fmt.Sprintf("hooks.PreToolUse %s for %s, was %q", h.Command, matcher, h.Matcher)}
 	}
 	hooks.setArray("PreToolUse", entries)
 	settings.set("hooks", hooks.marshal())

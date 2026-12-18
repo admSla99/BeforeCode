@@ -244,6 +244,7 @@ func (su implementSetup) sessionTask(task, dir string) agent.Task {
 	return agent.Task{
 		Prompt:       taskPrompt(su.plan.ShortID, task, core.TaskBranchName(su.branch.name, task), su.branch.name),
 		AllowedTools: implementTools, PermissionMode: implementMode, Model: su.model, Dir: dir,
+		Env: []string{runMark(su.plan.ShortID, task)},
 	}
 }
 

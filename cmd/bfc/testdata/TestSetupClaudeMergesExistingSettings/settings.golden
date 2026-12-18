@@ -59,6 +59,15 @@
             "command": "bfc hook pre-tool-use"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bfc hook shell"
+          }
+        ]
       }
     ]
   },

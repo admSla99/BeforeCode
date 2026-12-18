@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 8). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 9). It works on bytes only.
 package config
 
 import (
@@ -18,7 +18,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 8
+const Version = 9
 
 // The values of check.run (version 5, ADR 0035).
 const (
@@ -88,6 +88,36 @@ type Config struct {
 	// Models is claude.models (version 8, ADR 0041): the models from the
 	// one that runs Tasks to stronger ones. Empty means not set; use Model.
 	Models []string
+	// Allow is gate.allow (version 9, ADR 0042): the command prefixes that
+	// the shell gate lets run without a reviewer model. nil means not set,
+	// an empty list allows nothing; use GateAllow.
+	Allow []string
+	// GateModel is gate.model: the model that judges the other commands.
+	// Empty means not set; use GateReviewer.
+	GateModel string
+}
+
+// DefaultGateAllow is gate.allow when it is not set (ADR 0042): the command
+// prefixes that the shell gate lets run without a reviewer model.
+var DefaultGateAllow = []string{"bfc", "git status", "git diff", "git log", "git show", "git add", "git commit", "go build", "go vet", "go test"}
+
+// GateAllow returns the command prefixes that the shell gate lets run at
+// once: gate.allow, or DefaultGateAllow when it is not set. A repository's
+// own list replaces the default, so an empty list allows nothing.
+func (c Config) GateAllow() []string {
+	if c.Allow == nil {
+		return DefaultGateAllow
+	}
+	return c.Allow
+}
+
+// GateReviewer returns the model that judges the commands outside
+// gate.allow: gate.model, or Model when it is not set.
+func (c Config) GateReviewer() string {
+	if c.GateModel != "" {
+		return c.GateModel
+	}
+	return c.Model()
 }
 
 // Model returns the model that bfc starts Claude Code with: the first of
@@ -162,6 +192,10 @@ type file struct {
 	Done *struct {
 		OnMerge *string `yaml:"on_merge"`
 	} `yaml:"done"`
+	Gate *struct {
+		Allow yaml.Node `yaml:"allow"`
+		Model *string   `yaml:"model"`
+	} `yaml:"gate"`
 }
 
 // Parse reads and validates a config file. Unknown keys are errors.
@@ -203,6 +237,10 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: claude.exempt needs version 7", Path)
 	case f.Claude != nil && f.Claude.Models.Kind != 0 && *f.Version < 8:
 		return Config{}, fmt.Errorf("%s: claude.models needs version 8", Path)
+	case f.Gate != nil && *f.Version < 9:
+		return Config{}, fmt.Errorf("%s: the gate section needs version 9", Path)
+	case f.Gate != nil && f.Gate.Model != nil && strings.TrimSpace(*f.Gate.Model) == "":
+		return Config{}, fmt.Errorf("%s: gate.model must not be empty; leave it out to use the first of claude.models", Path)
 	case f.Done != nil && *f.Version < 6:
 		return Config{}, fmt.Errorf("%s: the done section needs version 6", Path)
 	case f.Done != nil && f.Done.OnMerge != nil && *f.Done.OnMerge != DoneOffer && *f.Done.OnMerge != DoneAuto:
@@ -213,6 +251,10 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, err
 	}
 	models, err := claudeModels(f)
+	if err != nil {
+		return Config{}, err
+	}
+	allow, err := gateAllow(f)
 	if err != nil {
 		return Config{}, err
 	}
@@ -234,6 +276,10 @@ func Parse(data []byte) (Config, error) {
 		c.EnforceOff = f.Claude.Enforce != nil && !*f.Claude.Enforce
 		c.Exempt = exempt
 		c.Models = models
+	}
+	c.Allow = allow
+	if f.Gate != nil && f.Gate.Model != nil {
+		c.GateModel = *f.Gate.Model
 	}
 	c.CheckRequired = required
 	if f.Check != nil && f.Check.Run != nil {
@@ -269,6 +315,29 @@ func exemptPaths(f file) ([]string, error) {
 		return nil, nil
 	}
 	return paths, nil
+}
+
+// gateAllow validates gate.allow of f and returns its entries: nil when it
+// is not set, an empty list when it is set to []. It is read from a node so
+// that a value that is not a list of strings gets an error naming the key.
+func gateAllow(f file) ([]string, error) {
+	if f.Gate == nil || f.Gate.Allow.Kind == 0 {
+		return nil, nil
+	}
+	n := f.Gate.Allow
+	prefixes := []string{}
+	if n.Kind != yaml.SequenceNode || n.Decode(&prefixes) != nil {
+		return nil, fmt.Errorf("%s: gate.allow must be a list of command prefixes", Path)
+	}
+	for i, p := range prefixes {
+		if n.Content[i].ShortTag() != "!!str" {
+			return nil, fmt.Errorf("%s: gate.allow entry %q is not a string; quote it", Path, p)
+		}
+		if strings.TrimSpace(p) == "" {
+			return nil, fmt.Errorf("%s: gate.allow must not have an empty prefix", Path)
+		}
+	}
+	return prefixes, nil
 }
 
 // claudeModels validates claude.models of f and returns its entries, nil
@@ -359,6 +428,23 @@ claude:
 		b.WriteString("  # Models from the one that runs Tasks to stronger ones. Without the list bfc names no model.\n  models:\n")
 		for _, m := range c.Models {
 			fmt.Fprintf(&b, "    - %s\n", quote(m))
+		}
+	}
+	if c.Allow != nil || c.GateModel != "" {
+		b.WriteString("\ngate:\n")
+		if c.Allow != nil {
+			b.WriteString("  # Command prefixes that a session bfc started runs at once. Replaces the default list.\n")
+			if len(c.Allow) == 0 {
+				b.WriteString("  allow: []\n")
+			} else {
+				b.WriteString("  allow:\n")
+				for _, p := range c.Allow {
+					fmt.Fprintf(&b, "    - %s\n", quote(p))
+				}
+			}
+		}
+		if c.GateModel != "" {
+			fmt.Fprintf(&b, "  # The model that judges every other command. Without it, the first of claude.models.\n  model: %s\n", quote(c.GateModel))
 		}
 	}
 	if c.CheckRequired || c.CheckRun != "" {

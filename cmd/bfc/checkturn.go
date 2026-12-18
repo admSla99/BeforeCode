@@ -67,7 +67,7 @@ func newCheckTurn(ctx context.Context, env []string, s *store.Store, v index.Pla
 	}
 	return checkTurn{
 		agent: claude.New(claude.Options{Command: command, Env: env, Unset: []string{agentEnv}}),
-		task:  agent.Task{Prompt: checkPrompt(v.ShortID, pr), AllowedTools: checkTools, Model: model, Dir: loc.Root},
+		task:  agent.Task{Prompt: checkPrompt(v.ShortID, pr), AllowedTools: checkTools, Model: model, Dir: loc.Root, Env: []string{runMark(v.ShortID, "check")}},
 		PR:    pr,
 		Log:   filepath.Join(loc.GitDir, "beforecode", "check", v.ID.String()+"-"+ulid.Make().String()+".log"),
 	}, nil

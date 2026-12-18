@@ -1,0 +1,333 @@
+// Package shellgate reads a shell command line the way the shell gate of
+// ADR 0042 needs: it splits it into its parts, matches them against the
+// prefixes of gate.allow and finds the fixed denials that need only the
+// words of the command. It starts no process and reads no file; the paths a
+// command names and everything that needs git are the caller's.
+//
+// The lexer is conservative: where it cannot tell what the shell would do
+// (a substitution, a variable, a group), it says so with Dynamic and the
+// command never takes the fast path of gate.allow.
+package shellgate
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Part is one simple command of a command line: the words between two
+// separators, with quotes and escapes removed.
+type Part struct{ Words []string }
+
+// Line is a command line split at ;, &, &&, ||, | and newlines.
+type Line struct {
+	Parts []Part
+	// Dynamic is set when a part's words depend on something the lexer does
+	// not evaluate: $(...), backticks, ${...}, $NAME, process substitution,
+	// a group in parentheses or a first word that is not literal.
+	Dynamic bool
+	// Redirect is set when the line redirects output to a file.
+	Redirect bool
+}
+
+// Parse splits command. Single quotes keep everything literal; double
+// quotes keep separators and redirections literal but not substitutions.
+func Parse(command string) Line {
+	var l Line
+	var words []string
+	var word []rune
+	inWord := false
+	flushWord := func() {
+		if inWord {
+			words = append(words, string(word))
+		}
+		word, inWord = nil, false
+	}
+	flushPart := func() {
+		flushWord()
+		if len(words) > 0 {
+			l.Parts = append(l.Parts, Part{words})
+		}
+		words = nil
+	}
+	rs := []rune(command)
+	for i := 0; i < len(rs); i++ {
+		c := rs[i]
+		switch {
+		case c == '\\':
+			if i+1 < len(rs) {
+				i++
+				if rs[i] == '\n' { // a line continuation joins the lines
+					continue
+				}
+				word, inWord = append(word, rs[i]), true
+			}
+		case c == '\'':
+			inWord = true
+			for i++; i < len(rs) && rs[i] != '\''; i++ {
+				word = append(word, rs[i])
+			}
+		case c == '"':
+			inWord = true
+			for i++; i < len(rs) && rs[i] != '"'; i++ {
+				switch {
+				case rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`\n", rs[i+1]):
+					i++
+					if rs[i] != '\n' {
+						word = append(word, rs[i])
+					}
+				case rs[i] == '`' || rs[i] == '$' && expands(rs, i):
+					l.Dynamic = true
+					word = append(word, rs[i])
+				default:
+					word = append(word, rs[i])
+				}
+			}
+		case c == '$' && i+1 < len(rs) && (rs[i+1] == '\'' || rs[i+1] == '"'):
+			// $'...' (ANSI-C quoting) can spell any character, so the words
+			// it makes cannot be trusted; the quotes still delimit them.
+			l.Dynamic = true
+		case c == '`' || c == '$' && expands(rs, i):
+			l.Dynamic = true
+			word, inWord = append(word, c), true
+		case c == '{' && expandsBraces(rs, i):
+			l.Dynamic = true
+			word, inWord = append(word, c), true
+		case c == '(' || c == ')':
+			l.Dynamic = true
+			flushPart()
+		case c == ' ' || c == '\t' || c == '\r':
+			flushWord()
+		case c == '\n' || c == ';':
+			flushPart()
+		case c == '|':
+			flushPart()
+			if i+1 < len(rs) && (rs[i+1] == '|' || rs[i+1] == '&') {
+				i++
+			}
+		case c == '&':
+			switch {
+			case i+1 < len(rs) && rs[i+1] == '&':
+				i++
+				flushPart()
+			case i+1 < len(rs) && rs[i+1] == '>': // &> and &>>: both outputs to a file
+				l.Redirect = true
+				flushWord()
+				i++
+			default:
+				flushPart()
+			}
+		case c == '>':
+			if i+1 < len(rs) && rs[i+1] == '(' { // process substitution
+				l.Dynamic = true
+				continue
+			}
+			// >&2 and 2>&1 duplicate a descriptor; they write no file.
+			if i+2 < len(rs) && rs[i+1] == '&' && (rs[i+2] >= '0' && rs[i+2] <= '9' || rs[i+2] == '-') {
+				flushWord()
+				i += 2
+				continue
+			}
+			l.Redirect = true
+			flushWord()
+			for i+1 < len(rs) && (rs[i+1] == '>' || rs[i+1] == '|') {
+				i++
+			}
+		case c == '<':
+			// Input redirection: the file is a word of its own, so its path
+			// is judged like any other.
+			if i+1 < len(rs) && rs[i+1] == '(' {
+				l.Dynamic = true
+				continue
+			}
+			flushWord()
+			for i+1 < len(rs) && rs[i+1] == '<' {
+				i++
+			}
+		default:
+			word, inWord = append(word, c), true
+		}
+	}
+	flushPart()
+	for _, p := range l.Parts {
+		// The command word must be what it says: no variable and no tilde.
+		if first := p.Words[0]; strings.ContainsAny(first, "$`") {
+			l.Dynamic = true
+		}
+		for _, w := range p.Words {
+			// git diff --output=FILE writes a file like a redirection does.
+			if w == "--output" || strings.HasPrefix(w, "--output=") {
+				l.Redirect = true
+			}
+		}
+	}
+	return l
+}
+
+// expandsBraces reports whether the { at rs[i] opens a brace expansion such
+// as {a,b} or {1..3}: a } before any unquoted blank, with a comma or ..
+// between. Quoted runs are skipped, as the shell expands {"a b",c}.
+func expandsBraces(rs []rune, i int) bool {
+	for j := i + 1; j < len(rs); j++ {
+		switch rs[j] {
+		case '\'', '"': // a quoted run may hold blanks and a }
+			end := j + 1
+			for end < len(rs) && rs[end] != rs[j] {
+				if rs[j] == '"' && rs[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			j = end
+		case '\\':
+			j++
+		case ' ', '\t', '\n', ';', '&', '|':
+			return false
+		case '}':
+			body := string(rs[i+1 : j])
+			return strings.Contains(body, ",") || strings.Contains(body, "..")
+		}
+	}
+	return false
+}
+
+// expands reports whether the $ at rs[i] starts an expansion.
+func expands(rs []rune, i int) bool {
+	if i+1 >= len(rs) {
+		return false
+	}
+	n := rs[i+1]
+	return n == '(' || n == '{' || n == '_' || n >= 'a' && n <= 'z' || n >= 'A' && n <= 'Z' ||
+		n >= '0' && n <= '9' || strings.ContainsRune("@*#?!$-", n)
+}
+
+// Effective returns the words that a part runs. A command wrapped as
+//
+//	bfc evidence run [--rejects] [--task T-n] -- <command>
+//
+// runs <command> (ADR 0039), and that is what the gate judges: with the
+// prefix bfc in gate.allow the wrapper would let any command through. ok is
+// false for a wrapper that is not exactly that form. bfc still runs one
+// without the -- (its argument parser accepts it), so the words from the
+// first word that is not a flag come back, for the fixed denials; ok false
+// keeps such a part off the fast path of gate.allow.
+func (p Part) Effective() (words []string, ok bool) {
+	words, ok = p.Words, true
+	for len(words) >= 3 && commandName(words[0]) == "bfc" && words[1] == "evidence" && words[2] == "run" {
+		inner, i := false, 3
+		for ; i < len(words) && !inner; i++ {
+			switch w := words[i]; {
+			case w == "--":
+				words, inner = words[i+1:], true
+			case w == "--rejects", strings.HasPrefix(w, "--task="), strings.HasPrefix(w, "--rejects="):
+			case w == "--task":
+				i++
+			case strings.HasPrefix(w, "-"):
+				ok = false
+			default:
+				return words[i:], false
+			}
+		}
+		if !inner {
+			return words[min(i, len(words)):], false
+		}
+		if len(words) == 0 {
+			return words, false
+		}
+	}
+	return words, ok
+}
+
+// AllowedBy reports whether every part of the line starts with one of the
+// prefixes, which are matched word by word, and the line has nothing the
+// prefixes cannot vouch for: no substitution and no output redirection. A
+// wrapper of bfc evidence run counts as the command it runs.
+func (l Line) AllowedBy(prefixes []string) bool {
+	if l.Dynamic || l.Redirect {
+		return false
+	}
+	for _, p := range l.Parts {
+		words, ok := p.Effective()
+		if !ok || !slices.ContainsFunc(prefixes, func(prefix string) bool {
+			want := strings.Fields(prefix)
+			return len(want) > 0 && len(words) >= len(want) && slices.Equal(words[:len(want)], want)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// Words returns the words of every command that the line runs, see Commands.
+func (l Line) Words() []string {
+	var all []string
+	for _, c := range l.Commands() {
+		all = append(all, c...)
+	}
+	return all
+}
+
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// shells are the commands whose -c argument is a command line.
+var shells = []string{"sh", "bash", "zsh", "dash", "ksh"}
+
+// Commands returns the words of each command that the line runs, as the
+// fixed denials and the path check must see them: a wrapper of bfc evidence
+// run removed, leading NAME=value, env, command, exec, nohup and time
+// removed, and the string of sh -c and the like read as a line of its own.
+func (l Line) Commands() [][]string { return l.commands(0) }
+
+func (l Line) commands(depth int) [][]string {
+	var out [][]string
+	for _, p := range l.Parts {
+		words, _ := p.Effective()
+		words = stripPrefixes(words)
+		if len(words) == 0 {
+			continue
+		}
+		out = append(out, words)
+		if depth < 3 && slices.Contains(shells, commandName(words[0])) {
+			for i := 1; i+1 < len(words); i++ {
+				if w := words[i]; strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") && strings.HasSuffix(w, "c") {
+					out = append(out, Parse(words[i+1]).commands(depth+1)...)
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// stripPrefixes removes what runs another command without being it.
+func stripPrefixes(words []string) []string {
+	for len(words) > 0 {
+		switch w := words[0]; {
+		case assignment.MatchString(w):
+			words = words[1:]
+		case slices.Contains([]string{"command", "exec", "nohup", "time"}, commandName(w)):
+			words = words[1:]
+		case commandName(w) == "env":
+			words = words[1:]
+			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || assignment.MatchString(words[0])) {
+				skip := 1
+				if words[0] == "-u" || words[0] == "-C" || words[0] == "-S" {
+					skip = 2
+				}
+				words = words[min(skip, len(words)):]
+			}
+		default:
+			return words
+		}
+	}
+	return words
+}
+
+// commandName is the command of word without its directory and .exe.
+func commandName(word string) string {
+	word = strings.ReplaceAll(word, `\`, "/")
+	if i := strings.LastIndex(word, "/"); i >= 0 {
+		word = word[i+1:]
+	}
+	return strings.TrimSuffix(word, ".exe")
+}

@@ -52,6 +52,9 @@ type Task struct {
 	Model string
 	// Dir is the working directory of the agent.
 	Dir string
+	// Env is added, as NAME=value, to the environment of this turn after
+	// the adapter's own.
+	Env []string
 }
 
 // Kind is the type of an Event.

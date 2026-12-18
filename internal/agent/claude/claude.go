@@ -91,7 +91,7 @@ func (Agent) Capabilities() agent.Caps {
 func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error) {
 	cmd := exec.CommandContext(ctx, a.opts.Command, args(t)...)
 	cmd.Dir = t.Dir
-	cmd.Env = a.environ()
+	cmd.Env = append(a.environ(), t.Env...)
 	// A process that ignores the kill, or a child that keeps its output
 	// open, must not hang Run.
 	cmd.WaitDelay = waitDelay
