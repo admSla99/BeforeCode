@@ -161,6 +161,9 @@ func (l *runLock) beat(ctx context.Context, every time.Duration, lost func()) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if ctx.Err() != nil {
+				return
+			}
 			if !l.owns() {
 				lost()
 				return

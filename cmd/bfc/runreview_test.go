@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -155,5 +156,37 @@ func TestRunChecksThePullRequestItOpensUnderAutoCheck(t *testing.T) {
 	}
 	if !strings.Contains(out, "plan check of pull request 7: hi") {
 		t.Errorf("the runner did not say the check's result:\n%s", out)
+	}
+}
+
+// Words: "A failed run releases its Task with a Handoff that names the
+// failure" (AC-4). A Claim written in this clone whose push the remote
+// rejects is still the runner's: the Task is released and the failure is
+// reported, not left claimed with nobody to stop it.
+func TestRunReleasesAClaimThatCouldNotBeShared(t *testing.T) {
+	t.Parallel()
+	ana, _, bare := twoClones(t)
+	commit(t, ana)
+	gitIn(t, ana, "push", "-q", "origin", "HEAD")
+	short, id := approvedTwoTasks(t, ana, "Payments")
+	mustBfc(t, ana, "push")
+	writeFile(t, filepath.Join(ana, ".beforecode", "config.yaml"),
+		"version: 3\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
+	writeFile(t, filepath.Join(bare, "hooks", "pre-receive"), "#!/bin/sh\necho 'no pushes today' >&2\nexit 1\n")
+	if err := os.Chmod(filepath.Join(bare, "hooks", "pre-receive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(filepath.Join(t.TempDir(), "sessions")))
+
+	_, err := bfcIn(t, ana, "run", short)
+
+	if err == nil || !strings.Contains(err.Error(), "T-1") {
+		t.Fatalf("the runner's error = %v, want the failure of T-1", err)
+	}
+	if got := taskStates(t, ana, id); got["T-1"] != core.TaskPaused {
+		t.Errorf("Task states = %v, want T-1 released (Paused)", got)
+	}
+	if _, h := handoffOf(t, ana, id); h.Done || !strings.Contains(h.Note, "could not be shared") {
+		t.Errorf("the Handoff = %+v, want one that names the failure", h)
 	}
 }

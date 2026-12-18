@@ -165,6 +165,37 @@ func (w *implementWork) interrupted(task string) error {
 	return w.ctx.Err()
 }
 
+// claimFailed handles a claimTask that returned an error. The Claim may be
+// written in this clone all the same (its push was rejected, or a stop
+// cancelled it): that Claim is the runner's, so the record keeps it and the
+// Task is released, which a stop then reports as a stop and not a failure.
+func (w *implementWork) claimFailed(v index.Plan, task string, rec taskRecord, cause error) (bool, error) {
+	ctx := context.WithoutCancel(w.ctx)
+	stopped := errors.Is(context.Cause(w.ctx), errStopped)
+	if after, err := loadPlan(ctx, w.s, v.ID); err == nil {
+		ts := after.Status.Tasks[task]
+		me, uerr := currentUser(ctx, w.s)
+		if ts.State == core.TaskClaimed && uerr == nil && ts.Claim.Holder == me && ts.Claim.Event.Time() >= uint64(rec.Claimed.UnixMilli()) {
+			rec.Event = ts.Claim.Event.String()
+			if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
+				return true, err
+			}
+			if stopped {
+				return true, w.interrupted(task)
+			}
+			w.release(task, "The Claim could not be shared: "+cause.Error())
+			w.stop(runFailed, "%s could not be claimed: %v. It is released with a Handoff that names the failure.", task, cause)
+			return true, fmt.Errorf("%s: %w", task, cause)
+		}
+	}
+	w.dir.dropRecord(v.ShortID, task)
+	if stopped {
+		return true, w.interrupted("")
+	}
+	w.stop(runFailed, "%s could not be claimed: %v", task, cause)
+	return true, fmt.Errorf("%s: %w", task, cause)
+}
+
 // worktreeOf returns the worktree bfc made for the Task, if there is one.
 func (w *implementWork) worktreeOf(task string) (store.TaskWorktree, bool, error) {
 	have, err := w.s.TaskWorktrees(w.ctx)
@@ -221,11 +252,12 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		}
 		after, _, err := claimTask(w.ctx, w.cmd, v.ShortID, task)
 		if err != nil {
-			w.dir.dropRecord(v.ShortID, task)
-			w.stop(runFailed, "%s could not be claimed: %v", task, err)
-			return true, fmt.Errorf("%s: %w", task, err)
+			return w.claimFailed(v, task, rec, err)
 		}
 		rec.Event = after.Status.Tasks[task].Claim.Event.String()
+		if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
+			return true, err
+		}
 		w.say("claimed %s: %s", task, firstLine(t.Text))
 	}
 	wt, ok, err := w.worktreeOf(task)
