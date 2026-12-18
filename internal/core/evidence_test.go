@@ -122,3 +122,34 @@ func TestEvidenceLinesWithAShortHash(t *testing.T) {
 		t.Errorf("lines:\n%s", got)
 	}
 }
+
+// A multi-byte character at the cut is kept whole, and only a character cut
+// in half is dropped.
+func TestTrimOutputKeepsWholeLeadingCharacters(t *testing.T) {
+	got := core.TrimOutput(strings.Repeat("€", core.MaxOutputBytes)) // 3 bytes each
+	if len(got) > core.MaxOutputBytes || len(got) < core.MaxOutputBytes-2 || strings.Trim(got, "€") != "" {
+		t.Errorf("got %d bytes", len(got))
+	}
+}
+
+// 41 lines are over the limit of 40, with or without a final newline.
+func TestValidateEvidenceCountsLines(t *testing.T) {
+	forty := strings.TrimSuffix(strings.Repeat("x\n", core.MaxOutputLines), "\n")
+	ok := core.Evidence{Checks: []core.EvidenceCheck{{Command: "x", Result: "failed", Output: forty}}}
+	if err := core.ValidateEvidence(ok); err != nil {
+		t.Errorf("40 lines: %v", err)
+	}
+	over := core.Evidence{Checks: []core.EvidenceCheck{{Command: "x", Result: "failed", Output: forty + "\nx"}}}
+	if err := core.ValidateEvidence(over); err == nil || !strings.Contains(err.Error(), "checks[0].output") {
+		t.Errorf("41 lines: %v", err)
+	}
+}
+
+// The summary for the plan check has the command and result, not the output.
+func TestEvidenceSummaryLeavesOutTheOutput(t *testing.T) {
+	e := core.Evidence{Checks: []core.EvidenceCheck{{Command: "go test", Result: "failed", Output: "FAIL: TestX"}}}
+	got := strings.Join(core.EvidenceSummary(true, e), "\n")
+	if !strings.Contains(got, "failed  go test") || strings.Contains(got, "FAIL: TestX") {
+		t.Errorf("summary:\n%s", got)
+	}
+}

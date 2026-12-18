@@ -81,7 +81,7 @@ func ValidateEvidence(e Evidence) error {
 			return fmt.Errorf("%s.result %q is not passed, failed or unchecked", field, c.Result)
 		case c.Result == CheckUnchecked && (c.Rejects || c.Output != ""):
 			return fmt.Errorf("%s: an unchecked claim has no rejects and no output", field)
-		case strings.Count(c.Output, "\n") > MaxOutputLines || len(c.Output) > MaxOutputBytes:
+		case (c.Output != "" && len(strings.Split(c.Output, "\n")) > MaxOutputLines) || len(c.Output) > MaxOutputBytes:
 			return fmt.Errorf("%s.output is longer than %d lines or %d bytes", field, MaxOutputLines, MaxOutputBytes)
 		}
 	}
@@ -125,7 +125,7 @@ func TrimOutput(out string) string {
 	out = strings.Join(lines, "\n")
 	if len(out) > MaxOutputBytes {
 		out = out[len(out)-MaxOutputBytes:]
-		for !utf8.ValidString(out[:min(4, len(out))]) && len(out) > 0 {
+		for len(out) > 0 && !utf8.RuneStart(out[0]) {
 			out = out[1:]
 		}
 	}

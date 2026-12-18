@@ -319,3 +319,27 @@ func TestPrimeImplementTellsToRunChecksThroughEvidenceRun(t *testing.T) {
 		}
 	}
 }
+
+// #228: the recorded command keeps the argument boundaries, so a pattern with
+// a pipe does not read as a pipeline.
+func TestEvidenceRunRecordsQuotedArguments(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := heldPlan(t)
+	mustBfc(t, dir, "evidence", "run", "--", "git", "var", "-l")
+	mustBfc(t, dir, "evidence", "run", "--", "git", "-c", "alias.x=a|b", "--version")
+	e, _ := handoffEvidenceOf(t, dir, short, "T-1", "--done", "-m", "Done.")
+	if got := e.Checks[1].Command; got != "git -c 'alias.x=a|b' --version" {
+		t.Errorf("command = %q", got)
+	}
+}
+
+// #228 (review): bfc setup does not allow bfc evidence, which runs any
+// command, in the shared settings.
+func TestSetupDoesNotAllowEvidenceRun(t *testing.T) {
+	t.Parallel()
+	for _, c := range agentCommands {
+		if c == "evidence" {
+			t.Error("agentCommands allows bfc evidence")
+		}
+	}
+}

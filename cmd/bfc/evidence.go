@@ -65,10 +65,17 @@ of the command, so a failed check still fails the shell.`,
 	return cmd
 }
 
-// reading is one stored reading of bfc evidence run.
-type reading struct {
-	core.EvidenceCheck
-	Exit int `json:"exit"`
+// commandLine is the command as it is recorded: arguments with a space or a
+// shell character are quoted, so that `-run 'A|B'` does not read as a pipe.
+func commandLine(args []string) string {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = a
+		if a == "" || strings.ContainsAny(a, " \t\n\"'\\|&;<>()$`*?[]{}!#~") {
+			parts[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func runEvidenceRun(cmd *cobra.Command, task string, rejects bool, args []string) error {
@@ -118,9 +125,9 @@ func runEvidenceRun(cmd *cobra.Command, task string, rejects bool, args []string
 	if (exit == 0) == rejects {
 		result = core.CheckFailed
 	}
-	r := reading{EvidenceCheck: core.EvidenceCheck{
-		Command: strings.Join(args, " "), Result: result, Rejects: rejects, Output: core.TrimOutput(tail.String()),
-	}, Exit: exit}
+	r := core.EvidenceCheck{
+		Command: commandLine(args), Result: result, Rejects: rejects, Output: core.TrimOutput(tail.String()),
+	}
 	// The reading's ID is later than the Claim even when this clock runs
 	// behind the Event IDs (ADR 0023), so the Handoff counts it.
 	claim := v.Status.Tasks[task].Claim.Event
@@ -179,7 +186,7 @@ func evidenceDir(ctx context.Context, s *store.Store, shortID, task string) (str
 // files next to it are the Task's files.
 const readingsDir = "readings"
 
-func writeReading(dir string, id ulid.ULID, r reading) error {
+func writeReading(dir string, id ulid.ULID, r core.EvidenceCheck) error {
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -210,11 +217,11 @@ func readingsSince(dir string, claim ulid.ULID) ([]core.EvidenceCheck, error) {
 		if err != nil {
 			return nil, err
 		}
-		var r reading
+		var r core.EvidenceCheck
 		if err := json.Unmarshal(data, &r); err != nil {
 			return nil, fmt.Errorf("reading %s: %w", e.Name(), err)
 		}
-		checks = append(checks, r.EvidenceCheck)
+		checks = append(checks, r)
 	}
 	return checks, nil
 }

@@ -6,6 +6,16 @@ import "strings"
 // tasks tab, without indentation; a completing Handoff without Evidence
 // says so, as one written before ADR 0039 has none.
 func EvidenceLines(done bool, e Evidence) []string {
+	return evidenceLines(done, e, true)
+}
+
+// EvidenceSummary is EvidenceLines without the output of each check, for the
+// prompt of the plan check, which has little room.
+func EvidenceSummary(done bool, e Evidence) []string {
+	return evidenceLines(done, e, false)
+}
+
+func evidenceLines(done bool, e Evidence, withOutput bool) []string {
 	if !e.Recorded() {
 		if done {
 			return []string{"Evidence: none recorded"}
@@ -19,7 +29,7 @@ func EvidenceLines(done bool, e Evidence) []string {
 			what += " (rejects)"
 		}
 		lines = append(lines, "  "+what+"  "+c.Command)
-		if c.Output != "" {
+		if withOutput && c.Output != "" {
 			for _, l := range strings.Split(c.Output, "\n") {
 				lines = append(lines, "    | "+l)
 			}

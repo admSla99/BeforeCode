@@ -14,7 +14,7 @@ Read only.
 
 ### Evidence
 
-What each completed Task recorded in its latest completing Handoff: readings that `bfc evidence run` made, claims nobody checked, what is not done, files kept in the author's clone. Read it at every criterion: a passing reading of a command that exercises the criterion supports `met`; a failed reading, an unchecked claim, a missing reading or a `no checks` reason does not.
+What each completed Task recorded in its latest completing Handoff: readings that `bfc evidence run` made (command and result; `bfc show` has their output), claims nobody checked, what is not done, files kept in the author's clone. Read it at every criterion: a passing reading of a command that exercises the criterion supports `met`; a failed reading, an unchecked claim, a missing reading or a `no checks` reason does not.
 
 No Task is completed with a Handoff.
 
