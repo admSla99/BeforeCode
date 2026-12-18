@@ -60,3 +60,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0042-a-gate-on-shell-commands.md`](adr/0042-a-gate-on-shell-commands.md): the sessions `bfc` starts pass their shell commands through a gate: fixed denials, an allow list, then a reviewer model that fails closed.
 - [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.
 - [`adr/0044-the-first-mate.md`](adr/0044-the-first-mate.md): the First mate, one agent the developer talks to in the Desktop app.
+- [`adr/0045-bfc-completes-the-task-after-the-merge.md`](adr/0045-bfc-completes-the-task-after-the-merge.md): `i` completes a Task only after its commits are merged, so a conflict can release it.

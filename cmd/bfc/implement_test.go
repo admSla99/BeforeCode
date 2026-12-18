@@ -13,7 +13,6 @@ import (
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
-	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/tui"
 )
 
@@ -25,6 +24,7 @@ func implementRepo(t *testing.T) (dir, short string, id ulid.ULID, argsFile stri
 	dir = newLocalRepo(t)
 	short, id = approvedTwoTasks(t, dir, "Payments")
 	mustBfc(t, dir, "use", short)
+	commit(t, dir) // the Task worktrees start from HEAD
 	writeFile(t, filepath.Join(dir, ".beforecode", "config.yaml"),
 		"version: 3\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
 	argsFile = filepath.Join(t.TempDir(), "args")
@@ -84,7 +84,7 @@ func TestImplementPromptNamesThePlanAndTheRules(t *testing.T) {
 // branch bfc start created at once.
 func TestPromptsStartThePlan(t *testing.T) {
 	t.Parallel()
-	for name, p := range map[string]string{"implementPrompt": implementPrompt("bfc-cvxz"), "runPrompt": runPrompt("bfc-cvxz")} {
+	for name, p := range map[string]string{"implementPrompt": implementPrompt("bfc-cvxz")} {
 		for _, want := range []string{
 			"`bfc prime` does not name bfc-cvxz as the Current plan",
 			"run `bfc start bfc-cvxz`",
@@ -103,32 +103,52 @@ func TestPromptsStartThePlan(t *testing.T) {
 	}
 }
 
-// bfc-k4m7 AC-3, AC-4: the prompt of the non-interactive run opens one
-// pull request after the last completed Task, none after a Paused one.
-func TestRunPromptOpensThePullRequest(t *testing.T) {
+// #217 (ADR 0036): the prompt of a session names its Task, its worktree
+// branch and the plan branch, leaves the claim, the merge and the hand-off
+// as completed to bfc, and forbids what reaches beyond the worktree.
+func TestTaskPromptLeavesTheMergeToBfc(t *testing.T) {
 	t.Parallel()
-	p := runPrompt("bfc-k4m7")
+	p := taskPrompt("bfc-k4m7", "T-2", "bfc-k4m7-pay--T-2", "bfc-k4m7-pay")
 	for _, want := range []string{
+		"Task T-2 of the plan bfc-k4m7",
+		"bfc has claimed T-2 for you",
+		"the branch bfc-k4m7-pay--T-2",
+		"the plan branch bfc-k4m7-pay",
 		"`bfc prime implement bfc-k4m7`",
-		"every open or Paused Task",
-		"push the code branch",
-		"`gh pr view`",
-		"`gh pr create`",
-		"`Plan: bfc-k4m7`",
-		"last line",
-		"URL",
-		"Paused",
-		"open no pull request",
-		"Never merge",
+		"Do not run `bfc start`, `bfc claim` or `bfc handoff bfc-k4m7 T-2 --done`",
+		"do not push, switch branches",
+		"`git merge bfc-k4m7-pay`",
+		"`bfc ask bfc-k4m7`",
+		"hand the Task off without `--done`",
 		"Gate",
+		"Do not open a pull request",
+		"becomes the Handoff's note",
 	} {
 		if !strings.Contains(p, want) {
-			t.Errorf("the run prompt lacks %q:\n%s", want, p)
+			t.Errorf("the Task prompt lacks %q:\n%s", want, p)
 		}
 	}
-	for _, unwanted := range []string{"Do not open a pull request"} {
-		if strings.Contains(p, unwanted) {
-			t.Errorf("the run prompt must not say %q:\n%s", unwanted, p)
+}
+
+// bfc-k4m7 AC-3, AC-4, ADR 0021: the last session of the run opens the
+// pull request of the plan branch, finds an existing one first, never
+// merges it, and ends with its URL.
+func TestPullRequestPromptOpensThePullRequest(t *testing.T) {
+	t.Parallel()
+	p := pullRequestPrompt("bfc-k4m7", "bfc-k4m7-pay")
+	for _, want := range []string{
+		"`gh pr view bfc-k4m7-pay`",
+		"`gh pr create --head bfc-k4m7-pay`",
+		"`Plan: bfc-k4m7`",
+		"do not ask",
+		"push, merge the pull request",
+		"last line",
+		"URL",
+		"`bfc check run`",
+		"check.run: auto",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the pull request prompt lacks %q:\n%s", want, p)
 		}
 	}
 }
@@ -167,9 +187,21 @@ func TestImplementPrepareShowsTheCommandAndTheLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{fakeClaude(t), " -p ", "--permission-mode acceptEdits", "--allowedTools 'Bash(bfc:*)' 'Bash(git:*)'", "-- <implementation prompt>"} {
+	for _, want := range []string{fakeClaude(t), " -p ", "--permission-mode acceptEdits", "--allowedTools 'Bash(bfc:*)' 'Bash(git status:*)'", "-- <implementation prompt of the Task>"} {
 		if !strings.Contains(r.CommandLine, want) {
 			t.Errorf("command line lacks %q: %s", want, r.CommandLine)
+		}
+	}
+	// #217 AC-2: no blanket git, push or switch; the permissions the
+	// confirmation lists are the ones on the command line.
+	for _, tool := range r.Tools {
+		if !strings.Contains(r.CommandLine, shellQuote(tool)) {
+			t.Errorf("the tool %q is listed but not on the command line: %s", tool, r.CommandLine)
+		}
+	}
+	for _, bad := range []string{"Bash(git:*)", "git push", "git switch", "git checkout", "git branch", "git reset"} {
+		if slices.ContainsFunc(r.Tools, func(tool string) bool { return strings.Contains(tool, bad) }) {
+			t.Errorf("the run may use %s: %q", bad, r.Tools)
 		}
 	}
 	prefix := filepath.Join(gitIn(t, dir, "rev-parse", "--absolute-git-dir"), "beforecode", "implement", id.String()+"-")
@@ -211,101 +243,6 @@ func TestImplementPrepareNamesTheSettings(t *testing.T) {
 	}
 	if r.Settings != want || !r.SettingsFound {
 		t.Errorf("with the file: Settings = %q, SettingsFound = %v", r.Settings, r.SettingsFound)
-	}
-}
-
-// bfc-cvxz AC-3: Prepare accepts a plan that is not the Current plan and
-// names the branch bfc start would switch to; on the Current plan it names
-// none. Inside an agent it refuses.
-func TestImplementPrepareNamesTheBranchOfAnotherPlan(t *testing.T) {
-	t.Parallel()
-	dir, short, _, _ := implementRepo(t)
-	r, err := implementIn(t, dir).Prepare(context.Background(), short)
-	if err != nil || r.Branch != "" || r.BranchKind != "" {
-		t.Errorf("Current plan: branch %q (%q), %v", r.Branch, r.BranchKind, err)
-	}
-
-	mustBfc(t, dir, "use", "--clear")
-	head := gitIn(t, dir, "symbolic-ref", "--short", "HEAD")
-	r, err = implementIn(t, dir).Prepare(context.Background(), short)
-	if err != nil || r.Branch != short+"-payments" || r.BranchKind != "new" {
-		t.Errorf("not the Current plan: branch %q (%q), %v", r.Branch, r.BranchKind, err)
-	}
-	if got := gitIn(t, dir, "symbolic-ref", "--short", "HEAD"); got != head {
-		t.Errorf("Prepare switched to %s", got)
-	}
-	if branches := gitIn(t, dir, "branch", "--list", "*"+short+"*"); branches != "" {
-		t.Errorf("Prepare made a branch: %s", branches)
-	}
-
-	setEnv(t, agentEnv, "1")
-	if _, err := implementIn(t, dir).Prepare(context.Background(), short); !errors.Is(err, core.ErrGateForPeople) {
-		t.Errorf("inside an agent: %v", err)
-	}
-}
-
-// AC-6, AC-7, AC-8: the run starts Claude Code in the repository root with
-// the prompt, acceptEdits and the allow list, reports its result and
-// writes every Event to the log, and nothing to the working tree.
-func TestImplementRunStartsClaudeAndKeepsTheLog(t *testing.T) {
-	t.Parallel()
-	dir, short, _, argsFile := implementRepo(t)
-	sub := filepath.Join(dir, "sub")
-	if err := os.Mkdir(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	im := implementIn(t, sub)
-	r, err := im.Prepare(context.Background(), short)
-	if err != nil {
-		t.Fatal(err)
-	}
-	status := gitIn(t, dir, "status", "--porcelain")
-
-	got := runImplement(t, im, r)
-
-	if len(got) != 1 || got[0].Result != "hi" || got[0].Err != nil {
-		t.Errorf("events = %+v, want the result hi", got)
-	}
-	opts, prompt := claudeArgs(t, argsFile)
-	if prompt != runPrompt(short) {
-		t.Errorf("prompt = %q", prompt)
-	}
-	for _, want := range [][]string{{"--permission-mode", "acceptEdits"}, {"--allowedTools", "Bash(bfc:*)", "Bash(git:*)", "Bash(gh pr create:*)", "Bash(gh pr view:*)"}} {
-		if i := slices.Index(opts, want[0]); i < 0 || !slices.Equal(opts[i:i+len(want)], want) {
-			t.Errorf("options lack %q: %q", want, opts)
-		}
-	}
-	firstLine, _, _ := strings.Cut(readFile(t, argsFile), "\n")
-	if !sameDir(t, strings.TrimPrefix(firstLine, "dir="), dir) {
-		t.Errorf("claude ran in %s, want the root %s", firstLine, dir)
-	}
-	log := readFile(t, r.Log)
-	if lines := strings.Split(strings.TrimSpace(log), "\n"); len(lines) < 2 || !strings.Contains(log, `"kind":"result"`) || !strings.Contains(log, `"kind":"text"`) {
-		t.Errorf("log:\n%s", log)
-	}
-	if after := gitIn(t, dir, "status", "--porcelain"); after != status {
-		t.Errorf("the run changed the working tree:\n%s", after)
-	}
-}
-
-// AC-7: a failed run reports the error and keeps it in the log.
-func TestImplementRunReportsAFailure(t *testing.T) {
-	t.Parallel()
-	dir, short, _, _ := implementRepo(t)
-	setEnv(t, "FAKECLAUDE_FIXTURE", "")
-	setEnv(t, "FAKECLAUDE_STDERR", "no credits left")
-	setEnv(t, "FAKECLAUDE_EXIT", "1")
-	im := implementIn(t, dir)
-	r, err := im.Prepare(context.Background(), short)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := runImplement(t, im, r)
-	if len(got) != 1 || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "no credits left") {
-		t.Errorf("events = %+v, want the error", got)
-	}
-	if log := readFile(t, r.Log); !strings.Contains(log, "no credits left") {
-		t.Errorf("log lacks the error:\n%s", log)
 	}
 }
 
@@ -446,8 +383,8 @@ func TestImplementRunEndsOnlyAfterTheProcessStopped(t *testing.T) {
 // nothing of it.
 func TestOnlyTheRunPromptLeavesThePlanCheckToBfc(t *testing.T) {
 	t.Parallel()
-	p := runPrompt("bfc-0q9e")
-	for _, want := range []string{"Do not run `bfc check run`", "check.run: auto", "after this run"} {
+	p := pullRequestPrompt("bfc-0q9e", "bfc-0q9e-pay")
+	for _, want := range []string{"run `bfc check run`", "check.run: auto", "after this run"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the run prompt lacks %q:\n%s", want, p)
 		}

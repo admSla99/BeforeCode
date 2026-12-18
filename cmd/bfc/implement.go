@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -20,14 +19,25 @@ import (
 	"github.com/admSla99/BeforeCode/internal/tui"
 )
 
-// implementTools are the tools a non-interactive run may use without
-// asking, on top of the edits that acceptEdits allows and the permissions
-// of the repository's .claude/settings.json (ADR 0020). The gh patterns let
-// the run find or open the plan's pull request (ADR 0021).
-var implementTools = []string{"Bash(bfc:*)", "Bash(git:*)", "Bash(gh pr create:*)", "Bash(gh pr view:*)"}
+// implementTools are the tools a session of `i` may use without asking, on
+// top of the edits that acceptEdits allows inside its worktree and the
+// permissions of the repository's .claude/settings.json (ADR 0036, ADR
+// 0020). They are bfc, and the git commands that read the worktree or
+// commit and merge in it: no push, switch, reset or branch command. docs/
+// design.md lists them too.
+var implementTools = []string{
+	"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+	"Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)",
+}
+
+// pullRequestTools are the tools of the last session of a run, which opens
+// the plan's pull request (ADR 0021): it finds or opens it, and reads the
+// plan and the change.
+var pullRequestTools = []string{"Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(bfc show:*)"}
 
 // implementMode is the permission mode of a non-interactive run: edits
-// pass, other tools need AllowedTools or the repository's permissions.
+// pass, other tools need AllowedTools or the repository's permissions. The
+// run works in a worktree of its own, never in the developer's checkout.
 const implementMode = "acceptEdits"
 
 // implementPrompt is the implementation prompt of the plan that a person
@@ -38,14 +48,35 @@ func implementPrompt(shortID string) string {
 	return promptBody(shortID) + pullRequestEnd(shortID)
 }
 
-// runPrompt is the prompt of a non-interactive run (i). The person's
-// confirmation of the run is their yes to the pull request, so the run
-// opens one when every Task is done (ADR 0021). Its last line is what the
-// TUI shows as the run's result. The TUI starts the plan check after the
-// run, so the run does not (plan bfc-0q9e).
-func runPrompt(shortID string) string {
-	return promptBody(shortID) + pullRequestEnd(shortID) +
-		"Do not run `bfc check run`: under `check.run: auto` bfc starts the plan check itself after this run. " +
+// taskPrompt is the prompt of the session of `i` for one Task (ADR 0036).
+// bfc has claimed the Task and made its worktree, merges the commits into
+// the plan branch and hands the Task off as completed, so that a conflict
+// can release it with a Handoff instead; the session only commits. Its
+// answer is the note of that Handoff.
+func taskPrompt(shortID, task, taskBranch, planBranch string) string {
+	return "Implement the Task " + task + " of the plan " + shortID + " with BeforeCode.\n\n" +
+		"bfc has claimed " + task + " for you and made its worktree, which is your working directory, on the branch " + taskBranch + ", made from the plan branch " + planBranch + ". " +
+		"Work only there. Run `bfc prime implement " + shortID + "` and follow it for " + task + ". " +
+		"Do not run `bfc start`, `bfc claim` or `bfc handoff " + shortID + " " + task + " --done`: bfc hands " + task + " off as completed once it has merged your commits into " + planBranch + ".\n\n" +
+		"Commit your work on " + taskBranch + " with `git add` and `git commit`; do not push, switch branches or change files outside this directory. " +
+		"When a Handoff of " + task + " names merge conflicts, run `git merge " + planBranch + "` here, resolve them and commit.\n\n" +
+		"When the work must depart from plan.md or a decision is missing, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
+		"When a check fails or a decision is missing, hand the Task off without `--done`, so that it is Paused: `bfc handoff " + shortID + " " + task + " -m <note>`, then `bfc push`, and stop there.\n\n" +
+		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. " +
+		"Do not open a pull request: bfc does that after the last Task. " +
+		"End your answer with a short summary of what you did and what you checked: it becomes the Handoff's note."
+}
+
+// pullRequestPrompt is the prompt of the last session of a run: bfc has
+// merged every Task into the plan branch and pushed it. The person's
+// confirmation of the run is their yes to the pull request (ADR 0021).
+// Its last line is what the TUI shows as the run's result.
+func pullRequestPrompt(shortID, branch string) string {
+	return "Every Task of the plan " + shortID + " is merged into the branch " + branch + ", which bfc has pushed. Open its pull request: " +
+		"run `gh pr view " + branch + "` to find one, and when there is none, open one with `gh pr create --head " + branch + "`, following the repository's rules for pull requests, " +
+		"with a line `Plan: " + shortID + "` in its body, so that `bfc check find` finds the plan. " +
+		"The person who started this run asked for the pull request already, so do not ask. " +
+		"Do not edit files, push, merge the pull request or run `bfc check run`: under `check.run: auto` bfc starts the plan check itself after this run. " +
 		"End your answer with one last line that is the pull request's URL, or says why no pull request was opened."
 }
 
@@ -81,8 +112,9 @@ func promptBody(shortID string) string {
 }
 
 // tuiImplement is the Implementer of the TUI (ADR 0020): it runs Claude
-// Code non-interactively on a plan through the agent adapter and
-// keeps the run's output in a log in the clone's git directory.
+// Code non-interactively on each open or Paused Task of a plan, in a
+// worktree of its own (ADR 0036), through the agent adapter, and keeps the
+// run's output in a log in the clone's git directory.
 type tuiImplement struct {
 	cmd *cobra.Command
 }
@@ -92,18 +124,23 @@ var _ tui.Implementer = (*tuiImplement)(nil)
 // Prompt implements tui.Implementer.
 func (im *tuiImplement) Prompt(shortID string) string { return implementPrompt(shortID) }
 
-// implementSetup is what a run needs: the adapter, its Task and the git
-// directory of the clone.
+// implementSetup is what a run needs: the adapter, the plan, the branch its
+// Tasks are merged into and the directories of the clone.
 type implementSetup struct {
 	agent  claude.Agent
-	task   agent.Task
-	plan   ulid.ULID
+	model  string
+	plan   index.Plan
+	root   string // the developer's checkout, where the last session runs
 	gitDir string
 	branch switchBranch
+	// worktrees is the directory beneath which each Task's worktree lies.
+	worktrees string
+	// remote is "" in local mode.
+	remote string
 }
 
 // setup checks that the plan may be implemented now (core.CheckImplement)
-// and builds the run in the repository root.
+// and works out where the run works.
 func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSetup, error) {
 	s, err := openPlans(im.cmd, forReading)
 	if err != nil {
@@ -116,7 +153,12 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err := core.CheckImplement(v.Status, v.Plan, insideAgent(im.cmd) != ""); err != nil {
 		return implementSetup{}, err
 	}
-	branch, err := implementBranch(ctx, s, v)
+	// In local mode there is no remote, as in runStart.
+	remote, err := syncRemote(s, "", false)
+	if err != nil {
+		remote = ""
+	}
+	b, err := planBranch(ctx, s, v, remote)
 	if err != nil {
 		return implementSetup{}, err
 	}
@@ -132,33 +174,45 @@ func (im *tuiImplement) setup(ctx context.Context, shortID string) (implementSet
 	if err != nil {
 		return implementSetup{}, err
 	}
+	probe, err := s.TaskWorktreePath(ctx, v.ShortID, "T-1")
+	if err != nil {
+		return implementSetup{}, err
+	}
 	return implementSetup{
 		agent: claude.New(claude.Options{Command: command, Env: extraEnv(im.cmd)}),
-		task: agent.Task{
-			Prompt: runPrompt(v.ShortID), AllowedTools: implementTools,
-			PermissionMode: implementMode, Model: model, Dir: loc.Root,
-		},
-		plan:   v.ID,
-		gitDir: loc.GitDir,
-		branch: branch,
+		model: model, plan: v, root: loc.Root, gitDir: loc.GitDir,
+		branch:    switchBranch{name: b.name, kindText: b.kindText(remote)},
+		worktrees: path.Dir(probe),
+		remote:    remote,
 	}, nil
 }
 
-// switchBranch is the branch the agent switches to with bfc start, with
-// where it comes from as the screen shows it.
+// switchBranch is a plan branch with where it comes from as the screen
+// shows it.
 type switchBranch struct {
 	name, kindText string
+}
+
+// kindText is where the branch comes from, as the screen says it.
+func (b planBranchRef) kindText(remote string) string {
+	switch b.kind {
+	case localBranch:
+		return "local"
+	case remoteBranch:
+		return "from " + remote
+	}
+	return "new"
 }
 
 // implementBranch returns the branch bfc start would switch to for the
 // plan, or the zero switchBranch when the plan is the Current plan. Unlike
 // bfc start it does not fetch: it goes by what the clone knows. Several
-// branches that carry the Short ID are bfc start's error.
+// branches that carry the Short ID are bfc start's error. The prompt of p
+// names it; the run of i merges into it instead.
 func implementBranch(ctx context.Context, s *store.Store, v index.Plan) (switchBranch, error) {
 	if cur, err := currentPlan(ctx, s); err == nil && cur.ID == v.ID {
 		return switchBranch{}, nil
 	}
-	// In local mode there is no remote, as in runStart.
 	remote, err := syncRemote(s, "", false)
 	if err != nil {
 		remote = ""
@@ -167,14 +221,15 @@ func implementBranch(ctx context.Context, s *store.Store, v index.Plan) (switchB
 	if err != nil {
 		return switchBranch{}, err
 	}
-	kind := "new"
-	switch b.kind {
-	case localBranch:
-		kind = "local"
-	case remoteBranch:
-		kind = "from " + remote
+	return switchBranch{name: b.name, kindText: b.kindText(remote)}, nil
+}
+
+// sessionTask is the agent Task of the session on one Task of the plan.
+func (su implementSetup) sessionTask(task, dir string) agent.Task {
+	return agent.Task{
+		Prompt:       taskPrompt(su.plan.ShortID, task, core.TaskBranchName(su.branch.name, task), su.branch.name),
+		AllowedTools: implementTools, PermissionMode: implementMode, Model: su.model, Dir: dir,
 	}
-	return switchBranch{name: b.name, kindText: kind}, nil
 }
 
 // Prepare implements tui.Implementer. It writes nothing.
@@ -183,32 +238,48 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	if err != nil {
 		return tui.ImplementRun{}, err
 	}
-	line := su.agent.CommandLine(su.task)
+	line := su.agent.CommandLine(su.sessionTask("T-<n>", su.root))
 	shown := make([]string, 0, len(line))
 	for _, a := range line[:len(line)-1] { // the prompt is too long to show
 		shown = append(shown, shellQuote(a))
 	}
-	shown = append(shown, "<implementation prompt>")
+	shown = append(shown, "<implementation prompt of the Task>")
 	// The run may use other commands only when the settings allow them; a
 	// headless run cannot ask (bfc-rw5r). Only whether the file exists is
 	// checked, not what it allows.
-	settings := filepath.Join(filepath.FromSlash(su.task.Dir), filepath.FromSlash(claude.SettingsPath))
+	settings := filepath.Join(filepath.FromSlash(su.root), filepath.FromSlash(claude.SettingsPath))
 	_, statErr := os.Stat(settings)
+	s, err := openPlans(im.cmd, forReading)
+	if err != nil {
+		return tui.ImplementRun{}, err
+	}
+	held, err := s.BranchCheckout(ctx, su.branch.name)
+	if err != nil {
+		return tui.ImplementRun{}, err
+	}
 	return tui.ImplementRun{
 		ShortID:       shortID,
 		CommandLine:   strings.Join(shown, " "),
-		Log:           filepath.Join(su.gitDir, "beforecode", "implement", su.plan.String()+"-"+ulid.Make().String()+".log"),
+		Log:           filepath.Join(su.gitDir, "beforecode", "implement", su.plan.ID.String()+"-"+ulid.Make().String()+".log"),
 		Settings:      settings,
 		SettingsFound: statErr == nil,
 		Branch:        su.branch.name,
 		BranchKind:    su.branch.kindText,
+		Worktrees:     filepath.FromSlash(su.worktrees),
+		Tools:         implementTools,
+		HeldBy:        filepath.FromSlash(held),
 	}, nil
 }
 
-// Run implements tui.Implementer. It checks the plan again, then starts
-// the agent and writes each of its Events as a JSON line to r.Log.
+// Run implements tui.Implementer. It checks the plan again, then works the
+// Tasks one after another (see implementWork.run) and writes each Event of
+// the agent as a JSON line to r.Log.
 func (im *tuiImplement) Run(ctx context.Context, r tui.ImplementRun) (<-chan tui.ImplementEvent, error) {
 	su, err := im.setup(ctx, r.ShortID)
+	if err != nil {
+		return nil, err
+	}
+	s, err := openPlans(im.cmd, forWriting)
 	if err != nil {
 		return nil, err
 	}
@@ -219,31 +290,14 @@ func (im *tuiImplement) Run(ctx context.Context, r tui.ImplementRun) (<-chan tui
 	if err != nil {
 		return nil, err
 	}
-	events, err := su.agent.Run(ctx, su.task)
-	if err != nil {
-		_ = log.Close()
-		return nil, fmt.Errorf("starting %s: %w", su.agent.CommandLine(su.task)[0], err)
-	}
 	out := make(chan tui.ImplementEvent)
 	go func() {
 		defer close(out)
 		defer func() { _ = log.Close() }()
-		var result string
-		var runErr error
-		for e := range events {
-			writeLogLine(log, e)
-			switch e.Kind {
-			case agent.Result:
-				result = e.Text
-			case agent.Error:
-				if runErr == nil {
-					runErr = errors.New(e.Text)
-				}
-			}
-		}
-		last := tui.ImplementEvent{Result: result, Err: runErr}
+		w := &implementWork{ctx: ctx, cmd: im.cmd, s: s, su: su, log: log}
+		result, runErr := w.run()
 		select {
-		case out <- last:
+		case out <- tui.ImplementEvent{Result: result, Err: runErr}:
 		case <-ctx.Done():
 		}
 	}()

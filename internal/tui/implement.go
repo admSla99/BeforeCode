@@ -33,10 +33,20 @@ type ImplementRun struct {
 	// command line are allowed; SettingsFound says whether it exists.
 	Settings      string
 	SettingsFound bool
-	// Branch and BranchKind are the branch the run switches to first, as
-	// in PlanDetail.ImplementBranch; "" on the Current plan.
+	// Branch and BranchKind are the plan branch the run merges the Tasks'
+	// commits into, and where it comes from ("new", "local" or "from
+	// origin"). The run never switches the developer's checkout to it.
 	Branch     string
 	BranchKind string
+	// Worktrees is the directory that holds a worktree for each Task, as
+	// <Worktrees>/T-<n>, on the branch <Branch>--T-<n>.
+	Worktrees string
+	// Tools are the tools the session may use without asking, besides the
+	// edits inside its worktree.
+	Tools []string
+	// HeldBy is the checkout that has Branch checked out, "" when none has:
+	// the merge of a Task waits while one does.
+	HeldBy string
 }
 
 // ImplementEvent is what the TUI learns of a run: the agent's result text,

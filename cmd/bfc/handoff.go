@@ -68,55 +68,25 @@ func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool)
 	if err != nil {
 		return err
 	}
-	if err := core.CheckWritable(v.Status); err != nil {
-		return err
-	}
-	actor, err := currentUser(ctx, s)
+	h, eventID, err := handoffTask(ctx, cmd, s, v, task, note, done, insideAgent(cmd))
 	if err != nil {
 		return err
 	}
-	if err := core.CheckHandoff(v.Status, v.Plan, task, actor); err != nil {
-		return err
-	}
-	now := time.Now()
-	ids, err := eventIDs(ctx, s, v.ID, now)
-	if err != nil {
-		return err
-	}
-	h := core.Handoff{
-		ID: ids.Next(), Author: actor, At: now, Agent: insideAgent(cmd),
-		Task: task, Done: done, Note: note,
-	}
-	e := core.Event{
-		ID: ids.Next(), Type: core.Released, Plan: v.ID,
-		Author: actor, At: now, Agent: h.Agent, Task: task, Handoff: h.ID.String(),
-	}
-	if done {
-		e.Type = core.Completed
-	}
-	data := core.EncodeHandoff(h)
-	files := map[string][]byte{
-		core.HandoffPath(v.ID, h.ID):                              data,
-		core.PlanDir(v.ID) + "/events/" + e.ID.String() + ".yaml": core.EncodeEvent(e),
-	}
-	if _, err := s.Write(ctx, fmt.Sprintf("bfc handoff %s %s", v.ShortID, task), files); err != nil {
-		return err
-	}
-	afterWrite(ctx)
-	if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
-		return err
-	}
-	stored, err := core.ParseHandoff(h.ID, data)
+	stored, err := core.ParseHandoff(h.ID, core.EncodeHandoff(h))
 	if err != nil {
 		return err
 	}
 	if asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
-		return enc.Encode(toHandoffJSON(v, stored, e.ID.String()))
+		return enc.Encode(toHandoffJSON(v, stored, eventID.String()))
 	}
 	out := cmd.OutOrStdout()
-	report(out, string(e.Type), fmt.Sprintf("%s of %s with Handoff %s", task, v.ShortID, h.ID))
+	verb := core.Released
+	if done {
+		verb = core.Completed
+	}
+	report(out, string(verb), fmt.Sprintf("%s of %s with Handoff %s", task, v.ShortID, h.ID))
 	_, err = fmt.Fprintln(out, "\nNext: bfc push shares it, so the next one sees the note.")
 	return err
 }
@@ -266,4 +236,49 @@ func writeHandoff(b *strings.Builder, h core.Handoff, prefix string) {
 	for _, line := range strings.Split(h.Note, "\n") {
 		b.WriteString(strings.TrimRight("    "+line, " ") + "\n")
 	}
+}
+
+// handoffTask writes the Handoff of task and, in the same commit, its
+// completed (done) or released Event as the git author, with agent as the
+// harness that did the work, "" for a person. It is the write of bfc
+// handoff and of the run of the TUI, which hands a Task off for its agent.
+func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v index.Plan, task, note string, done bool, agent string) (core.Handoff, ulid.ULID, error) {
+	if err := core.CheckWritable(v.Status); err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
+	actor, err := currentUser(ctx, s)
+	if err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
+	if err := core.CheckHandoff(v.Status, v.Plan, task, actor); err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
+	now := time.Now()
+	ids, err := eventIDs(ctx, s, v.ID, now)
+	if err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
+	h := core.Handoff{
+		ID: ids.Next(), Author: actor, At: now, Agent: agent,
+		Task: task, Done: done, Note: note,
+	}
+	e := core.Event{
+		ID: ids.Next(), Type: core.Released, Plan: v.ID,
+		Author: actor, At: now, Agent: h.Agent, Task: task, Handoff: h.ID.String(),
+	}
+	if done {
+		e.Type = core.Completed
+	}
+	files := map[string][]byte{
+		core.HandoffPath(v.ID, h.ID):                              core.EncodeHandoff(h),
+		core.PlanDir(v.ID) + "/events/" + e.ID.String() + ".yaml": core.EncodeEvent(e),
+	}
+	if _, err := s.Write(ctx, fmt.Sprintf("bfc handoff %s %s", v.ShortID, task), files); err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
+	afterWrite(ctx)
+	if err := checkCounted(ctx, s, v.ID, v.ShortID, e.ID); err != nil {
+		return core.Handoff{}, ulid.ULID{}, err
+	}
+	return h, e.ID, nil
 }
