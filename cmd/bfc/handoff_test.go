@@ -85,7 +85,7 @@ func TestHandoffCompletesATask(t *testing.T) {
 		Event string      `json:"event"`
 		By    core.Person `json:"author"`
 	}
-	out := mustStdin(t, dir, "Done; tests in charge_test.go.\n", "handoff", short, "T-1", "--done", "--json")
+	out := mustStdin(t, dir, "Done; tests in charge_test.go.\n", "handoff", short, "T-1", "--done", "--no-checks", "no check ran", "--json")
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, out)
 	}

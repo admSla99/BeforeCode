@@ -487,7 +487,7 @@ func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, pl
 	if err != nil {
 		return err
 	}
-	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, claude.Name); err != nil {
+	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, claude.Name, handoffFlags{noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
 		return err
 	}
 	if set, err := syncSettings(s); err != nil || set.local {

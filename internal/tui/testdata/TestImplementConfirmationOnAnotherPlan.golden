@@ -4,7 +4,6 @@ bfc-5v7x  Payments via Stri…   plan.md   intent.md   tasks   discussion   chec
   T-3  paused  Peter  Remove the old provider  · Half done.                     
                                                                                 
                                                                                 
-                                                                                
 Start Claude Code on bfc-5v7x in the background?
 Each open or Paused Task works in a worktree of its own:
   /repo/.git/beforecode/worktrees/bfc-5v7x/T-<n>
@@ -16,7 +15,8 @@ and branch stay as they are.
   the Task>
   it may use only: Bash(bfc:*) Bash(git add:*)
   log: /repo/.git/beforecode/implement/run.log
-Besides the tools above, it may run only the commands allowed in
+It may run any command through bfc evidence run. Besides the tools
+above, it may run only the commands allowed in
   /repo/.claude/settings.json
 When every Task is done, it opens a pull request.
 (enter: start, esc: cancel)

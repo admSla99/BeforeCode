@@ -208,6 +208,9 @@ type HandoffRow struct {
 	By   string // the author, with the harness when an agent wrote it
 	Done bool   // completed; released otherwise
 	Note string
+	// Evidence is the Evidence of the Handoff as bfc show prints it, one
+	// line each; nil for a released Handoff without any.
+	Evidence []string
 }
 
 // Doc names one of the two documents of a Plan.

@@ -192,7 +192,7 @@ func TestHandoffCountsWhenThePlansEventsLieInTheFuture(t *testing.T) {
 	futureEvent(t, dir, id, core.Event{Type: core.Claimed, Author: adaP, Task: "T-1"})
 
 	from := time.Now()
-	mustBfc(t, dir, "handoff", short, "T-1", "--done", "-m", "Added the client.")
+	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "no check ran", "-m", "Added the client.")
 	newestOf(t, dir, id, core.Completed, from, time.Now())
 
 	if _, tasks := shownState(t, dir, short); tasks["T-1"] != "completed" {

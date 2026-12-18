@@ -91,9 +91,9 @@ func TestChecksAfterARunWaitForEveryTask(t *testing.T) {
 		t.Errorf("with T-1 in progress: pending %v, gh calls %q", prs, ghCalls(t, log))
 	}
 
-	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done")
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done", "--no-checks", "no check ran")
 	mustBfc(t, dir, "claim", short, "T-2")
-	mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done")
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done", "--no-checks", "no check ran")
 	prs, err = ch.Pending(ctx, short)
 	if err != nil {
 		t.Fatal(err)

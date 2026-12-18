@@ -59,8 +59,8 @@ func TestDoctorReportsACompletedTaskOnlyOnceItIsInThePlanBranch(t *testing.T) {
 		gitIn(t, w, "add", "work.txt")
 		gitIn(t, w, "commit", "-q", "-m", "work")
 	}
-	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done")
-	mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done")
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done", "--no-checks", "no check ran")
+	mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done", "--no-checks", "no check ran")
 
 	out, _ := bfcIn(t, dir, "doctor")
 	wantDoctor(t, out, "ok", "worktrees")

@@ -238,7 +238,7 @@ func TestImplementConfirmation(t *testing.T) {
 		t.Errorf("the confirmation does not say that the run opens a pull request:\n%s", out)
 	}
 	// bfc-rw5r AC-1, AC-3: the settings warning shows before enter, in 80x24.
-	if !strings.Contains(out, "Besides the tools above, it may run only the commands allowed in") ||
+	if !strings.Contains(out, "above, it may run only the commands allowed in") ||
 		!strings.Contains(out, "/repo/.claude/settings.json") {
 		t.Errorf("the confirmation does not name the settings:\n%s", out)
 	}

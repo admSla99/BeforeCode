@@ -22,6 +22,9 @@ type Handoff struct {
 	Task   string
 	Done   bool
 	Note   string // Markdown
+	// Evidence is what a completing Handoff records about its Task (ADR
+	// 0039); empty for a Handoff written before it.
+	Evidence Evidence
 }
 
 // HandoffPath is the file of the Handoff of the plan with ULID plan.
@@ -30,11 +33,12 @@ func HandoffPath(plan, handoff ulid.ULID) string {
 }
 
 type handoffFile struct {
-	Author Person    `yaml:"author"`
-	At     time.Time `yaml:"at"`
-	Agent  string    `yaml:"agent,omitempty"`
-	Task   string    `yaml:"task"`
-	Done   bool      `yaml:"done"`
+	Author   Person    `yaml:"author"`
+	At       time.Time `yaml:"at"`
+	Agent    string    `yaml:"agent,omitempty"`
+	Task     string    `yaml:"task"`
+	Done     bool      `yaml:"done"`
+	Evidence `yaml:",inline"`
 }
 
 // EncodeHandoff returns the file content of h, with LF line endings.
@@ -43,7 +47,7 @@ func EncodeHandoff(h Handoff) []byte {
 	b.WriteString("---\n")
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
-	err := enc.Encode(handoffFile{Author: h.Author, At: h.At.UTC().Truncate(time.Second), Agent: h.Agent, Task: h.Task, Done: h.Done})
+	err := enc.Encode(handoffFile{Author: h.Author, At: h.At.UTC().Truncate(time.Second), Agent: h.Agent, Task: h.Task, Done: h.Done, Evidence: h.Evidence})
 	if err != nil {
 		panic(err) // plain strings and a bool always encode
 	}
@@ -74,5 +78,5 @@ func ParseHandoff(id ulid.ULID, data []byte) (Handoff, error) {
 	case note == "":
 		return fail(errors.New("the note is empty"))
 	}
-	return Handoff{ID: id, Author: f.Author, At: f.At, Agent: f.Agent, Task: f.Task, Done: f.Done, Note: note}, nil
+	return Handoff{ID: id, Author: f.Author, At: f.At, Agent: f.Agent, Task: f.Task, Done: f.Done, Note: note, Evidence: f.Evidence}, nil
 }

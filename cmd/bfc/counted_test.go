@@ -64,7 +64,9 @@ func TestAWriteWhoseEventIsSkippedFails(t *testing.T) {
 			mustBfc(t, dir, "approve", short)
 			as(t, dir, adaP)
 			mustBfc(t, dir, "claim", short, "T-1")
-		}, args: func(s string) []string { return []string{"handoff", s, "T-1", "--done", "-m", "Added the client."} }},
+		}, args: func(s string) []string {
+			return []string{"handoff", s, "T-1", "--done", "--no-checks", "no check ran", "-m", "Added the client."}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
