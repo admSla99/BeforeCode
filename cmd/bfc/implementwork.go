@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/agent"
@@ -15,71 +20,152 @@ import (
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
-// implementWork is one run of `i` on a plan (ADR 0036): it takes each open
-// or Paused Task in the order of plan.md, runs a session on it in the
-// Task's worktree, merges the Task's commits into the plan branch in memory
-// and removes the worktree. A Task that cannot go on, because it was
-// Paused, conflicts or waits for the plan branch, ends the run; the next
-// run takes up from the worktrees and Handoffs. After the last Task the
-// plan branch is pushed and one more session opens the pull request
-// (ADR 0021).
+// errStopped is the cause of a plan's context when bfc run stop asked for
+// its sessions to end.
+var errStopped = errors.New("stopped with bfc run stop")
+
+// implementWork is the runner's work on one plan (ADR 0037, ADR 0036): it
+// takes each Task of plan.md in order, one at a time, runs a session on it
+// in the Task's worktree, merges the Task's commits into the plan branch in
+// memory and removes the worktree. A Task that cannot go on, because it was
+// Paused, conflicts, waits for the plan branch or is claimed elsewhere, ends
+// the work on the plan; the next run takes up from the worktrees, the
+// session records and the Handoffs. After the last Task the plan branch is
+// pushed and one more session opens the pull request (ADR 0021).
 type implementWork struct {
-	ctx   context.Context
-	cmd   *cobra.Command
-	s     *store.Store
-	su    implementSetup
+	ctx context.Context
+	cmd *cobra.Command
+	s   *store.Store
+	su  implementSetup
+	dir runDir
+	// out gets each line of the result as it is said; nil prints nothing.
+	out   io.Writer
 	log   *os.File
 	lines []string
+	// end is the state the work on the plan ended in, with the line that
+	// says why.
+	end    string
+	endMsg string
 }
 
-// say adds a line to the run's result, which the tasks tab shows, and to
-// its log.
+// useLog makes the log of the next lines <Short ID>/<name>.log.
+func (w *implementWork) useLog(name string) error {
+	if err := os.MkdirAll(w.dir.plan(w.su.plan.ShortID), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(w.dir.plan(w.su.plan.ShortID), name+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	w.closeLog()
+	w.log = f
+	return nil
+}
+
+func (w *implementWork) closeLog() {
+	if w.log != nil {
+		_ = w.log.Close()
+		w.log = nil
+	}
+}
+
+// say adds a line to the run's result and to its log.
 func (w *implementWork) say(format string, a ...any) {
 	line := fmt.Sprintf(format, a...)
 	w.lines = append(w.lines, line)
-	writeLogLine(w.log, agent.Event{Kind: "bfc", Text: line})
+	if w.log != nil {
+		writeLogLine(w.log, agent.Event{Kind: "bfc", Text: line})
+	}
+	if w.out != nil {
+		_, _ = fmt.Fprintln(w.out, line)
+	}
 }
 
 func (w *implementWork) summary() string { return strings.Join(w.lines, "\n") }
 
-// run works the Tasks of the plan and returns the result of the run: one
-// line for each step, the last the pull request's URL or why the run
-// stopped.
-func (w *implementWork) run() (string, error) {
+// stop ends the work on the plan in state, with the line that says why.
+func (w *implementWork) stop(state, format string, a ...any) {
+	w.end, w.endMsg = state, fmt.Sprintf(format, a...)
+	w.say("%s", w.endMsg)
+}
+
+// nextKind says what the runner does with the plan next.
+type nextKind int
+
+const (
+	nextNone    nextKind = iota // every Task is completed
+	nextRun                     // claim an open or Paused Task
+	nextResume                  // continue a Task this runner claimed
+	nextBlocked                 // a Task runs elsewhere
+)
+
+// next returns the first Task of plan.md, in its order, that is not
+// completed. A Task claimed by someone else, or in another clone, blocks
+// the ones below it: they may build on it.
+func (w *implementWork) next(v index.Plan) (core.TaskView, nextKind) {
+	for _, t := range core.TaskViews(v.Status, v.Plan) {
+		switch {
+		case t.State == core.TaskCompleted:
+		case t.State.Free():
+			return t, nextRun
+		default:
+			if _, ours := w.dir.readRecord(v.ShortID, t.ID); ours {
+				return t, nextResume
+			}
+			return t, nextBlocked
+		}
+	}
+	return core.TaskView{}, nextNone
+}
+
+// run works the Tasks of the plan until none is left to run. It returns the
+// error that ended it, nil when the plan is finished or waits (see end).
+func (w *implementWork) run() error {
 	for {
 		if err := w.ctx.Err(); err != nil {
-			return w.summary(), err
+			return w.interrupted("")
 		}
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
 		if err != nil {
-			return w.summary(), err
+			return err
 		}
 		if !core.HasWork(v.Status.State) {
-			break
+			w.stop(runIdle, "%s is %s: nothing to run.", v.ShortID, v.Status.State)
+			return nil
 		}
 		if stop, err := w.mergeCompleted(v); err != nil || stop {
-			return w.summary(), err
+			return err
 		}
-		next, ok := firstFree(v)
-		if !ok {
-			break
+		t, kind := w.next(v)
+		switch kind {
+		case nextNone:
+			return w.finish()
+		case nextBlocked:
+			w.stop(runIdle, "%s is claimed by %s, not by this runner: it runs elsewhere, and its holder releases it with bfc handoff.", t.ID, t.Holder.Email)
+			return nil
 		}
-		if stop, err := w.runTask(v, next); err != nil || stop {
-			return w.summary(), err
+		if stop, err := w.runTask(v, t, kind == nextResume); err != nil || stop {
+			return err
 		}
 	}
-	return w.finish()
 }
 
-// firstFree returns the first Task of plan.md, in its order, that is open
-// or Paused.
-func firstFree(v index.Plan) (core.TaskView, bool) {
-	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		if t.State.Free() {
-			return t, true
+// interrupted ends the work when the context ended while a Task was claimed
+// (task) or between Tasks (""). A stop releases the Task with a Handoff that
+// says so; any other end, such as the runner's own interrupt, keeps the
+// Claim and the session, so that the next run continues them (ADR 0037).
+func (w *implementWork) interrupted(task string) error {
+	if errors.Is(context.Cause(w.ctx), errStopped) {
+		if task != "" {
+			w.release(task, "The run was stopped with bfc run stop; its worktree and branch stay.")
 		}
+		w.stop(runStopped, "%s was stopped with bfc run stop.", w.su.plan.ShortID)
+		return nil
 	}
-	return core.TaskView{}, false
+	if task != "" {
+		w.say("%s is interrupted; `bfc run %s` continues it in the same worktree.", task, w.su.plan.ShortID)
+	}
+	return w.ctx.Err()
 }
 
 // worktreeOf returns the worktree bfc made for the Task, if there is one.
@@ -118,14 +204,21 @@ func (w *implementWork) mergeCompleted(v index.Plan) (stop bool, err error) {
 	return false, nil
 }
 
-// runTask claims the Task, runs a session on it in its worktree and
-// finishes it by what the session left.
-func (w *implementWork) runTask(v index.Plan, t core.TaskView) (stop bool, err error) {
+// runTask claims the Task (or, when resuming, takes up the Claim this runner
+// made), runs a session on it in its worktree and finishes it by what the
+// session left.
+func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (stop bool, err error) {
 	task := t.ID
-	if _, _, err := claimTask(w.ctx, w.cmd, v.ShortID, task); err != nil {
+	if err := w.useLog(task); err != nil {
 		return true, err
 	}
-	w.say("claimed %s: %s", task, firstLine(t.Text))
+	if !resuming {
+		if _, _, err := claimTask(w.ctx, w.cmd, v.ShortID, task); err != nil {
+			w.stop(runFailed, "%s could not be claimed: %v", task, err)
+			return true, fmt.Errorf("%s: %w", task, err)
+		}
+		w.say("claimed %s: %s", task, firstLine(t.Text))
+	}
 	wt, ok, err := w.worktreeOf(task)
 	if err != nil {
 		return true, err
@@ -134,14 +227,49 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView) (stop bool, err e
 		out := worktreeJSON{Plan: v.ID.String(), ShortID: v.ShortID, Task: task}
 		if err := addWorktree(w.cmd, w.s, v, &out); err != nil {
 			w.release(task, "bfc could not make the worktree of "+task+": "+err.Error())
+			w.stop(runFailed, "%s: no worktree: %v", task, err)
 			return true, err
 		}
 		wt = store.TaskWorktree{Path: out.Path, ShortID: v.ShortID, Task: task, Branch: out.Branch}
 	}
+	rec, have := w.dir.readRecord(v.ShortID, task)
+	if !resuming || !have {
+		rec = taskRecord{Claimed: time.Now().UTC()}
+	}
+	rec.Worktree = wt.Path
+	if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
+		return true, err
+	}
 	w.say("%s works in %s on %s", task, osPath(wt.Path), wt.Branch)
-	result, sessErr := w.session(w.su.sessionTask(task, wt.Path))
+
+	st := w.su.sessionTask(task, wt.Path)
+	var result string
+	var sessErr error
+	started := false
+	if resuming && rec.Session != "" {
+		resume := st
+		resume.Session, resume.Prompt = rec.Session, resumePrompt(v.ShortID, task)
+		w.say("%s resumes the session %s", task, rec.Session)
+		var failed bool
+		result, failed, sessErr = w.session(resume, task)
+		started = !failed
+		if failed {
+			w.say("%s could not resume it (%v); starting a new session with its Handoffs.", task, sessErr)
+			sessErr = nil
+			rec.Session = ""
+			_ = w.dir.writeRecord(v.ShortID, task, rec)
+		}
+	}
+	if !started {
+		st.Prompt = w.retryPrompt(st.Prompt, task)
+		result, _, sessErr = w.session(st, task)
+	}
+	if w.ctx.Err() != nil {
+		return true, w.interrupted(task)
+	}
 	if sessErr != nil {
 		w.release(task, "The session ended with an error: "+sessErr.Error()+". Its worktree "+osPath(wt.Path)+" stays.")
+		w.stop(runFailed, "%s failed: %v. It is released with a Handoff that names the failure, and the run of %s stops.", task, sessErr, v.ShortID)
 		return true, fmt.Errorf("%s: %w", task, sessErr)
 	}
 	after, err := loadPlan(w.ctx, w.s, v.ID)
@@ -150,7 +278,8 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView) (stop bool, err e
 	}
 	switch state := after.Status.Tasks[task].State; state {
 	case core.TaskPaused:
-		w.say("%s is Paused: its session handed it off without --done. Its worktree %s stays; bfc show %s has the Handoff.", task, osPath(wt.Path), v.ShortID)
+		w.dir.dropRecord(v.ShortID, task)
+		w.stop(runStopped, "%s is Paused: its session handed it off without --done. Its worktree %s stays; bfc show %s has the Handoff.", task, osPath(wt.Path), v.ShortID)
 		return true, nil
 	case core.TaskClaimed:
 		return w.mergeAndHandOff(task, wt, true, result)
@@ -161,27 +290,71 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView) (stop bool, err e
 	}
 }
 
+// resumePrompt is what a resumed session is told: it kept its conversation,
+// so it needs only to carry on.
+func resumePrompt(shortID, task string) string {
+	return "This session was interrupted before " + task + " of the plan " + shortID + " was finished. " +
+		"Continue where you left off with the same rules: check `git status` and `git log` in this worktree, finish " + task + ", " +
+		"and commit. End your answer with a short summary of what you did and what you checked."
+}
+
+// retryPrompt adds to the prompt of a new session the Handoffs the Task
+// already has, so that a session that starts again knows what an earlier one
+// did and why it stopped.
+func (w *implementWork) retryPrompt(prompt, task string) string {
+	hs, err := readHandoffs(w.ctx, w.s, w.su.plan.ID)
+	if err != nil {
+		return prompt
+	}
+	var notes []string
+	for _, h := range hs {
+		if h.Task == task {
+			notes = append(notes, "- "+strings.ReplaceAll(strings.TrimSpace(h.Note), "\n", "\n  "))
+		}
+	}
+	if len(notes) == 0 {
+		return prompt
+	}
+	return prompt + "\n\nEarlier sessions on " + task + " left these Handoffs, oldest first; the conversation that wrote them is gone, and the worktree holds what they did:\n" + strings.Join(notes, "\n")
+}
+
 // session runs one agent Task and returns its final answer, writing every
-// Event to the log.
-func (w *implementWork) session(t agent.Task) (string, error) {
+// Event to the log. For a Task of the plan (task not empty) it keeps the
+// session ID as soon as the agent names it, for a later resume. resumeFailed
+// says that a resumed session failed before it did anything, so that the
+// caller may start a new one; the error is then why.
+func (w *implementWork) session(t agent.Task, task string) (result string, resumeFailed bool, err error) {
 	events, err := w.su.agent.Run(w.ctx, t)
 	if err != nil {
-		return "", fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)
+		return "", false, fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)
 	}
-	var result string
 	var runErr error
+	acted, kept := false, t.Session
 	for e := range events {
-		writeLogLine(w.log, e)
+		if w.log != nil {
+			writeLogLine(w.log, e)
+		}
+		if e.Session != "" && e.Session != kept && task != "" {
+			kept = e.Session
+			if rec, ok := w.dir.readRecord(w.su.plan.ShortID, task); ok {
+				rec.Session = kept
+				_ = w.dir.writeRecord(w.su.plan.ShortID, task, rec)
+			}
+		}
 		switch e.Kind {
+		case agent.Text, agent.ToolUse:
+			acted = true
 		case agent.Result:
 			result = e.Text
 		case agent.Error:
 			if runErr == nil {
-				runErr = fmt.Errorf("%s", e.Text)
+				runErr = fmt.Errorf("%s", firstLine(e.Text))
 			}
 		}
 	}
-	return result, runErr
+	// Only a resume that failed before the agent did anything starts a new
+	// session; otherwise its work would be done twice.
+	return result, t.Session != "" && runErr != nil && !acted && w.ctx.Err() == nil, runErr
 }
 
 // mergeAndHandOff merges the commits of the Task's worktree into the plan
@@ -194,7 +367,7 @@ func (w *implementWork) session(t agent.Task) (string, error) {
 func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, claimed bool, note string) (stop bool, err error) {
 	plan, where := w.su.branch.name, osPath(wt.Path)
 	stuck := func(why, say string) (bool, error) {
-		w.say("%s", say)
+		w.stop(runStopped, "%s", say)
 		if claimed {
 			w.release(task, why)
 		}
@@ -206,7 +379,7 @@ func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, clai
 	}
 	if changes {
 		return stuck("The session left uncommitted changes in "+where+"; commit them, then run it again.",
-			task+" has uncommitted changes in "+where+": commit or discard them, then press i again.")
+			task+" has uncommitted changes in "+where+": commit or discard them, then run bfc run "+w.su.plan.ShortID+" again.")
 	}
 	if claimed {
 		if empty, err := w.s.IsAncestor(w.ctx, "refs/heads/"+wt.Branch, "refs/heads/"+plan); err != nil {
@@ -237,7 +410,8 @@ func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, clai
 				return true, err
 			}
 		}
-		w.say("%s is completed but not merged: %s has %s checked out. Switch it to another branch, then press i again.", task, osPath(res.HeldBy), plan)
+		w.dir.dropRecord(w.su.plan.ShortID, task)
+		w.stop(runIdle, "%s is completed but not merged: %s has %s checked out. Switch it to another branch, then run bfc run %s again.", task, osPath(res.HeldBy), plan, w.su.plan.ShortID)
 		return true, nil
 	case len(res.Conflicts) > 0:
 		files := strings.Join(res.Conflicts, ", ")
@@ -252,6 +426,7 @@ func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, clai
 	if _, err := w.s.RemoveTaskWorktree(w.ctx, wt); err != nil {
 		return true, err
 	}
+	w.dir.dropRecord(w.su.plan.ShortID, task)
 	w.say("%s merged into %s", task, plan)
 	return false, nil
 }
@@ -259,21 +434,28 @@ func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, clai
 // handoff hands the Task off as the git author for its session, completed
 // when done, else released and Paused, and shares it.
 func (w *implementWork) handoff(task, note string, done bool) error {
-	ctx := context.WithoutCancel(w.ctx)
-	v, err := loadPlan(ctx, w.s, w.su.plan.ID)
-	if err != nil {
-		return err
-	}
 	if strings.TrimSpace(note) == "" {
 		note = "Implemented in a worktree and merged into " + w.su.branch.name + "; the session gave no summary."
 	}
-	if _, _, err := handoffTask(ctx, w.cmd, w.s, v, task, note, done, claude.Name); err != nil {
+	return handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, note, done)
+}
+
+// handoffAndShare writes the Handoff of a Task as the git author, for the
+// runner and for bfc run stop, and pushes it. It ignores a cancelled ctx: a
+// stop must still release what it stopped.
+func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, plan ulid.ULID, task, note string, done bool) error {
+	ctx = context.WithoutCancel(ctx)
+	v, err := loadPlan(ctx, s, plan)
+	if err != nil {
 		return err
 	}
-	if set, err := syncSettings(w.s); err != nil || set.local {
+	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, claude.Name); err != nil {
 		return err
-	} else if _, err := w.s.Push(ctx, set.remote); err != nil {
-		return fmt.Errorf("the Handoff of %s is written in this clone but not shared; run bfc push to share it: %w", task, syncError(w.cmd, w.s, err))
+	}
+	if set, err := syncSettings(s); err != nil || set.local {
+		return err
+	} else if _, err := s.Push(ctx, set.remote); err != nil {
+		return fmt.Errorf("the Handoff of %s is written in this clone but not shared; run bfc push to share it: %w", task, syncError(cmd, s, err))
 	}
 	return nil
 }
@@ -282,6 +464,7 @@ func (w *implementWork) handoff(task, note string, done bool) error {
 // reason in its Handoff. A failure to do that is logged, not returned: the
 // caller is already reporting the reason.
 func (w *implementWork) release(task, why string) {
+	w.dir.dropRecord(w.su.plan.ShortID, task)
 	if err := w.handoff(task, why, false); err != nil {
 		w.say("%s could not be released: %v", task, err)
 	}
@@ -290,35 +473,45 @@ func (w *implementWork) release(task, why string) {
 // finish ends a run that has no Task left to take: when every Task is
 // completed and merged, it pushes the plan branch and has one more session
 // open the pull request.
-func (w *implementWork) finish() (string, error) {
+func (w *implementWork) finish() error {
 	v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
 	if err != nil {
-		return w.summary(), err
+		return err
 	}
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
 		if t.State != core.TaskCompleted {
-			w.say("%s is %s, so no pull request is opened.", t.ID, t.State)
-			return w.summary(), nil
+			w.stop(runIdle, "%s is %s, so no pull request is opened.", t.ID, t.State)
+			return nil
 		}
 	}
 	plan := w.su.branch.name
 	if w.su.remote == "" {
+		w.end, w.endMsg = runFinished, "every Task is merged into "+plan
 		w.say("Every Task is merged into %s. Sync is off, so it is not pushed and no pull request is opened.", plan)
-		return w.summary(), nil
+		return nil
+	}
+	if err := w.useLog("pull-request"); err != nil {
+		return err
 	}
 	if err := w.s.PushBranch(w.ctx, w.su.remote, plan); err != nil {
-		return w.summary(), fmt.Errorf("pushing %s: %w", plan, err)
+		w.stop(runFailed, "pushing %s failed: %v", plan, err)
+		return fmt.Errorf("pushing %s: %w", plan, err)
 	}
 	w.say("pushed %s to %s", plan, w.su.remote)
-	result, err := w.session(agent.Task{
+	result, _, err := w.session(agent.Task{
 		Prompt: pullRequestPrompt(v.ShortID, plan), AllowedTools: pullRequestTools,
 		Model: w.su.model, Dir: w.su.root,
-	})
-	if err != nil {
-		return w.summary(), fmt.Errorf("opening the pull request: %w", err)
+	}, "")
+	if w.ctx.Err() != nil {
+		return w.interrupted("")
 	}
+	if err != nil {
+		w.stop(runFailed, "opening the pull request failed: %v", err)
+		return fmt.Errorf("opening the pull request: %w", err)
+	}
+	w.end, w.endMsg = runFinished, lastLine(result)
 	w.say("%s", lastLine(result))
-	return w.summary(), nil
+	return nil
 }
 
 // osPath returns a path with forward slashes as the system spells it.

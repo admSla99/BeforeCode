@@ -8,12 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
-
-	"github.com/admSla99/BeforeCode/internal/tui"
 )
 
 // implementRepo returns a repository with an approved plan of two Tasks
@@ -39,20 +36,6 @@ func implementIn(t *testing.T, dir string) *tuiImplement {
 	cmd := &cobra.Command{}
 	cmd.SetContext(inPlace(t, dir))
 	return &tuiImplement{cmd: cmd}
-}
-
-// runImplement runs r to its end and returns its events.
-func runImplement(t *testing.T, im *tuiImplement, r tui.ImplementRun) []tui.ImplementEvent {
-	t.Helper()
-	ch, err := im.Run(context.Background(), r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []tui.ImplementEvent
-	for e := range ch {
-		out = append(out, e)
-	}
-	return out
 }
 
 // AC-4: the prompt names the plan and the rules of the work.
@@ -182,7 +165,7 @@ func TestImplementPromptOpensThePullRequest(t *testing.T) {
 // AC-6: the confirmation shows the whole command line and the log.
 func TestImplementPrepareShowsTheCommandAndTheLog(t *testing.T) {
 	t.Parallel()
-	dir, short, id, _ := implementRepo(t)
+	dir, short, _, _ := implementRepo(t)
 	r, err := implementIn(t, dir).Prepare(context.Background(), short)
 	if err != nil {
 		t.Fatal(err)
@@ -204,9 +187,8 @@ func TestImplementPrepareShowsTheCommandAndTheLog(t *testing.T) {
 			t.Errorf("the run may use %s: %q", bad, r.Tools)
 		}
 	}
-	prefix := filepath.Join(gitIn(t, dir, "rev-parse", "--absolute-git-dir"), "beforecode", "implement", id.String()+"-")
-	if !strings.HasPrefix(r.Log, prefix) || !strings.HasSuffix(r.Log, ".log") {
-		t.Errorf("log %s, want %s<ULID>.log", r.Log, prefix)
+	if want := filepath.Join(gitIn(t, dir, "rev-parse", "--absolute-git-dir"), "beforecode", "run", short, "T-<n>.log"); r.Log != want {
+		t.Errorf("log %s, want %s", r.Log, want)
 	}
 }
 
@@ -330,51 +312,6 @@ func TestDetailNamesTheRemotesBranchWithoutFetching(t *testing.T) {
 	d, err = reviewAdapter(t, ben).Detail(ctx, short)
 	if err != nil || !d.CanImplement || d.ImplementBranch != branch || d.ImplementBranchKind != "from origin" {
 		t.Errorf("after a fetch: CanImplement %v, branch %q (%q), %v", d.CanImplement, d.ImplementBranch, d.ImplementBranchKind, err)
-	}
-}
-
-// AC-9: cancelling a run stops the claude process, and the run's channel
-// closes only once the process has ended, which is what the TUI waits for
-// before it quits.
-func TestImplementRunEndsOnlyAfterTheProcessStopped(t *testing.T) {
-	t.Parallel()
-	dir, short, _, argsFile := implementRepo(t)
-	setEnv(t, "FAKECLAUDE_HANG", "1")
-	im := implementIn(t, dir)
-	r, err := im.Prepare(context.Background(), short)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	ch, err := im.Run(ctx, r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The fake writes its arguments first: then it runs, and hangs.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(argsFile); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("claude did not start")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	cancel()
-	done := make(chan struct{})
-	go func() {
-		for range ch {
-		}
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("the run did not end after the cancel")
-	}
-	if log := readFile(t, r.Log); !strings.Contains(log, "stopped") {
-		t.Errorf("the log does not say the run was stopped:\n%s", log)
 	}
 }
 

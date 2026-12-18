@@ -66,12 +66,7 @@ func TestImplementRunsOnTheFirstModel(t *testing.T) {
 	for _, c := range []struct{ models, want string }{{"[sonnet, opus]", "sonnet"}, {"", ""}} {
 		dir, short, _, argsFile := implementRepo(t)
 		modelsConfig(t, dir, c.models)
-		im := implementIn(t, dir)
-		r, err := im.Prepare(context.Background(), short)
-		if err != nil {
-			t.Fatal(err)
-		}
-		runImplement(t, im, r)
+		prepareAndRun(t, dir, short)
 		opts, _ := claudeArgs(t, argsFile)
 		if got := modelOf(opts); got != c.want {
 			t.Errorf("models %q: i ran on %q, want %q (%q)", c.models, got, c.want, opts)
