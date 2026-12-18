@@ -305,6 +305,11 @@ func TestPrimeCheckPrintsTheEvidence(t *testing.T) {
 			t.Errorf("bfc prime check lacks %q:\n%s", want, out)
 		}
 	}
+	// The check prompt has little room: only the command and result of a
+	// reading, never its output.
+	if strings.Contains(out, "| git version") {
+		t.Errorf("bfc prime check prints the output of a reading:\n%s", out)
+	}
 }
 
 // #228: bfc prime implement tells the agent to run its checks through
@@ -328,6 +333,9 @@ func TestEvidenceRunRecordsQuotedArguments(t *testing.T) {
 	mustBfc(t, dir, "evidence", "run", "--", "git", "var", "-l")
 	mustBfc(t, dir, "evidence", "run", "--", "git", "-c", "alias.x=a|b", "--version")
 	e, _ := handoffEvidenceOf(t, dir, short, "T-1", "--done", "-m", "Done.")
+	if got := e.Checks[0].Command; got != "git var -l" {
+		t.Errorf("first command = %q", got)
+	}
 	if got := e.Checks[1].Command; got != "git -c 'alias.x=a|b' --version" {
 		t.Errorf("command = %q", got)
 	}

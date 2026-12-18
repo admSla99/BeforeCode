@@ -64,7 +64,7 @@ type checkView struct {
 // completing Handoff, for the check to read at every acceptance criterion.
 func writeEvidence(b *strings.Builder, v checkView) {
 	b.WriteString("\n### Evidence\n\n")
-	b.WriteString("What each completed Task recorded in its latest completing Handoff: readings that `bfc evidence run` made (command and result; `bfc show` has their output), claims nobody checked, what is not done, files kept in the author's clone. Read it at every criterion: a passing reading of a command that exercises the criterion supports `met`; a failed reading, an unchecked claim, a missing reading or a `no checks` reason does not.\n\n")
+	b.WriteString("What each completed Task recorded in its latest completing Handoff: readings that `bfc evidence run` made (command and result), claims nobody checked, what is not done, files kept in the author's clone. Read it at every criterion: a passing reading of a command that exercises the criterion supports `met`; a failed reading, an unchecked claim, a missing reading or a `no checks` reason does not.\n\n")
 	if v.HandoffsUnread != "" {
 		b.WriteString("The Handoffs cannot be read: " + v.HandoffsUnread + "\n")
 	}
