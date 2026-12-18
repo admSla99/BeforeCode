@@ -167,11 +167,12 @@ func (w *implementWork) interrupted(task string) error {
 
 // claimFailed handles a claimTask that returned an error. The Claim may be
 // written in this clone all the same (its push was rejected, or a stop
-// cancelled it): that Claim is the runner's, so the record keeps it and the
-// Task is released, which a stop then reports as a stop and not a failure.
+// cancelled it): that Claim is the runner's, so the record keeps it. A run
+// that was ended (a stop, an interrupt, a lost lock) goes the way interrupted
+// says; any other failure releases the Task with a Handoff that names it.
 func (w *implementWork) claimFailed(v index.Plan, task string, rec taskRecord, cause error) (bool, error) {
 	ctx := context.WithoutCancel(w.ctx)
-	stopped := errors.Is(context.Cause(w.ctx), errStopped)
+	ended := w.ctx.Err() != nil
 	if after, err := loadPlan(ctx, w.s, v.ID); err == nil {
 		ts := after.Status.Tasks[task]
 		me, uerr := currentUser(ctx, w.s)
@@ -180,7 +181,7 @@ func (w *implementWork) claimFailed(v index.Plan, task string, rec taskRecord, c
 			if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
 				return true, err
 			}
-			if stopped {
+			if ended {
 				return true, w.interrupted(task)
 			}
 			w.release(task, "The Claim could not be shared: "+cause.Error())
@@ -189,7 +190,7 @@ func (w *implementWork) claimFailed(v index.Plan, task string, rec taskRecord, c
 		}
 	}
 	w.dir.dropRecord(v.ShortID, task)
-	if stopped {
+	if ended {
 		return true, w.interrupted("")
 	}
 	w.stop(runFailed, "%s could not be claimed: %v", task, cause)
