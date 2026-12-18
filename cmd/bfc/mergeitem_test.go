@@ -97,8 +97,12 @@ func TestNoMergeUntilTheWorkIsReady(t *testing.T) {
 		name  string
 		setup func(t *testing.T, dir, short string, id ulid.ULID) []fakePR
 	}{
-		{"merged pull request", func(t *testing.T, dir, short string, id ulid.ULID) []fakePR { return []fakePR{mergedPR(short, 12, "MERGED")} }},
-		{"closed pull request", func(t *testing.T, dir, short string, id ulid.ULID) []fakePR { return []fakePR{mergedPR(short, 12, "CLOSED")} }},
+		{"merged pull request", func(t *testing.T, dir, short string, id ulid.ULID) []fakePR {
+			return []fakePR{mergedPR(short, 12, "MERGED")}
+		}},
+		{"closed pull request", func(t *testing.T, dir, short string, id ulid.ULID) []fakePR {
+			return []fakePR{mergedPR(short, 12, "CLOSED")}
+		}},
 		{"pull request of another plan", func(t *testing.T, dir, short string, id ulid.ULID) []fakePR {
 			return []fakePR{mergedPR("bfc-none", 12, "OPEN")}
 		}},
