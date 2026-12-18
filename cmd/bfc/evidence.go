@@ -139,7 +139,7 @@ func runEvidenceRun(cmd *cobra.Command, task string, rejects bool, args []string
 	if rejects {
 		what += " (rejects)"
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "evidence: %s for %s of %s: %s\n", what, task, v.ShortID, r.Command)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "evidence: %s for %s of %s: %s\n", what, task, v.ShortID, r.Command)
 	if exit != 0 {
 		return &exitCodeError{code: exit, err: fmt.Errorf("the command exited with status %d", exit)}
 	}
@@ -247,7 +247,7 @@ func evidenceFiles(dir string) ([]core.EvidenceFile, error) {
 		}
 		h := sha256.New()
 		_, err = io.Copy(h, f)
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			return nil, err
 		}
