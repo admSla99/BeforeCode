@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
+
+	"github.com/admSla99/BeforeCode/internal/index"
 )
 
 // This file is what the runner (ADR 0037) keeps in the clone's git
@@ -27,6 +29,7 @@ import (
 //	<Short ID>/stop         asks the runner to stop the plan's sessions
 //	<Short ID>/T-<n>.json   the session of a Task, and its worktree
 //	<Short ID>/T-<n>.log    the whole output of the Task's sessions
+//	<Short ID>/pull-request.log  the session that opens the pull request
 
 // runDirName is where the runner keeps its files, beneath the git common
 // directory.
@@ -72,9 +75,10 @@ type lockRecord struct {
 
 // runLock is the lock a runner holds.
 type runLock struct {
-	dir   runDir
-	token string
-	pid   int
+	dir      runDir
+	token    string
+	pid      int
+	stopBeat context.CancelFunc
 }
 
 // errLockLost cancels a runner whose lock another runner took over.
@@ -167,8 +171,18 @@ func (l *runLock) beat(ctx context.Context, every time.Duration, lost func()) {
 	}
 }
 
+// keepAlive starts the heartbeat of the lock. release ends it, so that the
+// beat of a lock given up never judges the next lock this runner takes.
+func (l *runLock) keepAlive(ctx context.Context, every time.Duration, lost func()) {
+	ctx, l.stopBeat = context.WithCancel(ctx)
+	go l.beat(ctx, every, lost)
+}
+
 // release removes the lock when it is still this runner's.
 func (l *runLock) release() {
+	if l.stopBeat != nil {
+		l.stopBeat()
+	}
 	if l.owns() {
 		_ = os.Remove(l.dir.lock())
 	}
@@ -260,6 +274,10 @@ func (d runDir) stateShorts() []string {
 // to resume and the worktree it works in. Its existence is also how the
 // runner knows the Claim is its own: it runs only the Claims it made.
 type taskRecord struct {
+	// Event is the ID of the Claim the runner made. A record outlives a
+	// Claim released by hand, so it vouches only for the Claim it names;
+	// it is empty between the write before the Claim and learning the Claim.
+	Event    string    `json:"event,omitempty"`
 	Session  string    `json:"session,omitempty"`
 	Worktree string    `json:"worktree"`
 	Claimed  time.Time `json:"claimed"`
@@ -286,6 +304,16 @@ func (d runDir) writeRecord(short, task string, rec taskRecord) error {
 		return err
 	}
 	return os.WriteFile(d.taskRecord(short, task), data, 0o600)
+}
+
+// ours says whether the Claim on task in v is one this runner made: a record
+// of the Task exists and names the Claim that holds it.
+func (d runDir) ours(v index.Plan, task string) (taskRecord, bool) {
+	rec, ok := d.readRecord(v.ShortID, task)
+	if !ok {
+		return rec, false
+	}
+	return rec, rec.Event == "" || rec.Event == v.Status.Tasks[task].Claim.Event.String()
 }
 
 func (d runDir) dropRecord(short, task string) { _ = os.Remove(d.taskRecord(short, task)) }

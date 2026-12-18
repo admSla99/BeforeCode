@@ -39,9 +39,8 @@ type implementWork struct {
 	su  implementSetup
 	dir runDir
 	// out gets each line of the result as it is said; nil prints nothing.
-	out   io.Writer
-	log   *os.File
-	lines []string
+	out io.Writer
+	log *os.File
 	// end is the state the work on the plan ended in, with the line that
 	// says why.
 	end    string
@@ -69,10 +68,10 @@ func (w *implementWork) closeLog() {
 	}
 }
 
-// say adds a line to the run's result and to its log.
+// say adds a line to the log of the Task being worked and to the runner's
+// output.
 func (w *implementWork) say(format string, a ...any) {
 	line := fmt.Sprintf(format, a...)
-	w.lines = append(w.lines, line)
 	if w.log != nil {
 		writeLogLine(w.log, agent.Event{Kind: "bfc", Text: line})
 	}
@@ -80,8 +79,6 @@ func (w *implementWork) say(format string, a ...any) {
 		_, _ = fmt.Fprintln(w.out, line)
 	}
 }
-
-func (w *implementWork) summary() string { return strings.Join(w.lines, "\n") }
 
 // stop ends the work on the plan in state, with the line that says why.
 func (w *implementWork) stop(state, format string, a ...any) {
@@ -109,7 +106,7 @@ func (w *implementWork) next(v index.Plan) (core.TaskView, nextKind) {
 		case t.State.Free():
 			return t, nextRun
 		default:
-			if _, ours := w.dir.readRecord(v.ShortID, t.ID); ours {
+			if _, ours := w.dir.ours(v, t.ID); ours {
 				return t, nextResume
 			}
 			return t, nextBlocked
@@ -212,11 +209,23 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	if err := w.useLog(task); err != nil {
 		return true, err
 	}
+	rec, have := w.dir.readRecord(v.ShortID, task)
+	if !resuming || !have {
+		rec = taskRecord{Claimed: time.Now().UTC()}
+	}
 	if !resuming {
-		if _, _, err := claimTask(w.ctx, w.cmd, v.ShortID, task); err != nil {
+		// The record comes first: a crash after the Claim must leave a Claim
+		// that bfc run stop still knows as this runner's.
+		if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
+			return true, err
+		}
+		after, _, err := claimTask(w.ctx, w.cmd, v.ShortID, task)
+		if err != nil {
+			w.dir.dropRecord(v.ShortID, task)
 			w.stop(runFailed, "%s could not be claimed: %v", task, err)
 			return true, fmt.Errorf("%s: %w", task, err)
 		}
+		rec.Event = after.Status.Tasks[task].Claim.Event.String()
 		w.say("claimed %s: %s", task, firstLine(t.Text))
 	}
 	wt, ok, err := w.worktreeOf(task)
@@ -231,10 +240,6 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 			return true, err
 		}
 		wt = store.TaskWorktree{Path: out.Path, ShortID: v.ShortID, Task: task, Branch: out.Branch}
-	}
-	rec, have := w.dir.readRecord(v.ShortID, task)
-	if !resuming || !have {
-		rec = taskRecord{Claimed: time.Now().UTC()}
 	}
 	rec.Worktree = wt.Path
 	if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
@@ -464,10 +469,11 @@ func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, pl
 // reason in its Handoff. A failure to do that is logged, not returned: the
 // caller is already reporting the reason.
 func (w *implementWork) release(task, why string) {
-	w.dir.dropRecord(w.su.plan.ShortID, task)
 	if err := w.handoff(task, why, false); err != nil {
 		w.say("%s could not be released: %v", task, err)
+		return
 	}
+	w.dir.dropRecord(w.su.plan.ShortID, task)
 }
 
 // finish ends a run that has no Task left to take: when every Task is
@@ -511,7 +517,44 @@ func (w *implementWork) finish() error {
 	}
 	w.end, w.endMsg = runFinished, lastLine(result)
 	w.say("%s", lastLine(result))
+	w.autoCheck()
 	return nil
+}
+
+// autoCheck runs the plan check of the pull requests the run opened when the
+// config says check.run: auto (ADR 0035). This is the point where the pull
+// requests exist; a check that cannot run is said, and does not fail a plan
+// whose Tasks are all merged.
+func (w *implementWork) autoCheck() {
+	cfg, _, err := readConfig(w.s)
+	if err != nil || !cfg.AutoCheck() {
+		return
+	}
+	env := extraEnv(w.cmd)
+	v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
+	if err != nil {
+		w.say("the plan check was not started: %v", err)
+		return
+	}
+	prs, err := pendingChecks(w.ctx, env, w.s, v)
+	if err != nil {
+		w.say("the plan check was not started: %v", err)
+		return
+	}
+	for _, pr := range prs {
+		turn, err := newCheckTurn(w.ctx, env, w.s, v, pr)
+		if err != nil {
+			w.say("the plan check of pull request %d was not started: %v", pr, err)
+			continue
+		}
+		w.say("plan check of pull request %d, log %s", pr, turn.Log)
+		result, err := turn.run(w.ctx, nil)
+		if err != nil {
+			w.say("the plan check of pull request %d failed: %v", pr, err)
+			continue
+		}
+		w.say("plan check of pull request %d: %s", pr, lastLine(result))
+	}
 }
 
 // osPath returns a path with forward slashes as the system spells it.

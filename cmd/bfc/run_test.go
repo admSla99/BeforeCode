@@ -513,8 +513,17 @@ func TestRunStatusListsPlansAndTasks(t *testing.T) {
 		t.Errorf("T-2 = %+v", t2)
 	}
 	text, err := bfcIn(t, dir, "run", "status")
-	if err != nil || !strings.Contains(text, "runner: not running") || !strings.Contains(text, short) || !strings.Contains(text, "running") {
-		t.Errorf("status text: %v\n%s", err, text)
+	if err != nil || !strings.Contains(text, "runner: not running") || !strings.Contains(text, short) {
+		t.Fatalf("status text: %v\n%s", err, text)
+	}
+	var row string
+	for _, l := range strings.Split(text, "\n") {
+		if strings.Contains(l, "T-1") {
+			row = l
+		}
+	}
+	if !strings.Contains(row, "claimed") || !strings.Contains(row, "running") {
+		t.Errorf("the T-1 row of the status text = %q, want it claimed and running", row)
 	}
 }
 
@@ -550,6 +559,9 @@ func TestRunBackgroundStartsADetachedRunner(t *testing.T) {
 	t.Parallel()
 	dir, short, id, _, _ := implementedRepo(t)
 	setEnv(t, "FAKECLAUDE_HANG", "1")
+	// A failure before the stop below must not leave a detached runner whose
+	// session hangs for good.
+	t.Cleanup(func() { _, _ = bfcIn(t, dir, "run", "stop", short) })
 	root := newRootCmd("dev")
 	var out strings.Builder
 	root.SetOut(&out)

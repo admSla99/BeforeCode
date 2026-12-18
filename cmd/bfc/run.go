@@ -71,22 +71,15 @@ func runRun(cmd *cobra.Command, query string, background bool) error {
 // startRunner makes sure a runner works on the plan without waiting for it:
 // it hands the plan to the runner that is alive, or starts a detached one.
 func startRunner(cmd *cobra.Command, d runDir, short string) (string, error) {
-	for range 3 {
-		handed, line, err := handOverTo(d, short)
-		if err != nil {
-			return "", err
-		}
-		if handed {
-			return line, nil
-		}
-		// A runner that ends between the check and the hand-over never
-		// reads it, so a plan nobody could take is started here instead.
-		if err := spawnRunner(cmd, d, short); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("started a runner in the background for %s; its output is in %s, and bfc run status lists what it does.", short, d.runnerLog()), nil
+	handed, line, err := handOverTo(d, short)
+	if err != nil || handed {
+		return line, err
 	}
-	return "", errors.New("could not start a runner: the runner of this clone keeps ending; try again")
+	// No runner is alive, or the one that was ended before it read the plan.
+	if err := spawnRunner(cmd, d, short); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("started a runner in the background for %s; its output is in %s, and bfc run status lists what it does.", short, d.runnerLog()), nil
 }
 
 // handOverTo gives the plan to the runner that is alive, if one is. It
@@ -163,16 +156,15 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 	}
 	rctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go func() { lock.beat(rctx, heartbeat, func() { cancel(errLockLost) }) }()
+	lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
 
 	var errs []error
-	queue := []string{short}
 	d.clearStop(short)
+	d.unqueue(short)
+	queue := append([]string{short}, d.queued()...)
 	for {
 		for len(queue) > 0 {
 			next := queue[0]
-			queue = queue[1:]
-			d.unqueue(next)
 			if err := runPlan(rctx, cmd, d, next, out); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", next, err))
 			}
@@ -180,7 +172,12 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 				lock.release()
 				return errors.Join(append(errs, context.Cause(rctx))...)
 			}
-			queue = append(queue, d.queued()...)
+			// A plan handed over while it ran is the plan just worked: its
+			// failure or stop is what the person was told, not a reason to
+			// claim its Tasks again. The queue is read from disk, where a
+			// plan stays until it has been worked.
+			d.unqueue(next)
+			queue = d.queued()
 		}
 		// Nothing is left. Release the lock first, then look once more: a
 		// plan handed over while the runner was deciding to end is taken by
@@ -194,7 +191,7 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 			return errors.Join(append(errs, err)...)
 		}
 		lock = again
-		go func() { lock.beat(rctx, heartbeat, func() { cancel(errLockLost) }) }()
+		lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
 		queue = d.queued()
 	}
 }
@@ -301,7 +298,7 @@ func runStop(cmd *cobra.Command, query string) error {
 	out := cmd.OutOrStdout()
 	var running []string
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		if _, ours := d.readRecord(v.ShortID, t.ID); ours && t.State == core.TaskClaimed {
+		if _, ours := d.ours(v, t.ID); ours && t.State == core.TaskClaimed {
 			running = append(running, t.ID)
 		}
 	}
@@ -451,7 +448,7 @@ func runStatus(cmd *cobra.Command) (statusJSON, error) {
 		if p, ok := byShort[short]; ok {
 			sp.Plan, sp.Title = p.ID.String(), p.Title
 			for _, t := range core.TaskViews(p.Status, p.Plan) {
-				rec, ours := d.readRecord(short, t.ID)
+				rec, ours := d.ours(p, t.ID)
 				task := statusTask{Task: t.ID, State: string(t.State), Running: ours && t.State == core.TaskClaimed, Session: rec.Session}
 				if _, err := os.Stat(d.taskLog(short, t.ID)); err == nil {
 					task.Log = d.taskLog(short, t.ID)
