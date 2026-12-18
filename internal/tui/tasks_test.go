@@ -93,3 +93,29 @@ func TestAppTasksTabScrollsToTheSelection(t *testing.T) {
 		t.Errorf("the selected Task is not on the screen:\n%s", out)
 	}
 }
+
+// #228 AC-3: Enter on a Task shows the Evidence of its Handoff above the
+// Handoff's notes.
+func TestAppTasksTabShowsEvidenceAboveTheNote(t *testing.T) {
+	f := inProgressTeam()
+	d := f.details["bfc-5v7x"]
+	d.Tasks[0].Handoffs[0].Evidence = core.EvidenceLines(true, core.Evidence{
+		Checks: []core.EvidenceCheck{
+			{Command: "go test ./...", Result: "failed", Output: "FAIL: TestRefund"},
+			{Command: "go test -run TestRefund ./...", Result: "passed", Rejects: true},
+			{Command: "Works on macOS.", Result: "unchecked"},
+		},
+		NotDone: []string{"The EU switch."},
+	})
+	f.details["bfc-5v7x"] = d
+	tm := startAppWith(t, f, AppOptions{Interval: time.Hour, Local: true})
+	send(tm, "tab", "tab")
+	waitFor(t, tm, "T-3")
+	send(tm, "enter")
+	waitFor(t, tm, "Client in place, tested.")
+	out := screen(t, tm)
+	if e, n := strings.Index(out, "Evidence:"), strings.Index(out, "Client in place, tested."); e < 0 || e > n {
+		t.Errorf("Evidence is not above the note:\n%s", out)
+	}
+	golden(t, out)
+}

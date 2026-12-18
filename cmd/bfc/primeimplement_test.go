@@ -341,9 +341,9 @@ func TestPrimeImplementReadsCheckRunFromTheConfig(t *testing.T) {
 			if c.check != "" {
 				configCheck(t, dir, c.check)
 			}
-			mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done")
+			mustStdin(t, dir, "Done.\n", "handoff", short, "T-1", "--done", "--no-checks", "no check ran")
 			mustBfc(t, dir, "claim", short, "T-2")
-			mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done")
+			mustStdin(t, dir, "Done.\n", "handoff", short, "T-2", "--done", "--no-checks", "no check ran")
 
 			out := mustBfc(t, dir, "prime", "implement", short)
 			_, note, _ := strings.Cut(out, "Every Task of "+short+" is completed.")

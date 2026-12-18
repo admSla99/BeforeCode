@@ -13,6 +13,7 @@
       "Bash(bfc ready:*)",
       "Bash(bfc claim:*)",
       "Bash(bfc handoff:*)",
+      "Bash(bfc evidence:*)",
       "Bash(bfc push:*)",
       "Bash(bfc pull:*)",
       "Bash(bfc wait:*)",

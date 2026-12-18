@@ -311,7 +311,7 @@ EOF
 bfc submit "$pay" >/dev/null
 bfc approve "$pay" -m "Approved. Keep refunds out of it." >/dev/null
 as Tom bfc claim "$pay" T-1 >/dev/null
-as Tom bfc handoff "$pay" T-1 --done >/dev/null <<'EOF'
+as Tom bfc handoff "$pay" T-1 --done --no-checks "demo data, no check ran" >/dev/null <<'EOF'
 Stripe client and keys in the configuration.
 
 ## Changed

@@ -22,6 +22,7 @@ The result lives in `bfc`, where the plan author sees its Findings in the Inbox.
    - `met`: the diff shows it, in code or in a test.
    - `not-met`: the diff contradicts it, or leaves out what it needs.
    - `cannot-verify`: the diff cannot show it either way (it needs a running system, a person, or data you cannot see).
+   Read the Evidence of the completed Tasks that `bfc prime check` prints at each criterion: a passing reading of a command that exercises the criterion supports `met`, while a failed reading, an unchecked claim or a Task with no reading does not. A Handoff that records no Evidence (written before ADR 0039) is a Task without readings.
    Done when every acceptance criterion has a status and a reason.
 9. **List out-of-scope changes**: each change that the plan's `## Out of scope` excludes, or that neither the approach nor any criterion or Task calls for. One short sentence each, naming the file. Formatting, comments and test helpers that serve the plan are in scope. Done when every changed file is either covered by the plan or listed.
 10. **Write the summary** in Markdown: one line with the counts, a table of every criterion with its status and reason, then the out-of-scope changes, or "No out-of-scope changes." Done when the table has one row per criterion.

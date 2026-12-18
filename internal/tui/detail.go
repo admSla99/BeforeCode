@@ -1072,6 +1072,12 @@ func (m PlanDetailScreen) renderTasks() string {
 				what = "completed"
 			}
 			lines = append(lines, m.th.dim.Render(fmt.Sprintf("Handoff %s · %s by %s", h.ID, what, h.By)))
+			for _, l := range h.Evidence {
+				lines = append(lines, "  "+l)
+			}
+			if len(h.Evidence) > 0 {
+				lines = append(lines, "")
+			}
 			for _, l := range strings.Split(h.Note, "\n") {
 				lines = append(lines, "  "+l)
 			}

@@ -119,7 +119,8 @@ The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. Whoever works o
 ```
 bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note
 bfc claim bfc-5v7x T-2          # become the Task's holder; the first Claim wins in every clone
-bfc handoff bfc-5v7x T-2 --done -m "…"   # completed; without --done the Task is Paused for the next one
+bfc evidence run -- go test ./...   # run a check; bfc records the reading for the Task you hold
+bfc handoff bfc-5v7x T-2 --done -m "…"   # completed, with the readings; refused without one (--no-checks "<reason>"); without --done the Task is Paused
 bfc push
 bfc done bfc-5v7x               # a person marks the plan done when the work is finished; final
 bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a reviewer without bfc

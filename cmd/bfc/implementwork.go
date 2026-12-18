@@ -267,7 +267,7 @@ func (w *implementWork) handoff(task, note string, done bool) error {
 	if strings.TrimSpace(note) == "" {
 		note = "Implemented in a worktree and merged into " + w.su.branch.name + "; the session gave no summary."
 	}
-	if _, _, err := handoffTask(ctx, w.cmd, w.s, v, task, note, done, claude.Name); err != nil {
+	if _, _, err := handoffTask(ctx, w.cmd, w.s, v, task, note, done, claude.Name, handoffFlags{noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
 		return err
 	}
 	if set, err := syncSettings(w.s); err != nil || set.local {

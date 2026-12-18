@@ -424,7 +424,7 @@ func tuiTasks(ctx context.Context, s *store.Store, v index.Plan, me core.Person)
 			if h.Task != t.ID || events[h.ID] == "" {
 				continue
 			}
-			r.Handoffs = append(r.Handoffs, tui.HandoffRow{ID: h.ID.String(), By: throughAgent(orDash(h.Author.Name), h.Agent), Done: h.Done, Note: h.Note})
+			r.Handoffs = append(r.Handoffs, tui.HandoffRow{ID: h.ID.String(), By: throughAgent(orDash(h.Author.Name), h.Agent), Done: h.Done, Note: h.Note, Evidence: core.EvidenceLines(h.Done, h.Evidence)})
 			if h.ID.String() == t.Handoff {
 				r.Latest = firstLine(h.Note)
 			}
