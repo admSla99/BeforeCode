@@ -80,3 +80,13 @@ func lookupEnv(cmd *cobra.Command, name string) (string, bool) {
 	}
 	return os.LookupEnv(name)
 }
+
+// runEnv is the variable that marks a session that bfc started (ADR 0042).
+// The shell gate (bfc hook shell) applies only where it is set, so that a
+// developer's own Claude Code session keeps its permission settings.
+const runEnv = "BFC_RUN"
+
+// runMark is the runEnv assignment for a session of the plan with the Short
+// ID shortID: what the session works on is a Task ("T-2"), or the work of
+// bfc that is not one: "pull-request", "check", "thread" or "review".
+func runMark(shortID, what string) string { return runEnv + "=" + shortID + "/" + what }

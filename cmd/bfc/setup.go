@@ -44,7 +44,7 @@ var agentCommands = []string{"prime", "show", "list", "ask", "reply", "edit", "s
 
 // claudeRules are what bfc setup claude puts into .claude/settings.json.
 func claudeRules() claude.Rules {
-	r := claude.Rules{Command: "bfc " + claude.HookArgs}
+	r := claude.Rules{Command: "bfc " + claude.HookArgs, Shell: "bfc " + claude.ShellHookArgs}
 	for _, c := range agentCommands {
 		r.Allow = append(r.Allow, "Bash(bfc "+c+":*)")
 	}

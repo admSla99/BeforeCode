@@ -34,7 +34,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 10\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -211,8 +211,8 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 8\n") {
-		t.Errorf("Render does not write version 8:\n%s", data)
+	if data := config.Render(got); !strings.Contains(string(data), "version: 9\n") {
+		t.Errorf("Render does not write version 9:\n%s", data)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 8\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 9\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}
@@ -439,6 +439,59 @@ func TestParseRefusesBadClaudeModels(t *testing.T) {
 		"not a list":  {"version: 8\n" + head + "  models: sonnet\n", "claude.models must be a list"},
 		"not strings": {"version: 8\n" + head + "  models: [4]\n", "claude.models entry"},
 		"null":        {"version: 8\n" + head + "  models:\n", "claude.models"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.Parse([]byte(c.data))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Parse error = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// Issue #256 AC-4, ADR 0042: gate.allow and gate.model need version 9.
+func TestParseReadsTheGateSection(t *testing.T) {
+	const head = "version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
+	got, err := config.Parse([]byte(head + "claude:\n  models: [haiku, opus]\ngate:\n  allow: [make test, git status]\n  model: sonnet\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"make test", "git status"}; !slices.Equal(got.GateAllow(), want) {
+		t.Errorf("GateAllow = %q, want %q", got.GateAllow(), want)
+	}
+	if got.GateReviewer() != "sonnet" {
+		t.Errorf("GateReviewer = %q, want gate.model", got.GateReviewer())
+	}
+	again, err := config.Parse(config.Render(got))
+	if err != nil || !slices.Equal(again.Allow, got.Allow) || again.GateModel != "sonnet" {
+		t.Errorf("Render then Parse = %q, %q, %v; want %q, sonnet", again.Allow, again.GateModel, err, got.Allow)
+	}
+
+	unset, err := config.Parse([]byte(head + "claude:\n  models: [haiku, opus]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(unset.GateAllow(), config.DefaultGateAllow) || unset.GateReviewer() != "haiku" {
+		t.Errorf("unset: GateAllow = %q, GateReviewer = %q; want the default list and the first of claude.models", unset.GateAllow(), unset.GateReviewer())
+	}
+
+	none, err := config.Parse([]byte(head + "gate:\n  allow: []\n"))
+	if err != nil || none.GateAllow() == nil || len(none.GateAllow()) != 0 {
+		t.Errorf("an empty gate.allow = %q, %v; want an empty list that replaces the default", none.GateAllow(), err)
+	}
+	if again, err := config.Parse(config.Render(none)); err != nil || len(again.GateAllow()) != 0 {
+		t.Errorf("Render then Parse of an empty gate.allow = %q, %v", again.GateAllow(), err)
+	}
+}
+
+func TestParseRefusesBadGate(t *testing.T) {
+	const tail = "approval:\n  required_approvals: 1\nsync:\n  enabled: false\ngate:\n"
+	for name, c := range map[string]struct{ data, want string }{
+		"version 8":   {"version: 8\n" + tail + "  allow: [go test]\n", "the gate section needs version 9"},
+		"empty name":  {"version: 9\n" + tail + "  allow: [\"\"]\n", "gate.allow must not have an empty prefix"},
+		"not a list":  {"version: 9\n" + tail + "  allow: go test\n", "gate.allow must be a list"},
+		"not strings": {"version: 9\n" + tail + "  allow: [4]\n", "gate.allow entry"},
+		"empty model": {"version: 9\n" + tail + "  model: \"\"\n", "gate.model must not be empty"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := config.Parse([]byte(c.data))

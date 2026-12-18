@@ -153,3 +153,16 @@ An optional `claude.models` key lists the models `bfc` starts Claude Code with (
 - The key is allowed only in version 8; in an older file it is an error that names version 8.
 - `bfc init` writes version 8 and no `models` key, so a new repository behaves as before.
 - A version 7 binary stops on a version 8 file with "update bfc".
+
+## Version 9 (2026-12-17, issue #256)
+
+An optional `gate` section configures the shell gate of the sessions `bfc` starts (ADR 0042).
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `gate.allow` | list of strings, optional | Command prefixes that run at once, matched word by word (`go test` matches `go test ./...`, not `go testx`). Missing means the default list of ADR 0042; a list replaces it, and `[]` allows nothing. An empty prefix, an entry that is not a string and a value that is not a list are errors that name the key. |
+| `gate.model` | string, optional | The model that judges every other command. Missing means the first of `claude.models`, else Claude Code's default. An empty name is an error. |
+
+- The section is allowed only in version 9; in an older file it is an error that names version 9.
+- `bfc init` writes version 9 and no `gate` section, so a new repository behaves as the default list says.
+- A version 8 binary stops on a version 9 file with "update bfc".

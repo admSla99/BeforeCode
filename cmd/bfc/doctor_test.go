@@ -734,3 +734,25 @@ func TestDoctorRefusesAnInvalidExemptEntry(t *testing.T) {
 	}
 	wantDoctor(t, out, "FAIL", "config", "claude.exempt", `"/etc/"`)
 }
+
+// Issue #256 AC-1, ADR 0042: bfc doctor reports when .claude/settings.json
+// has no hook on Bash, and is quiet once bfc setup claude has added it.
+func TestDoctorReportsAMissingShellHook(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "skip", "claude shell hook", "bfc setup claude")
+
+	writeFile(t, filepath.Join(repo, ".claude", "settings.json"),
+		`{"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": "bfc hook pre-tool-use"}]}]}}`)
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "claude shell hook", "does not run bfc hook shell", "bfc setup claude")
+
+	writeFile(t, filepath.Join(repo, ".claude", "settings.json"),
+		`{"hooks": {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": "bfc hook shell"}]}]}}`)
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "claude shell hook", "only for Read", "bfc setup claude")
+
+	mustBfc(t, repo, "setup", "claude")
+	// Whether bfc is on PATH here is not what this test is about.
+	if line := doctorLine(mustBfc(t, repo, "doctor"), "claude shell hook"); line == "" || strings.Contains(line, "does not run") || strings.Contains(line, "only for") {
+		t.Errorf("after setup claude the shell hook check is %q", line)
+	}
+}

@@ -539,7 +539,7 @@ func (w *implementWork) finish() error {
 	w.say("pushed %s to %s", plan, w.su.remote)
 	result, _, err := w.session(agent.Task{
 		Prompt: pullRequestPrompt(v.ShortID, plan), AllowedTools: pullRequestTools,
-		Model: w.su.model, Dir: w.su.root,
+		Model: w.su.model, Dir: w.su.root, Env: []string{runMark(v.ShortID, "pull-request")},
 	}, "")
 	if w.ctx.Err() != nil {
 		return w.interrupted("")

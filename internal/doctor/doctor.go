@@ -91,6 +91,7 @@ var checks = []check{
 	{name: "claude models", run: checkClaudeModels},
 	{name: "gh", run: checkGh},
 	{name: "claude hook", run: checkClaudeHook},
+	{name: "claude shell hook", run: checkClaudeShellHook},
 	{name: "claude skill", run: checkClaudeSkill},
 	{name: "old plan check workflow", run: checkOldWorkflow},
 	{name: "Desktop app's bfc", run: func(ctx context.Context, e *env) Result { return checkDesktop(ctx, e.self) }},
@@ -434,6 +435,41 @@ func checkClaudeHook(_ context.Context, e *env) Result {
 		return warn("%s runs %s, but bfc is not on PATH, so Claude Code cannot run the hook and edits go unchecked; install bfc on PATH", claude.SettingsPath, h.Command)
 	default:
 		return warn("%s runs %s, but %s is not found, so Claude Code cannot run the hook and edits go unchecked", claude.SettingsPath, h.Command, bin)
+	}
+}
+
+// checkClaudeShellHook reports whether the repository's Claude Code settings
+// run bfc hook shell for Bash, the gate on the commands of the sessions bfc
+// starts (ADR 0042). Without it those sessions run every command unchecked.
+func checkClaudeShellHook(_ context.Context, e *env) Result {
+	if e.s == nil {
+		return skip("needs a git repository")
+	}
+	data, err := os.ReadFile(filepath.Join(e.s.Root(), filepath.FromSlash(claude.SettingsPath)))
+	if errors.Is(err, os.ErrNotExist) {
+		return skip("no " + claude.SettingsPath + "; bfc setup claude sets up Claude Code")
+	}
+	if err != nil {
+		return warn("cannot read %s: %v", claude.SettingsPath, err)
+	}
+	h, ok, err := claude.FindShellHook(data)
+	switch {
+	case err != nil:
+		return warn("%s is not valid JSON: %v", claude.SettingsPath, err)
+	case !ok:
+		return warn("%s does not run bfc %s, so the commands of the sessions bfc starts go unchecked; run bfc setup claude", claude.SettingsPath, claude.ShellHookArgs)
+	case !h.CoversShell():
+		return warn("%s runs %s only for %s, so the commands of the sessions bfc starts go unchecked; run bfc setup claude", claude.SettingsPath, h.Command, h.Matcher)
+	}
+	bin, _ := claude.ShellHookBinary(h.Command)
+	path, err := lookPath(bin, e.vars)
+	switch {
+	case err == nil:
+		return pass("%s runs %s with %s", claude.SettingsPath, h.Command, path)
+	case bin == "bfc":
+		return warn("%s runs %s, but bfc is not on PATH, so Claude Code cannot run the hook and the commands of the sessions bfc starts go unchecked; install bfc on PATH", claude.SettingsPath, h.Command)
+	default:
+		return warn("%s runs %s, but %s is not found, so Claude Code cannot run the hook and the commands of the sessions bfc starts go unchecked", claude.SettingsPath, h.Command, bin)
 	}
 }
 

@@ -154,6 +154,20 @@ claude:
 
 An empty list and an empty name are refused with a message naming `claude.models`; leave the key out to name no model. The list needs config version 8, so everyone in the repository needs a `bfc` that reads it (`bfc update`). `bfc doctor` starts each listed model with the shortest headless turn, which is a real, if tiny, request to Claude Code, and fails for each model Claude Code refuses; without the list the check is skipped.
 
+## Gate the shell commands of the sessions bfc starts
+
+The sessions that `bfc` starts (the runner, `i`, the plan check, the answers in a Discussion) have `BFC_RUN` in their environment, and `bfc setup claude` adds the hook that gates their shell commands: `bfc hook shell` on `Bash` (ADR 0042). Your own Claude Code session is not gated. A command is judged in three steps: a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate and a path outside the worktree are always denied; a command whose every part starts with a prefix of `gate.allow` runs at once; any other command is judged by Claude Code on `gate.model`, and denied on an error, an unreadable answer or no answer within 20 seconds. A command wrapped as `bfc evidence run -- <command>` is judged as `<command>`.
+
+```yaml
+version: 9
+
+gate:
+  allow: [bfc, git status, git diff, git add, git commit, go test, make test]
+  model: haiku
+```
+
+`gate.allow` replaces the default list (`bfc`, `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit`, `go build`, `go vet`, `go test`); a prefix is matched word by word, and `[]` allows nothing. `gate.model` defaults to the first of `claude.models`. Both are read from the default branch's committed config, so a session cannot widen them; change them through a pull request. The section needs config version 9 (`bfc update`). Each verdict is one line of `.git/beforecode/run/<Short ID>/gate.log`. `bfc doctor` warns when `.claude/settings.json` has no hook on `Bash`; run `bfc setup claude` and commit `.claude`.
+
 ## Finish plans when their pull requests are merged
 
 `bfc` reads a plan's pull requests through `gh`, only reading. A plan's pull requests are those whose branch carries its Short ID (as `bfc start` makes it) or whose description has a line `Plan: bfc-5v7x`; the open and merged ones count, a pull request closed without merging does not. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests.

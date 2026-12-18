@@ -93,14 +93,35 @@ func TestSetupClaudeKeepsTheHookWithAPathToBfc(t *testing.T) {
 	t.Parallel()
 	repo := newLocalRepo(t)
 	settings := filepath.Join(repo, ".claude", "settings.json")
-	writeFile(t, settings, `{"hooks": {"PreToolUse": [{"matcher": "`+claude.HookMatcher+`", "hooks": [{"type": "command", "command": "\"C:/Program Files/bfc/bfc.exe\" hook pre-tool-use"}]}]}}`)
+	writeFile(t, settings, `{"hooks": {"PreToolUse": [{"matcher": "`+claude.HookMatcher+`", "hooks": [{"type": "command", "command": "\"C:/Program Files/bfc/bfc.exe\" hook pre-tool-use"}]}, {"matcher": "Bash", "hooks": [{"type": "command", "command": "\"C:/Program Files/bfc/bfc.exe\" hook shell"}]}]}}`)
 
 	out := mustBfc(t, repo, "setup", "claude")
 	if strings.Contains(out, "hooks.PreToolUse") {
 		t.Errorf("setup added a second hook:\n%s", out)
 	}
-	if got := readFile(t, settings); strings.Count(got, "hook pre-tool-use") != 1 {
-		t.Errorf("want one hook:\n%s", got)
+	if got := readFile(t, settings); strings.Count(got, "hook pre-tool-use") != 1 || strings.Count(got, "hook shell") != 1 {
+		t.Errorf("want one edit hook and one shell hook:\n%s", got)
+	}
+}
+
+// Issue #256 AC-1, ADR 0042: setup adds the shell gate beside the edit hook,
+// and puts a shell hook whose matcher leaves out Bash right.
+func TestSetupClaudeAddsTheShellHook(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	settings := filepath.Join(repo, ".claude", "settings.json")
+	writeFile(t, settings, `{"hooks": {"PreToolUse": [{"matcher": "`+claude.HookMatcher+`", "hooks": [{"type": "command", "command": "bfc hook pre-tool-use"}]}, {"matcher": "Read", "hooks": [{"type": "command", "command": "bfc hook shell"}]}]}}`)
+
+	out := mustBfc(t, repo, "setup", "claude")
+	if want := `updated  hooks.PreToolUse bfc hook shell for Bash, was "Read"`; !strings.Contains(out, want) {
+		t.Errorf("setup output has no %q:\n%s", want, out)
+	}
+	got := readFile(t, settings)
+	if strings.Count(got, "hook shell") != 1 || !strings.Contains(got, `"matcher": "Bash"`) {
+		t.Errorf("want one shell hook for Bash:\n%s", got)
+	}
+	if again := mustBfc(t, repo, "setup", "claude"); strings.Contains(again, "hooks.PreToolUse") {
+		t.Errorf("a second setup changed the hooks:\n%s", again)
 	}
 }
 

@@ -1,5 +1,6 @@
 updated  .claude/settings.json
 added    hooks.PreToolUse bfc hook pre-tool-use for Edit|Write|MultiEdit|NotebookEdit
+added    hooks.PreToolUse bfc hook shell for Bash
 added    permissions.allow Bash(bfc prime:*)
 added    permissions.allow Bash(bfc list:*)
 added    permissions.allow Bash(bfc ask:*)
