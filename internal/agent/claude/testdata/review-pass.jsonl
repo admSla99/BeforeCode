@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"result":"```json\n{\"verdict\":\"pass\",\"summary\":\"The change meets the criteria.\",\"findings\":[]}\n```","session_id":"review-pass"}

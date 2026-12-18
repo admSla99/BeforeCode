@@ -23,3 +23,15 @@ func SplitTaskBranch(branch string) (planBranch, task string, ok bool) {
 	}
 	return branch[:m[0]], strings.ToUpper(branch[m[2]:m[3]]), true
 }
+
+// ReviewBranchName returns the branch of the Change review's worktree:
+// "<plan branch>--review" (ADR 0040).
+func ReviewBranchName(planBranch string) string {
+	return planBranch + "--review"
+}
+
+// IsReviewBranch reports whether the branch is the one of a Change review's
+// worktree, not a plan's.
+func IsReviewBranch(branch string) bool {
+	return len(branch) > len("--review") && strings.HasSuffix(branch, "--review")
+}

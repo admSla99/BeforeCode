@@ -9,6 +9,9 @@
 // it runs first, standing in for a tool the agent runs. $FAKECLAUDE_ARGS_LOG,
 // when set, is a file every start appends its arguments to, as one block
 // that starts with "start", so that a test can read all of a run's sessions.
+// The command gets the prompt in $FAKECLAUDE_PROMPT, so that it can play the
+// role the prompt asks for, and a line "fixture=<path>" on its standard
+// output makes the turn print that fixture instead of $FAKECLAUDE_FIXTURE.
 package main
 
 import (
@@ -58,10 +61,18 @@ func main() {
 	}
 	if script := os.Getenv("FAKECLAUDE_EXEC"); script != "" {
 		c := exec.Command("sh", "-c", script)
+		c.Env = append(os.Environ(), "FAKECLAUDE_PROMPT="+os.Args[len(os.Args)-1])
 		c.Stderr = os.Stderr
+		var stdout strings.Builder
+		c.Stdout = &stdout
 		if err := c.Run(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
+		}
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if path, ok := strings.CutPrefix(strings.TrimSpace(line), "fixture="); ok {
+				_ = os.Setenv("FAKECLAUDE_FIXTURE", path)
+			}
 		}
 	}
 	if path := os.Getenv("FAKECLAUDE_FIXTURE"); path != "" {

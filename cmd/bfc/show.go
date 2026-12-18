@@ -58,6 +58,10 @@ Questions and every Message.`,
 			if err != nil {
 				return err
 			}
+			reviews, err := readReviews(cmd.Context(), s, v.ID)
+			if err != nil {
+				return err
+			}
 			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
 			if asJSON {
 				viewer, err := currentUser(cmd.Context(), s)
@@ -68,9 +72,9 @@ Questions and every Message.`,
 				if err != nil {
 					return err
 				}
-				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, merges)
+				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, reviews, merges)
 			}
-			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, merges)
+			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, reviews, merges)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
@@ -81,16 +85,18 @@ Questions and every Message.`,
 // the shape of bfc list --json and the plan's contents.
 type showJSON struct {
 	planJSON
-	Approvers          []string            `json:"approvers"`
-	Intent             string              `json:"intent"`
-	Plan               *string             `json:"plan"`
-	AcceptanceCriteria []string            `json:"acceptance_criteria"`
-	Tasks              []taskJSON          `json:"tasks"`
-	Handoffs           []handoffJSON       `json:"handoffs"`
-	Checks             []countingCheckJSON `json:"checks"`
-	Findings           []findingJSON       `json:"findings"`
-	OpenQuestions      []messageJSON       `json:"open_questions"`
-	Messages           []postJSON          `json:"messages"`
+	Approvers          []string      `json:"approvers"`
+	Intent             string        `json:"intent"`
+	Plan               *string       `json:"plan"`
+	AcceptanceCriteria []string      `json:"acceptance_criteria"`
+	Tasks              []taskJSON    `json:"tasks"`
+	Handoffs           []handoffJSON `json:"handoffs"`
+	// Reviews are the rounds of the Change reviews, oldest first (ADR 0040).
+	Reviews       []reviewJSON        `json:"reviews"`
+	Checks        []countingCheckJSON `json:"checks"`
+	Findings      []findingJSON       `json:"findings"`
+	OpenQuestions []messageJSON       `json:"open_questions"`
+	Messages      []postJSON          `json:"messages"`
 	// Refs are the parts of the plan a Message may point at (bfc-xvv2).
 	Refs []refJSON `json:"refs"`
 	// Viewer is the current git author and Actions what they may do now
@@ -212,7 +218,7 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
 		MergedPRs:          merges.Merged,
@@ -223,6 +229,7 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created
 		AcceptanceCriteria: append([]string{}, core.AcceptanceCriteria(v.Plan)...),
 		Tasks:              toTasksJSON(v),
 		Handoffs:           make([]handoffJSON, 0, len(hs)),
+		Reviews:            make([]reviewJSON, 0, len(reviews)),
 		Checks:             make([]countingCheckJSON, 0, len(checks)),
 		Findings:           []findingJSON{},
 		OpenQuestions:      make([]messageJSON, 0, len(open)),
@@ -244,6 +251,9 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created
 	}
 	for _, h := range hs {
 		out.Handoffs = append(out.Handoffs, toHandoffJSON(v, h, hevents[h.ID]))
+	}
+	for _, r := range reviews {
+		out.Reviews = append(out.Reviews, toReviewJSON(v, r))
 	}
 	for _, p := range checks {
 		out.Checks = append(out.Checks, toCountingCheckJSON(v, p))
@@ -340,7 +350,7 @@ func candidates(amb *core.AmbiguousIDError, byID map[ulid.ULID]index.Plan) strin
 
 // printPlan prints the header of the plan with its open Questions, then its
 // documents and the Discussion of msgs, the plan's Messages.
-func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, merges core.Merges) error {
+func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges) error {
 	open := core.OpenQuestions(msgs)
 	approvals := "-"
 	if v.Status.RequiredApprovals > 0 {
@@ -398,6 +408,7 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 		}
 	}
 	writeTasks(&b, v, hs, hevents)
+	writeReviews(&b, reviews)
 	writeChecks(&b, checks)
 	writeDiscussion(&b, msgs)
 	_, err := io.WriteString(w, b.String())

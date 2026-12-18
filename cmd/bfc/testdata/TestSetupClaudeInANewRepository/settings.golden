@@ -36,7 +36,8 @@
       "Bash(bfc push:*)",
       "Bash(bfc pull:*)",
       "Bash(bfc wait:*)",
-      "Bash(bfc check:*)"
+      "Bash(bfc check:*)",
+      "Bash(bfc review:*)"
     ],
     "deny": [
       "Bash(bfc submit:*)",

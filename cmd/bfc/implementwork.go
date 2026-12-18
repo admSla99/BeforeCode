@@ -523,6 +523,9 @@ func (w *implementWork) finish() error {
 			return nil
 		}
 	}
+	if stop, err := w.changeReview(); err != nil || stop {
+		return err
+	}
 	plan := w.su.branch.name
 	if w.su.remote == "" {
 		w.end, w.endMsg = runFinished, "every Task is merged into "+plan
@@ -552,6 +555,58 @@ func (w *implementWork) finish() error {
 	w.say("%s", lastLine(result))
 	w.autoCheck()
 	return nil
+}
+
+// changeReview is the one call the runner makes to the Change review (ADR
+// 0040): it runs after the last Task is merged and before the plan branch is
+// pushed, and the pull request follows only when it passes. A review that
+// already passed the plan branch as it stands, which a run that failed to
+// push left, is not run again. stop says the run of the plan ends here, with
+// the state and the line that end and endMsg hold.
+func (w *implementWork) changeReview() (stop bool, err error) {
+	if err := w.useLog("change-review"); err != nil {
+		return true, err
+	}
+	su, err := newReviewSetup(w.ctx, w.cmd, w.su.plan.ShortID, "")
+	if err != nil {
+		w.stop(runFailed, "the Change review could not start: %v", err)
+		return true, err
+	}
+	if done, err := passedAtHead(w.ctx, su); err != nil {
+		return true, err
+	} else if done {
+		w.say("The Change review passed %s as it stands.", su.branch)
+		return false, nil
+	}
+	run := &changeReviewRun{ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say}
+	res, err := run.run()
+	switch {
+	case w.ctx.Err() != nil:
+		return true, w.interrupted("")
+	case err != nil:
+		w.stop(runFailed, "the Change review failed: %v", err)
+		return true, err
+	case res.Stopped != "":
+		w.stop(runStopped, "the Change review stopped: %s", res.Stopped)
+		return true, nil
+	case res.Blocked:
+		last := res.Rounds[len(res.Rounds)-1]
+		w.stop(runBlocked, "%v. Its last findings:\n%s", blockedError(su.plan.ShortID, res), findingLines(last.Blocking()))
+		return true, nil
+	}
+	return false, nil
+}
+
+// passedAtHead reports whether the newest Change review of the plan passed
+// the plan branch at its tip.
+func passedAtHead(ctx context.Context, su reviewSetup) (bool, error) {
+	rs, err := readReviews(ctx, su.s, su.plan.ID)
+	if err != nil || len(rs) == 0 {
+		return false, err
+	}
+	head, err := su.s.Commit(ctx, "refs/heads/"+su.branch)
+	last := rs[len(rs)-1]
+	return err == nil && last.Verdict == core.VerdictPass && last.Head == head, err
 }
 
 // autoCheck runs the plan check of the pull requests the run opened when the
