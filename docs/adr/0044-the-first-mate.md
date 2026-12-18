@@ -1,6 +1,6 @@
 # ADR 0044: The First mate: one agent the developer talks to, in the Desktop app
 
-Date: 2026-12-17. Status: accepted. Decided by the maintainer for track G of the autonomy roadmap (#259). Amends decisions 2 and 3 of [ADR 0027](0027-desktop-review-app.md); extends [ADR 0012](0012-grill-turns-in-the-tui.md) and [ADR 0008](0008-agents-use-the-cli.md).
+Date: 2026-12-18. Status: accepted. Decided by the maintainer for track G of the autonomy roadmap (#259). Amends decisions 2 and 3 of [ADR 0027](0027-desktop-review-app.md); extends [ADR 0012](0012-grill-turns-in-the-tui.md) and [ADR 0008](0008-agents-use-the-cli.md).
 
 ## Context
 

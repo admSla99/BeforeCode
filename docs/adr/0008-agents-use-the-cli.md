@@ -1,6 +1,6 @@
 # ADR 0008: Agents use the `bfc` CLI, not MCP, and there is no daemon
 
-Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55. Amended by [ADR 0037](0037-the-runner.md) on 2026-12-17: a runner that `bfc run --background` starts and that ends itself is not a daemon. Amended by [ADR 0044](0044-the-first-mate.md) on 2026-12-17: a First mate turn that the Desktop app starts, and `bfc firstmate wake`, are not a daemon either.
+Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55. Amended by [ADR 0037](0037-the-runner.md) on 2026-12-17: a runner that `bfc run --background` starts and that ends itself is not a daemon. Amended by [ADR 0044](0044-the-first-mate.md) on 2026-12-18: a First mate turn that the Desktop app starts, and `bfc firstmate wake`, are not a daemon either.
 
 ## Decision
 
