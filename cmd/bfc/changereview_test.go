@@ -439,7 +439,7 @@ func TestReviewStopsWhenTheCheckoutHoldsThePlanBranch(t *testing.T) {
 // the pull request.
 func TestPromptAndSkillAskForTheChangeReviewBeforeThePullRequest(t *testing.T) {
 	t.Parallel()
-	if p := implementPrompt("bfc-k11a"); !strings.Contains(p, "`bfc review bfc-k11a --no-fix`") || strings.Index(p, "bfc review") > strings.Index(p, "gh pr create") {
+	if p := implementPrompt("bfc-k11a"); !strings.Contains(p, "`bfc review bfc-k11a --no-fix` with a long timeout") || strings.Index(p, "bfc review") > strings.Index(p, "gh pr create") {
 		t.Errorf("the prompt does not ask for the review before the pull request:\n%s", p)
 	}
 	dir, short, _ := claimedPlan(t)
@@ -448,7 +448,7 @@ func TestPromptAndSkillAskForTheChangeReviewBeforeThePullRequest(t *testing.T) {
 	if !ok {
 		t.Fatalf("no After the last Task:\n%s", out)
 	}
-	for _, w := range []string{"bfc review <Short ID> --no-fix", "at most 3 fix rounds", "blocking"} {
+	for _, w := range []string{"bfc review <id> --no-fix` (long timeout)", "blocking"} {
 		if !strings.Contains(after, w) {
 			t.Errorf("After the last Task lacks %q", w)
 		}

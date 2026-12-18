@@ -162,7 +162,9 @@ func checkVerdict(verdict string, fs []ReviewFinding) error {
 	}
 	switch verdict {
 	case VerdictFailed:
-		return nil
+		if len(fs) > 0 {
+			return errors.New("a failed review judged nothing and has no findings")
+		}
 	case VerdictPass:
 		if len(blockingOf(fs)) > 0 {
 			return errors.New("the verdict is pass, but a finding is blocking")

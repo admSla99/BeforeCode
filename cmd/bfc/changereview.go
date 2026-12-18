@@ -303,7 +303,9 @@ func (r *changeReviewRun) run() (reviewResult, error) {
 			return res, nil
 		}
 		res.FixesLeft = core.FixAllowed(round)
-		if r.noFix || !res.FixesLeft {
+		// The recorded reviews set the round, but readReviews skips a file it
+		// cannot parse; counting this call's own rounds ends the loop anyway.
+		if r.noFix || !res.FixesLeft || len(res.Rounds) > core.MaxFixRounds {
 			res.Blocked = true
 			return res, nil
 		}

@@ -313,7 +313,7 @@ func TestPrimeImplementAsksForThePlanCheckUnderAuto(t *testing.T) {
 	if strings.Contains(manual, "bfc check run") {
 		t.Errorf("without auto the note mentions bfc check run:\n%s", manual)
 	}
-	if want := "Every Task of bfc-5v7x is completed. Follow \"After the last Task\" in the skill above: run `bfc review bfc-5v7x --no-fix` before the pull request, then tell the user and offer it.\n"; !strings.HasSuffix(manual, want) {
+	if want := "Every Task of bfc-5v7x is completed. Follow \"After the last Task\" in the skill above: run `bfc review bfc-5v7x --no-fix` with a long timeout before the pull request, then tell the user and offer it.\n"; !strings.HasSuffix(manual, want) {
 		t.Errorf("without auto the note changed:\n%s", manual)
 	}
 	for name, tasks := range map[string]map[string]core.TaskStatus{"paused": paused, "open": open} {

@@ -72,7 +72,7 @@ func TestParseChangeReviewRefusesWhatContradictsItself(t *testing.T) {
 
 func TestParseReviewAnswerReadsTheLastJSONFence(t *testing.T) {
 	t.Parallel()
-	answer := "I read the diff.\n\n```json\n" + `{"verdict":"blocking","summary":"Refunds are wrong.","findings":[{"severity":"blocking","file":"pay.go","line":7,"text":"Rounds twice."},{"severity":"advice","text":"Rename it."}]}` + "\n```\n"
+	answer := "I read the diff. An example of the shape:\n\n```json\n{\"verdict\":\"pass\",\"summary\":\"example\",\"findings\":[]}\n```\n\nMy answer:\n\n```json\n" + `{"verdict":"blocking","summary":"Refunds are wrong.","findings":[{"severity":"blocking","file":"pay.go","line":7,"text":"Rounds twice."},{"severity":"advice","text":"Rename it."}]}` + "\n```\n"
 
 	got, err := ParseReviewAnswer(answer)
 	if err != nil {

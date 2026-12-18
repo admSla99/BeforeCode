@@ -85,7 +85,7 @@ func pullRequestPrompt(shortID, branch string) string {
 // (ADR 0021, ADR 0024).
 func pullRequestEnd(shortID string) string {
 	return "The person who gave you this prompt asked for the pull request already, so do not ask. " +
-		"When every Task of " + shortID + " is completed, commit your work and run `bfc review " + shortID + " --no-fix` (`bfc prime implement` says what to do with its result); open no pull request until it passes. " +
+		"When every Task of " + shortID + " is completed, commit your work and run `bfc review " + shortID + " --no-fix` with a long timeout (`bfc prime implement` says what to do with its result); open no pull request until it passes. " +
 		"Then push the code branch and run `gh pr view` to find the branch's pull request. " +
 		"When there is none, open one with `gh pr create`, following the repository's rules for pull requests, with a line `Plan: " + shortID + "` in its body, so that `bfc check find` finds the plan. " +
 		"When a Task ended Paused, open no pull request. " +
