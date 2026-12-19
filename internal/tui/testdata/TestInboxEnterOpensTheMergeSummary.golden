@@ -1,0 +1,24 @@
+BeforeCode · inbox
+Merge  bfc-9d4q  PR #12  Refund flow
+
+Acceptance criteria
+  AC-1  met
+    A refund returns the money to the card.
+  AC-2  cannot verify
+    A refund older than 90 days is refused.
+  AC-3  not checked
+    Every refund is logged.
+
+Evidence
+  T-1  Add the refund client.
+    passed  go test ./internal/refund
+  T-2  Log each refund.
+    no Evidence recorded
+
+Change review: pass
+  The change follows the plan.
+  advice  internal/refund/log.go:31  Name the field by its unit.
+
+Not done
+  T-1: the retry after a timeout
+↑/k up • ↓/j down • enter open plan • esc back

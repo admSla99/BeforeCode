@@ -80,7 +80,7 @@ In your clone:
 ```
 bfc bootstrap                   # fetches the plans ref and sets up the fetch refspec
 bfc inbox                       # what waits on you: plans you may approve, Questions to you,
-                                # unacknowledged Findings on your plans (tab in the TUI)
+                                # unacknowledged Findings on your plans, plans ready to merge (tab in the TUI)
 bfc list                        # newest activity first
 bfc search stripe refund        # plans whose title, intent.md or plan.md contain every word
 bfc show bfc-5v7x               # open Questions first, the whole discussion last

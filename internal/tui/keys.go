@@ -35,16 +35,20 @@ func (k listKeys) FullHelp() [][]key.Binding { return [][]key.Binding{k.ShortHel
 // claimable line, Acknowledge on a Finding line, HideHint while the footer
 // hint is shown. Confirm and Cancel answer the reason line of Acknowledge.
 type inboxKeys struct {
-	Up, Down, Open, Claim, Acknowledge, HideHint, Plans, Quit key.Binding
-	Confirm, Cancel                                           key.Binding
+	Up, Down, Open, OpenPlan, Back, Claim, Acknowledge, HideHint, Plans, Quit key.Binding
+	Confirm, Cancel                                                           key.Binding
 }
 
 func newInboxKeys() inboxKeys {
 	return inboxKeys{
-		Up:    key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
-		Down:  key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
-		Open:  key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
-		Claim: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
+		Up:   key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		Down: key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		Open: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		// OpenPlan and Back are the keys of the summary of a Merge item,
+		// where enter opens the plan and esc returns to the Inbox.
+		OpenPlan: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open plan")),
+		Back:     key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+		Claim:    key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
 		// k is up and a approves on the detail, so acknowledge is K.
 		Acknowledge: key.NewBinding(key.WithKeys("K"), key.WithHelp("K", "acknowledge")),
 		Confirm:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "acknowledge")),
