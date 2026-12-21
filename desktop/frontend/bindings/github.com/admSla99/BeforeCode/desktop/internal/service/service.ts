@@ -89,6 +89,13 @@ export function Comment(dir: string, id: string, ref: string, body: string): $Ca
 }
 
 /**
+ * Inbox reads the chosen clone through bfc; task and waiting rules stay in core.
+ */
+export function Inbox(dir: string): $CancellablePromise<$models.InboxData> {
+    return $Call.ByID(2261404757, dir);
+}
+
+/**
  * LastRepository is the repository chosen last, or "".
  */
 export function LastRepository(): $CancellablePromise<string> {

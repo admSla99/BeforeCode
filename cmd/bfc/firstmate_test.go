@@ -398,3 +398,22 @@ func TestFirstmateStartsDetachedTaskSession(t *testing.T) {
 	setEnv(t, runEnv, "")
 	mustBfc(t, dir, "run", "stop", short)
 }
+
+// #262 AC-3 and ADR 0044 decision 5: resumed context includes a Task
+// that became Paused, just as the fresh First mate Inbox does.
+func TestFirstmatePausedWorkDelta(t *testing.T) {
+	t.Parallel()
+	dir, _, _, args := grillRepo(t)
+	workDir, workShort, _ := claimedPlan(t)
+	writeFile(t, filepath.Join(workDir, ".beforecode/config.yaml"), readFile(t, filepath.Join(dir, ".beforecode/config.yaml")))
+	mustBfc(t, workDir, "firstmate", "-m", "Watch work")
+	if a := readFile(t, args); !strings.Contains(a, `"yours"`) || !strings.Contains(a, workShort) {
+		t.Fatal(a)
+	}
+	mustBfc(t, workDir, "handoff", workShort, "T-1", "-m", "Client ready. Next: retries.")
+	mustBfc(t, workDir, "firstmate", "-m", "What changed?")
+	a := readFile(t, args)
+	if !strings.Contains(a, "New Inbox item:") || !strings.Contains(a, `"state":"paused"`) || !strings.Contains(a, "Client ready. Next: retries.") {
+		t.Fatal(a)
+	}
+}

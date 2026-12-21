@@ -435,20 +435,17 @@ func TestReviewStopsWhenTheCheckoutHoldsThePlanBranch(t *testing.T) {
 	_ = log
 }
 
-// AC-3: the pasted prompt and the skill have the agent run bfc review before
-// the pull request.
-func TestPromptAndSkillAskForTheChangeReviewBeforeThePullRequest(t *testing.T) {
+// Issue #231 AC-3, issue #232 AC-3: the skill has the agent run bfc review
+// before the pull request, at the levels that review.
+func TestSkillAsksForTheChangeReviewBeforeThePullRequest(t *testing.T) {
 	t.Parallel()
-	if p := implementPrompt("bfc-k11a"); !strings.Contains(p, "`bfc review bfc-k11a --no-fix` with a long timeout") || strings.Index(p, "bfc review") > strings.Index(p, "gh pr create") {
-		t.Errorf("the prompt does not ask for the review before the pull request:\n%s", p)
-	}
 	dir, short, _ := claimedPlan(t)
 	out := mustBfc(t, dir, "prime", "implement", short)
 	_, after, ok := strings.Cut(out, "## After the last Task")
 	if !ok {
 		t.Fatalf("no After the last Task:\n%s", out)
 	}
-	for _, w := range []string{"bfc review <id> --no-fix` (long timeout)", "blocking"} {
+	for _, w := range []string{"`bfc review <id> --no-fix` (long timeout)", "blocking"} {
 		if !strings.Contains(after, w) {
 			t.Errorf("After the last Task lacks %q", w)
 		}

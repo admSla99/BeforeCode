@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 9). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 10). It works on bytes only.
 package config
 
 import (
@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/admSla99/BeforeCode/internal/core"
 )
 
 // Path is where the config file lives, relative to the repository root.
@@ -18,7 +20,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 9
+const Version = 10
 
 // The values of check.run (version 5, ADR 0035).
 const (
@@ -95,6 +97,10 @@ type Config struct {
 	// GateModel is gate.model: the model that judges the other commands.
 	// Empty means not set; use GateReviewer.
 	GateModel string
+	// Rigor is the default rigor (version 10, issue #232): the level of a
+	// plan whose Intent sets none. Empty means not set; use
+	// core.RigorInForce.
+	Rigor core.Rigor
 }
 
 // DefaultGateAllow is gate.allow when it is not set (ADR 0042): the command
@@ -206,6 +212,7 @@ type file struct {
 		Allow yaml.Node `yaml:"allow"`
 		Model *string   `yaml:"model"`
 	} `yaml:"gate"`
+	Rigor yaml.Node `yaml:"rigor"`
 }
 
 // Parse reads and validates a config file. Unknown keys are errors.
@@ -251,6 +258,8 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: the gate section needs version 9", Path)
 	case f.Gate != nil && f.Gate.Model != nil && strings.TrimSpace(*f.Gate.Model) == "":
 		return Config{}, fmt.Errorf("%s: gate.model must not be empty; leave it out to use the first of claude.models", Path)
+	case f.Rigor.Kind != 0 && *f.Version < 10:
+		return Config{}, fmt.Errorf("%s: rigor needs version 10", Path)
 	case f.Done != nil && *f.Version < 6:
 		return Config{}, fmt.Errorf("%s: the done section needs version 6", Path)
 	case f.Done != nil && f.Done.OnMerge != nil && *f.Done.OnMerge != DoneOffer && *f.Done.OnMerge != DoneAuto:
@@ -272,6 +281,10 @@ func Parse(data []byte) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	rigor, err := defaultRigor(f)
+	if err != nil {
+		return Config{}, err
+	}
 	c := Config{RequiredApprovals: *f.Approval.RequiredApprovals, SyncEnabled: *f.Sync.Enabled}
 	if f.Sync.Remote != nil {
 		c.Remote = *f.Sync.Remote
@@ -288,6 +301,7 @@ func Parse(data []byte) (Config, error) {
 		c.Models = models
 	}
 	c.Allow = allow
+	c.Rigor = rigor
 	if f.Gate != nil && f.Gate.Model != nil {
 		c.GateModel = *f.Gate.Model
 	}
@@ -400,6 +414,21 @@ func checkRequired(f file) (bool, error) {
 	return required, nil
 }
 
+// defaultRigor validates rigor of f and returns it, "" when it is not set.
+// It is read from a node so that a value that is not one of the three names
+// gets an error naming the key and them.
+func defaultRigor(f file) (core.Rigor, error) {
+	n := f.Rigor
+	if n.Kind == 0 {
+		return "", nil
+	}
+	r, err := core.ParseRigor(n.Value)
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" || err != nil {
+		return "", fmt.Errorf("%s: rigor must be quick, default or careful, not %q", Path, n.Value)
+	}
+	return r, nil
+}
+
 // Render writes c as a commented config file.
 func Render(c Config) []byte {
 	var b bytes.Buffer
@@ -466,6 +495,9 @@ check:
 		if c.CheckRun != "" {
 			fmt.Fprintf(&b, "  # manual: a plan check runs when someone asks for it. auto: bfc also starts one.\n  run: %s\n", c.CheckRun)
 		}
+	}
+	if c.Rigor != "" {
+		fmt.Fprintf(&b, "\n# The rigor of a plan whose intent.md sets none: quick skips the Change review, default runs it, careful requires a passing one.\nrigor: %s\n", c.Rigor)
 	}
 	if c.OnMerge != "" {
 		fmt.Fprintf(&b, `

@@ -154,6 +154,18 @@ claude:
 
 An empty list and an empty name are refused with a message naming `claude.models`; leave the key out to name no model. The list needs config version 8, so everyone in the repository needs a `bfc` that reads it (`bfc update`). `bfc doctor` starts each listed model with the shortest headless turn, which is a real, if tiny, request to Claude Code, and fails for each model Claude Code refuses; without the list the check is skipped.
 
+## Choose how much proof a plan needs
+
+A plan works under one of three rigor levels (config version 10, ADR 0046): `quick` for a small change, `default` as before, and `careful` for a change that is hard to take back. The repository's default is `rigor` in `.beforecode/config.yaml`; one plan sets its own with a `rigor:` line in the front matter of its `intent.md`, which `bfc edit <id> --intent` changes even after the plan is approved.
+
+```yaml
+version: 10
+
+rigor: careful
+```
+
+`bfc show` and the plan detail name the level in force and, in `bfc show`, where it comes from. `bfc prime implement` serves the agent the part of the `implement-task` skill for that level, which says what the level asks: `quick` runs the checks of the change and skips the Change review, `default` runs the review, and `careful` also asks for the whole gate, evidence for every acceptance criterion and a passing review before the pull request. The runner skips the Change review only at `quick`. Your own copy of the skill in `.beforecode/skills/` wins; give it a `## Rigor` section with a `### quick`, `### default` and `### careful` subsection to serve per level. The key needs config version 10 (`bfc update`).
+
 ## Gate the shell commands of the sessions bfc starts
 
 The sessions that `bfc` starts (the runner, `i`, the plan check, the answers in a Discussion) have `BFC_RUN` in their environment, and `bfc setup claude` adds the hook that gates their shell commands: `bfc hook shell` on `Bash` (ADR 0042). Your own Claude Code session is not gated. A command is judged in three steps: a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate and a path outside the worktree are always denied; a command whose every part starts with a prefix of `gate.allow` runs at once; any other command is judged by Claude Code on `gate.model`, and denied on an error, an unreadable answer or no answer within 20 seconds. A command wrapped as `bfc evidence run -- <command>` is judged as `<command>`. Only a Task's session is told that a passed command is allowed; the sessions that answer in a Discussion, check a plan or open the pull request keep their own list of tools, which the gate can only narrow.

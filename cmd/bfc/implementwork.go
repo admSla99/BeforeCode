@@ -564,6 +564,15 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 	if err := w.useLog("change-review"); err != nil {
 		return true, err
 	}
+	v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
+	if err != nil {
+		return true, err
+	}
+	rigor := rigorOf(w.s, v)
+	if !rigor.Level.ReviewsChange() {
+		w.say("The rigor of %s is %s, so no Change review runs.", v.ShortID, rigor)
+		return false, nil
+	}
 	su, err := newReviewSetup(w.ctx, w.cmd, w.su.plan.ShortID, "")
 	if err != nil {
 		w.stop(runFailed, "the Change review could not start: %v", err)

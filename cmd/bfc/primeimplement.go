@@ -31,6 +31,9 @@ type implementView struct {
 	// Task is completed, the agent runs bfc check run after the pull
 	// request (plan bfc-0q9e).
 	AutoCheck bool
+	// Rigor is the level the plan works under (issue #232); its zero value
+	// serves the skill whole.
+	Rigor rigorView
 }
 
 // runPrimeImplement is bfc prime implement [id] [T-n]: the implement-task
@@ -63,6 +66,7 @@ func runPrimeImplement(cmd *cobra.Command, args []string) error {
 	if cfg, _, err := readConfig(s); err == nil {
 		v.AutoCheck = cfg.AutoCheck()
 	}
+	v.Rigor = rigorOf(s, *v.Plan)
 	hs, events, err := planHandoffs(ctx, s, *v.Plan)
 	if err != nil {
 		v.Unread = err.Error()
@@ -107,6 +111,9 @@ func chooseTask(tasks []core.TaskView, me core.Person, task string) (t core.Task
 // Handoffs always end the output.
 func renderImplementTopic(w io.Writer, v implementView) error {
 	var b strings.Builder
+	if v.Rigor.Level != "" {
+		v.Skill = []byte(skillForRigor(string(v.Skill), v.Rigor.Level))
+	}
 	if v.Plan == nil && v.Note == "There is no Current plan." {
 		v.Note += " Run `bfc start <id>` only when the user asks to work on that plan; it switches the branch."
 	}
@@ -116,6 +123,9 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 	}
 	p := v.Plan
 	fmt.Fprintf(&b, "- Author: %s <%s>\n", orDash(p.Status.Author.Name), orDash(p.Status.Author.Email))
+	if v.Rigor.Level != "" {
+		fmt.Fprintf(&b, "- Rigor: %s\n", v.Rigor)
+	}
 	note := func(text string) error {
 		b.WriteString("\n" + text + "\n")
 		_, err := io.WriteString(w, b.String())
@@ -133,7 +143,7 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 		done = done && t.State == core.TaskCompleted
 	}
 	if done {
-		text := fmt.Sprintf("Every Task of %s is completed. Follow \"After the last Task\" in the skill above: run `bfc review %s --no-fix` with a long timeout before the pull request, then tell the user and offer it.", p.ShortID, p.ShortID)
+		text := doneNote(p.ShortID, v.Rigor.Level)
 		if v.AutoCheck {
 			text += "\n\n" + autoCheckNote(p.ShortID)
 		}
@@ -166,6 +176,45 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 	b.WriteString("\n### plan.md\n\n")
 	_, err := io.WriteString(w, fitDoc(b.String(), p.Plan, taskHandoffs(v, t.ID), "plan.md", p.ShortID))
 	return err
+}
+
+// doneNote is what bfc prime implement says once every Task is completed:
+// whether the Change review runs before the pull request depends on the
+// rigor (issue #232).
+func doneNote(short string, level core.Rigor) string {
+	switch level {
+	case core.RigorQuick:
+		return fmt.Sprintf("Every Task of %s is completed. Its rigor is quick, so run no Change review: follow \"After the last Task\" in the skill above, then tell the user and offer the pull request.", short)
+	case core.RigorCareful:
+		return fmt.Sprintf("Every Task of %s is completed. Its rigor is careful, so a passing Change review is required: run `bfc review %s --no-fix` with a long timeout, fix blocking findings and rerun until `bfc show %s` lists a pass at the head, and open no pull request before. When it cannot run, stop and tell the user why. Then follow \"After the last Task\" in the skill above.", short, short, short)
+	}
+	return fmt.Sprintf("Every Task of %s is completed. Follow \"After the last Task\" in the skill above: run `bfc review %s --no-fix` with a long timeout before the pull request, then tell the user and offer it.", short, short)
+}
+
+// skillForRigor returns the implement-task skill with its "## Rigor"
+// section reduced to the subsection of level, headed "Rigor",
+// so that the levels not in force cost the agent no room. A skill without
+// that section, such as an older copy of a repository's own, is returned
+// whole.
+func skillForRigor(skill string, level core.Rigor) string {
+	const head = "\n## Rigor\n"
+	i := strings.Index(skill, head)
+	if i < 0 {
+		return skill
+	}
+	start := i + len(head)
+	end := len(skill)
+	if j := strings.Index(skill[start:], "\n## "); j >= 0 {
+		end = start + j
+	}
+	_, rest, ok := strings.Cut(skill[start:end], "\n### "+string(level)+"\n")
+	if !ok {
+		return skill
+	}
+	if next := strings.Index(rest, "\n### "); next >= 0 {
+		rest = rest[:next]
+	}
+	return skill[:i] + "\n## Rigor: " + string(level) + "\n" + strings.TrimRight(rest, "\n") + "\n" + skill[end:]
 }
 
 // autoCheckNote asks, under check.run: auto, for the plan check of the

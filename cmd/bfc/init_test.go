@@ -204,7 +204,7 @@ func TestInitCreatesConfigTemplatesAndPlansRefWithoutCommitting(t *testing.T) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
 	}
 	// Plan bfc-94vc AC-10: version 7, without exempt paths.
-	if data := readFile(t, filepath.Join(clone, ".beforecode", "config.yaml")); !strings.Contains(data, "version: 9\n") || strings.Contains(data, "exempt") {
+	if data := readFile(t, filepath.Join(clone, ".beforecode", "config.yaml")); !strings.Contains(data, "version: 10\n") || strings.Contains(data, "exempt") {
 		t.Errorf("config.yaml is not version 7 without exempt paths:\n%s", data)
 	}
 	for _, name := range []string{"intent.md", "plan.md"} {

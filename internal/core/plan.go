@@ -24,6 +24,9 @@ type Plan struct {
 type Intent struct {
 	Title  string   `yaml:"title"`
 	Labels []string `yaml:"labels"`
+	// Rigor is the plan's own level (issue #232); empty means the
+	// repository's default applies (RigorInForce).
+	Rigor Rigor `yaml:"rigor"`
 }
 
 var labelPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -67,7 +70,7 @@ func NewPlan(intent []byte, author Person, at time.Time, newID func() ulid.ULID,
 }
 
 // ParseIntent reads and checks the front matter of intent.md: a title of one
-// non-empty line and labels of lower-case words.
+// non-empty line, labels of lower-case words and, when given, a rigor level.
 func ParseIntent(data []byte) (Intent, error) {
 	fm, _, ok := splitFrontMatter(data)
 	if !ok {
@@ -87,6 +90,11 @@ func ParseIntent(data []byte) (Intent, error) {
 	for _, l := range in.Labels {
 		if !labelPattern.MatchString(l) {
 			return Intent{}, fmt.Errorf("intent.md: label %q must use only a-z, 0-9 and -", l)
+		}
+	}
+	if in.Rigor != "" {
+		if _, err := ParseRigor(string(in.Rigor)); err != nil {
+			return Intent{}, fmt.Errorf("intent.md: %w", err)
 		}
 	}
 	return in, nil

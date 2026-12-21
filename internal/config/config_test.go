@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/core"
 )
 
 func TestParseReadsAVersionOneFile(t *testing.T) {
@@ -34,7 +35,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 10\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 11\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -211,8 +212,8 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 9\n") {
-		t.Errorf("Render does not write version 9:\n%s", data)
+	if data := config.Render(got); !strings.Contains(string(data), "version: 10\n") {
+		t.Errorf("Render does not write version 10:\n%s", data)
 	}
 }
 
@@ -240,7 +241,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 9\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 10\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}
@@ -496,6 +497,44 @@ func TestParseRefusesBadGate(t *testing.T) {
 		"not a list":  {"version: 9\n" + tail + "  allow: go test\n", "gate.allow must be a list"},
 		"not strings": {"version: 9\n" + tail + "  allow: [4]\n", "gate.allow entry"},
 		"empty model": {"version: 9\n" + tail + "  model: \"\"\n", "gate.model must not be empty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.Parse([]byte(c.data))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Parse error = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// Issue #232 AC-1: rigor is the repository's default level, from version 10.
+func TestParseReadsTheDefaultRigor(t *testing.T) {
+	const head = "approval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
+	got, err := config.Parse([]byte("version: 10\n" + head + "rigor: careful\n"))
+	if err != nil || got.Rigor != core.RigorCareful {
+		t.Fatalf("Rigor = %q, %v; want careful", got.Rigor, err)
+	}
+	again, err := config.Parse(config.Render(got))
+	if err != nil || again.Rigor != core.RigorCareful {
+		t.Errorf("Render then Parse: Rigor = %q, %v; want careful", again.Rigor, err)
+	}
+	unset, err := config.Parse([]byte("version: 10\n" + head))
+	if err != nil || unset.Rigor != "" {
+		t.Errorf("unset: Rigor = %q, %v; want none", unset.Rigor, err)
+	}
+	if strings.Contains(string(config.Render(unset)), "rigor") {
+		t.Errorf("Render writes a rigor that was not set:\n%s", config.Render(unset))
+	}
+}
+
+func TestParseRefusesBadRigor(t *testing.T) {
+	const tail = "approval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
+	for name, c := range map[string]struct{ data, want string }{
+		"version 9":  {"version: 9\n" + tail + "rigor: careful\n", "rigor needs version 10"},
+		"unknown":    {"version: 10\n" + tail + "rigor: strict\n", `rigor must be quick, default or careful, not "strict"`},
+		"not a name": {"version: 10\n" + tail + "rigor: 3\n", `rigor must be quick, default or careful, not "3"`},
+		"empty":      {"version: 10\n" + tail + "rigor: \"\"\n", "rigor must be quick, default or careful"},
+		"a list":     {"version: 10\n" + tail + "rigor: [quick]\n", "rigor must be quick, default or careful"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := config.Parse([]byte(c.data))
