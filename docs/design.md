@@ -448,7 +448,7 @@ type Agent interface {
 }
 ```
 
-Here `Task` and `Event` are the adapter's own types, not the Tasks of `plan.md` or the Events of the Plans ref: an `agent.Task` is one turn of the harness (the prompt, an optional harness session to resume, the allowed tools, the working directory, the model (ADR 0041), which the Claude Code adapter passes as `--model` and which an empty value leaves out, and the environment variables added to this turn, such as `BFC_RUN`), and an `agent.Event` is one item of its output: text, a tool use, the result (which carries the session id for the next turn) or an error. A failed or cancelled run ends with an error, never a panic or a hang. The Claude Code adapter (`internal/agent/claude`, #59) runs `<claude.command> -p --output-format stream-json --verbose [--resume <session>] [--model <model>] [--allowedTools …] -- <prompt>` and reads the `assistant` and `result` lines, ignoring lines of every other type whatever their fields (issue #93); its tests replay output recorded from a real Claude Code 2.1.328 through a fake binary.
+Here `Task` and `Event` are the adapter's own types, not the Tasks of `plan.md` or the Events of the Plans ref: an `agent.Task` is one turn of the harness (the prompt, an optional harness session to resume, the allowed tools, the working directory, the model (ADR 0041), which the Claude Code adapter passes as `--model` and which an empty value leaves out, and the environment variables added to this turn, such as `BFC_RUN`), and an `agent.Event` is one item of its output: text, a tool use, the result (which carries the session id for the next turn) or an error. A failed or cancelled run ends with an error, never a panic or a hang. The Claude Code adapter (`internal/agent/claude`, #59) runs `<claude.command> -p --output-format stream-json --verbose [--resume <session>] [--model <model>] [--tools …] [--allowedTools …] -- <prompt>` and reads the `assistant` and `result` lines, ignoring lines of every other type whatever their fields (issue #93); its tests replay output recorded from a real Claude Code 2.1.328 through a fake binary.
 
 ### Package layout
 
@@ -468,6 +468,8 @@ internal/tui/     Bubble Tea screens
 e2e/              end-to-end test: the bfc binary in two clones of one bare remote
 desktop/          the Desktop app: its own Go module, Wails v3 + Svelte, runs bfc --json (ADR 0027)
 ```
+
+Each session started by `cmd/bfc` gets its `agent.Task` from one preset function beside its owner (ADR 0044 decision 7). Presets choose the prompt, allowed tools, permission mode and model; `Tools` separately restricts the built-in tools offered by the harness. Empty `Tools` keeps the harness's default set, so existing roles retain their tools. The Claude Code adapter passes a nonempty set with `--tools` and never receives a role name.
 
 `internal/core` must not import `store`, `agent` or `tui`, and it does not know which harness is running (`internal/core/imports_test.go`).
 

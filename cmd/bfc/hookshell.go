@@ -313,9 +313,7 @@ func (g *shellGate) review(cfg config.Config) verdict {
 	ctx, cancel := context.WithTimeout(g.cmd.Context(), gateTimeout)
 	defer cancel()
 	a := claude.New(claude.Options{Command: cfg.Command(), Env: extraEnv(g.cmd), Unset: []string{agentEnv, runEnv}})
-	events, err := a.Run(ctx, agent.Task{
-		Prompt: g.prompt(ctx), Model: cfg.GateReviewer(), PermissionMode: "plan", Dir: g.root,
-	})
+	events, err := a.Run(ctx, shellGateTask(g.prompt(ctx), cfg.GateReviewer(), g.root))
 	if err != nil {
 		return verdict{false, "reviewer", fmt.Sprintf("the reviewer model could not be started: %v", err)}
 	}
@@ -460,4 +458,8 @@ func allow(cmd *cobra.Command, reason string) error {
 		"permissionDecision":       "allow",
 		"permissionDecisionReason": reason,
 	}})
+}
+
+func shellGateTask(prompt, model, dir string) agent.Task {
+	return agent.Task{Prompt: prompt, Model: model, PermissionMode: "plan", Dir: dir}
 }

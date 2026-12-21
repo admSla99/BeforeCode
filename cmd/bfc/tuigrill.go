@@ -224,11 +224,11 @@ func (r grillRun) run(ctx context.Context, out chan<- tui.GrillEvent) {
 // resumeFailed when resuming failed before any text, so that the caller
 // starts a new session.
 func (r grillRun) attempt(ctx context.Context, session string, send func(tui.GrillEvent) bool) (resumeFailed bool, err error) {
-	tools := grillTools
+	task := r.grillTask(session)
 	if r.turn.Kind == tui.TurnWritePlan {
-		tools = writePlanTools
+		task = r.writePlanTask(session)
 	}
-	events, err := r.agent.Run(ctx, agent.Task{Prompt: r.prompt(session != ""), Session: session, AllowedTools: tools, Model: r.model, Dir: r.dir})
+	events, err := r.agent.Run(ctx, task)
 	if err != nil {
 		return false, err
 	}
@@ -353,4 +353,12 @@ func toolCommand(e agent.Event) string {
 		return firstLine(in.Command)
 	}
 	return e.Tool
+}
+
+func (r grillRun) grillTask(session string) agent.Task {
+	return agent.Task{Prompt: r.prompt(session != ""), Session: session, AllowedTools: grillTools, Model: r.model, Dir: r.dir}
+}
+
+func (r grillRun) writePlanTask(session string) agent.Task {
+	return agent.Task{Prompt: r.prompt(session != ""), Session: session, AllowedTools: writePlanTools, Model: r.model, Dir: r.dir}
 }

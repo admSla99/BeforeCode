@@ -360,11 +360,8 @@ func (r *changeReviewRun) reviewOnce(round int, prev *core.ChangeReview, wt stor
 	r.tell("round %d: reviewing %s (%s) against %s on %s", round, r.setup.branch, head[:min(len(head), 10)], r.setup.base, modelName(r.setup.reviewModel))
 	turn := checkTurn{
 		agent: r.setup.agent,
-		task: agent.Task{
-			Prompt: reviewPrompt(short, head, base, prev), AllowedTools: reviewTools,
-			Model: r.setup.reviewModel, Dir: wt.Path,
-		},
-		Log: r.log(fmt.Sprintf("review-%d", round)),
+		task:  changeReviewTask(short, head, base, prev, r.setup.reviewModel, wt.Path),
+		Log:   r.log(fmt.Sprintf("review-%d", round)),
 	}
 	result, runErr := turn.run(r.ctx, nil)
 	if r.ctx.Err() != nil {
@@ -449,11 +446,8 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree) (sto
 	s, short, plan := r.setup.s, r.setup.plan.ShortID, r.setup.branch
 	turn := checkTurn{
 		agent: r.setup.agent,
-		task: agent.Task{
-			Prompt: fixPrompt(short, rev.Round, wt.Branch, plan, rev.Blocking()), AllowedTools: implementTools,
-			PermissionMode: implementMode, Model: r.setup.fixModel, Dir: wt.Path,
-		},
-		Log: r.log(fmt.Sprintf("review-fix-%d", rev.Round)),
+		task:  reviewFixTask(short, rev.Round, wt.Branch, plan, rev.Blocking(), r.setup.fixModel, wt.Path),
+		Log:   r.log(fmt.Sprintf("review-fix-%d", rev.Round)),
 	}
 	r.tell("fix round %d on %s in %s", rev.Round, wt.Branch, osPath(wt.Path))
 	if _, err := turn.run(r.ctx, nil); err != nil {
@@ -669,4 +663,12 @@ func printReview(w io.Writer, short string, res reviewResult) {
 		b.WriteString("No round was run.\n")
 	}
 	_, _ = io.WriteString(w, b.String())
+}
+
+func changeReviewTask(short, head, base string, prev *core.ChangeReview, model, dir string) agent.Task {
+	return agent.Task{Prompt: reviewPrompt(short, head, base, prev), AllowedTools: reviewTools, Model: model, Dir: dir}
+}
+
+func reviewFixTask(short string, round int, branch, plan string, findings []core.ReviewFinding, model, dir string) agent.Task {
+	return agent.Task{Prompt: fixPrompt(short, round, branch, plan, findings), AllowedTools: implementTools, PermissionMode: implementMode, Model: model, Dir: dir}
 }

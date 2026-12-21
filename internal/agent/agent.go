@@ -39,6 +39,9 @@ type Task struct {
 	// Session continues an earlier session of the harness: the Session of
 	// the Result of the previous turn. Empty starts a new one.
 	Session string
+	// Tools restricts the built-in tools offered by the harness. Empty keeps
+	// its default set; AllowedTools separately controls permission to use them.
+	Tools []string
 	// AllowedTools are the tools the agent may use without asking, in the
 	// harness's own notation (Claude Code: "Read", "Bash(bfc ask:*)").
 	AllowedTools []string

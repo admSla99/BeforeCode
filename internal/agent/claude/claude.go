@@ -80,7 +80,7 @@ func (Agent) Capabilities() agent.Caps {
 
 // Run implements agent.Agent. It starts
 //
-//	<command> -p --output-format stream-json --verbose [--resume <session>] [--model <model>] [--permission-mode <mode>] [--allowedTools <tool>...] -- <prompt>
+//	<command> -p --output-format stream-json --verbose [--resume <session>] [--model <model>] [--permission-mode <mode>] [--tools <tool>...] [--allowedTools <tool>...] -- <prompt>
 //
 // in t.Dir and sends one event for each assistant text, tool call and
 // result; lines of other types are ignored. A result that reports an
@@ -210,6 +210,10 @@ func args(t agent.Task) []string {
 	}
 	if t.PermissionMode != "" {
 		a = append(a, "--permission-mode", t.PermissionMode)
+	}
+	if len(t.Tools) > 0 {
+		a = append(a, "--tools")
+		a = append(a, t.Tools...)
 	}
 	if len(t.AllowedTools) > 0 {
 		a = append(a, "--allowedTools")

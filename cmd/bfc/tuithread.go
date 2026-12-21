@@ -81,7 +81,7 @@ func startThreadTurn(ctx context.Context, cmd *cobra.Command, id ulid.ULID) (ind
 		return index.Plan{}, nil, err
 	}
 	ag := claude.New(claude.Options{Command: command, Env: extraEnv(cmd)})
-	events, err := ag.Run(ctx, agent.Task{Prompt: threadPrompt(id, v.ShortID), AllowedTools: threadTools, Model: model, Dir: loc.Root, Env: []string{runMark(v.ShortID, "thread")}})
+	events, err := ag.Run(ctx, threadTask(id, v.ShortID, model, loc.Root))
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return index.Plan{}, nil, fmt.Errorf("cannot start Claude Code: %q is not installed or not on PATH (the claude.command of .beforecode/config.yaml names it): %w", command, err)
@@ -158,4 +158,8 @@ func (a *tuiThread) answered(question, plan ulid.ULID) (bool, error) {
 	}
 	_, ok := core.AnswerOf(msgs, question)
 	return ok, nil
+}
+
+func threadTask(question ulid.ULID, short, model, dir string) agent.Task {
+	return agent.Task{Prompt: threadPrompt(question, short), AllowedTools: threadTools, Model: model, Dir: dir, Env: []string{runMark(short, "thread")}}
 }
