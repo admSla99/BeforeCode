@@ -24,7 +24,9 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		panic(err)
 	}
-	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1"} {
+	// The worktrees of Tasks go beneath the test's directory, not the
+	// developer's home.
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1", store.WorktreesEnv: filepath.Join(dir, "worktrees")} {
 		if err := os.Setenv(k, v); err != nil {
 			panic(err)
 		}

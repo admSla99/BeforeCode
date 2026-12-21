@@ -201,8 +201,8 @@ func TestImplementPrepareNamesTheWorktreesAndTheBranch(t *testing.T) {
 	if r.Branch != short+"-payments" || r.BranchKind != "new" {
 		t.Errorf("branch %q (%q), want a new %s-payments", r.Branch, r.BranchKind, short)
 	}
-	if want := "/.git/beforecode/worktrees/" + short; !strings.HasSuffix(filepath.ToSlash(r.Worktrees), want) {
-		t.Errorf("worktrees %q, want a directory ending in %s", r.Worktrees, want)
+	if want := worktreesRootOf(t, dir) + "/" + short; filepath.ToSlash(r.Worktrees) != want {
+		t.Errorf("worktrees %q, want %s", r.Worktrees, want)
 	}
 	if r.HeldBy != "" {
 		t.Errorf("held by %q on a branch that does not exist", r.HeldBy)

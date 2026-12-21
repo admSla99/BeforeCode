@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -93,14 +94,14 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 	if err == nil {
 		// Before claude.enforce and claude.exempt: the blast radius of a
 		// session in a worktree of bfc holds whatever the plan state is.
-		if reason := leavesWorktree(loc.Root, cwd, path); reason != "" {
+		if reason := leavesWorktree(loc, extraEnv(cmd), cwd, path); reason != "" {
 			return deny(cmd, reason)
 		}
 		// The config is a file read, no git start, so an exempt path
 		// (claude.exempt, plan bfc-94vc) is allowed here too. A config that
 		// cannot be read exempts only .beforecode/ and .claude/.
 		cfg, _, err := readConfigIn(loc.Root)
-		if !needsPlan(loc.Root, cwd, path, cfg) || err == nil && !cfg.Enforce() {
+		if !needsPlan(loc.Root, worktreesOf(loc.GitDir, extraEnv(cmd)), cwd, path, cfg) || err == nil && !cfg.Enforce() {
 			return nil
 		}
 		if key = approvedKey(loc); err == nil && key != "" && remembered(loc, key) {
@@ -117,18 +118,68 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 	return err
 }
 
-// bfcWorktree matches the root of a worktree that bfc made: a Task's or the
-// review's of a plan, beneath the git common directory (ADR 0036, ADR 0040).
-var bfcWorktree = regexp.MustCompile(`(?i)/\.git/beforecode/worktrees/bfc-[0-9a-z]+/(T-[0-9]+|review)$`)
+// bfcWorktree matches the end of the root of a worktree that bfc made: a
+// Task's or the review's of a plan (ADR 0036, ADR 0040).
+var bfcWorktree = regexp.MustCompile(`(?i)/bfc-[0-9a-z]+/(T-[0-9]+|review)$`)
 
-// leavesWorktree returns the reason to refuse an edit of path when root is a
+// commonOf returns the git common directory of a working tree whose git
+// directory is gitDir, without starting git: a linked worktree's names it in
+// its commondir file. linked is false for the main working tree.
+func commonOf(gitDir string) (common string, linked bool) {
+	data, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+	if err != nil {
+		return gitDir, false
+	}
+	common = strings.TrimSpace(string(data))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitDir, common)
+	}
+	return filepath.Clean(common), true
+}
+
+// worktreesOf is the worktrees root of the clone of the working tree whose
+// git directory is gitDir, "" when it cannot be known.
+func worktreesOf(gitDir string, env []string) string {
+	common, _ := commonOf(gitDir)
+	root, err := store.WorktreesRoot(common, env)
+	if err != nil {
+		return ""
+	}
+	return root
+}
+
+// isBfcWorktree reports whether root, a worktree with the git directory
+// gitDir, is one bfc made: beneath the worktrees root of its clone (ADR
+// 0048), or beneath its git common directory, where an older bfc made them.
+// It starts no git.
+func isBfcWorktree(root, gitDir string, env []string) bool {
+	slash := filepath.ToSlash(root)
+	if !bfcWorktree.MatchString(slash) {
+		return false
+	}
+	common, linked := commonOf(gitDir)
+	if !linked {
+		return false
+	}
+	parent := path.Dir(path.Dir(slash))
+	same := func(dir string) bool {
+		dir = filepath.ToSlash(realPath(dir))
+		return parent == dir || caseInsensitiveFS && strings.EqualFold(parent, dir)
+	}
+	if same(filepath.Join(common, filepath.FromSlash(store.LegacyTaskWorktreesDir))) {
+		return true
+	}
+	want, err := store.WorktreesRoot(common, env)
+	return err == nil && same(filepath.FromSlash(want))
+}
+
+// leavesWorktree returns the reason to refuse an edit of path when loc is a
 // worktree of bfc and the path, links followed, is outside it or inside its
 // .git. It returns "" for any other repository and for an edit that stays
 // inside. A relative path is relative to cwd.
-func leavesWorktree(root, cwd, path string) string {
-	wt := realPath(root)
-	slash := filepath.ToSlash(wt)
-	if path == "" || !bfcWorktree.MatchString(slash) {
+func leavesWorktree(loc store.Location, env []string, cwd, path string) string {
+	wt := realPath(loc.Root)
+	if path == "" || !isBfcWorktree(wt, loc.GitDir, env) {
 		return ""
 	}
 	abs := path
@@ -155,13 +206,14 @@ func checkEdit(cmd *cobra.Command, cwd, path string) (approved bool, err error) 
 	if err != nil {
 		return false, denyBroken(cmd, err)
 	}
-	if !needsPlan(s.Root(), cwd, path, config.Config{}) {
+	worktrees, _ := s.TaskWorktreesRoot(cmd.Context())
+	if !needsPlan(s.Root(), worktrees, cwd, path, config.Config{}) {
 		return false, nil
 	}
 	switch cfg, _, err := readConfig(s); {
 	case err != nil:
 		return false, denyBroken(cmd, fmt.Errorf("%s: %w", config.Path, err))
-	case !cfg.Enforce(), !needsPlan(s.Root(), cwd, path, cfg):
+	case !cfg.Enforce(), !needsPlan(s.Root(), worktrees, cwd, path, cfg):
 		return false, nil
 	}
 	// Not openPlans: it asks the remote about a missing plans ref, and the
@@ -233,10 +285,11 @@ func deny(cmd *cobra.Command, reason string) error {
 }
 
 // needsPlan reports whether editing path needs an approved or in-progress
-// plan: it is in the repository at root, not under one of exemptDirs and
+// plan: it is in the repository at root, or in a worktree bfc made for the
+// clone beneath worktrees ("" when unknown), not under one of exemptDirs and
 // not matched by claude.exempt of cfg. A relative path is relative to cwd,
 // the session's directory.
-func needsPlan(root, cwd, path string, cfg config.Config) bool {
+func needsPlan(root, worktrees, cwd, path string, cfg config.Config) bool {
 	if path == "" {
 		return true
 	}
@@ -245,7 +298,10 @@ func needsPlan(root, cwd, path string, cfg config.Config) bool {
 	}
 	rel, err := filepath.Rel(realPath(root), realPath(path))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false // outside the repository, or on another volume
+		// The worktrees of Tasks lie outside the repository since ADR 0048,
+		// but an edit there from another checkout needs a plan as it did
+		// when they lay beneath .git.
+		return worktrees != "" && within(realPath(filepath.FromSlash(worktrees)), realPath(path))
 	}
 	if rel == "." {
 		return true
@@ -258,6 +314,12 @@ func needsPlan(root, cwd, path string, cfg config.Config) bool {
 		}
 	}
 	return !cfg.Exempted(filepath.ToSlash(rel), caseInsensitiveFS)
+}
+
+// within reports whether path lies beneath dir.
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // caseInsensitiveFS is true where file names usually ignore case.

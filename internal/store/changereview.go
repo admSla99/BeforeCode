@@ -9,7 +9,7 @@ import (
 )
 
 // ReviewWorktree is the name the Change review's worktree has where a Task's
-// has its ID: .git/beforecode/worktrees/<Short ID>/review (ADR 0040).
+// has its ID: <worktrees root>/<Short ID>/review (ADR 0040, ADR 0048).
 const ReviewWorktree = "review"
 
 // Commit returns the commit that rev names, in full.

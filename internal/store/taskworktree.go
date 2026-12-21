@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -11,9 +13,15 @@ import (
 	"strings"
 )
 
-// TaskWorktreesDir is where bfc keeps the worktrees of Tasks, beneath the
-// git common directory, so that no checkout lists them (ADR 0036).
-const TaskWorktreesDir = "beforecode/worktrees"
+// WorktreesEnv names the directory that holds the worktrees of Tasks in
+// place of ~/.beforecode/worktrees.
+const WorktreesEnv = "BFC_WORKTREES"
+
+// LegacyTaskWorktreesDir is where bfc kept the worktrees of Tasks before ADR
+// 0048, beneath the git common directory. Claude Code refuses every write
+// beneath a .git directory, so a worktree found there is moved before a
+// session runs in it.
+const LegacyTaskWorktreesDir = "beforecode/worktrees"
 
 // TaskWorktree is a worktree bfc made for one Task of a plan.
 type TaskWorktree struct {
@@ -23,13 +31,74 @@ type TaskWorktree struct {
 	Branch  string // "" for a detached HEAD
 }
 
-// TaskWorktreePath returns where the worktree of the Task goes.
-func (s *Store) TaskWorktreePath(ctx context.Context, shortID, task string) (string, error) {
+// WorktreesRoot returns the directory beneath which the worktrees of the
+// clone whose git common directory is common lie (ADR 0048):
+// <base>/<name>-<hash>, where base is $BFC_WORKTREES or
+// ~/.beforecode/worktrees, name is the clone's directory and hash tells
+// clones of the same name apart. env holds NAME=value variables that win
+// over the process's, as for Open; the later of two wins.
+func WorktreesRoot(common string, env []string) (string, error) {
+	base := lookup(env, WorktreesEnv)
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("no directory for the worktrees of Tasks: %w; set %s", err, WorktreesEnv)
+		}
+		base = filepath.Join(home, ".beforecode", "worktrees")
+	}
+	abs, err := filepath.Abs(base)
+	if err != nil {
+		return "", err
+	}
+	real := realSlash(common)
+	sum := sha256.Sum256([]byte(real))
+	return filepath.ToSlash(filepath.Join(abs, cloneName(real)+"-"+hex.EncodeToString(sum[:4]))), nil
+}
+
+// cloneName is the name of the clone whose git common directory is common:
+// the checkout's directory for a .git, else the bare repository's without
+// .git.
+func cloneName(common string) string {
+	name := filepath.Base(filepath.FromSlash(common))
+	if strings.EqualFold(name, ".git") {
+		name = filepath.Base(filepath.Dir(filepath.FromSlash(common)))
+	}
+	if trimmed := strings.TrimSuffix(name, ".git"); trimmed != "" {
+		name = trimmed
+	}
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = "repo"
+	}
+	return name
+}
+
+// lookup returns the value of the variable name: its last entry in env,
+// else the process's.
+func lookup(env []string, name string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], name+"="); ok {
+			return v
+		}
+	}
+	return os.Getenv(name)
+}
+
+// TaskWorktreesRoot is WorktreesRoot for this clone.
+func (s *Store) TaskWorktreesRoot(ctx context.Context) (string, error) {
 	common, err := s.CommonDir(ctx)
 	if err != nil {
 		return "", err
 	}
-	return filepath.ToSlash(filepath.Join(common, filepath.FromSlash(TaskWorktreesDir), shortID, task)), nil
+	return WorktreesRoot(common, s.env)
+}
+
+// TaskWorktreePath returns where the worktree of the Task goes.
+func (s *Store) TaskWorktreePath(ctx context.Context, shortID, task string) (string, error) {
+	root, err := s.TaskWorktreesRoot(ctx)
+	if err != nil {
+		return "", err
+	}
+	return root + "/" + shortID + "/" + task, nil
 }
 
 var taskDir = regexp.MustCompile(`^(?i:(bfc-[0-9a-z]+))/(T-[0-9]+)$`)
@@ -41,7 +110,11 @@ func (s *Store) TaskWorktrees(ctx context.Context) ([]TaskWorktree, error) {
 	if err != nil {
 		return nil, err
 	}
-	root := realSlash(filepath.Join(common, filepath.FromSlash(TaskWorktreesDir))) + "/"
+	root, err := WorktreesRoot(common, s.env)
+	if err != nil {
+		return nil, err
+	}
+	roots := []string{realSlash(root) + "/", realSlash(filepath.Join(common, filepath.FromSlash(LegacyTaskWorktreesDir))) + "/"}
 	out, err := s.git(ctx, nil, nil, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
@@ -52,10 +125,13 @@ func (s *Store) TaskWorktrees(ctx context.Context) ([]TaskWorktree, error) {
 		if cur == nil {
 			return
 		}
-		if rel, ok := strings.CutPrefix(realSlash(cur.Path)+"/", root); ok {
-			if m := taskDir.FindStringSubmatch(strings.TrimSuffix(rel, "/")); m != nil {
-				cur.ShortID, cur.Task = m[1], strings.ToUpper(m[2])
-				all = append(all, *cur)
+		for _, root := range roots {
+			if rel, ok := strings.CutPrefix(realSlash(cur.Path)+"/", root); ok {
+				if m := taskDir.FindStringSubmatch(strings.TrimSuffix(rel, "/")); m != nil {
+					cur.ShortID, cur.Task = m[1], strings.ToUpper(m[2])
+					all = append(all, *cur)
+				}
+				break
 			}
 		}
 		cur = nil
@@ -81,6 +157,37 @@ func realSlash(path string) string {
 		path = r
 	}
 	return filepath.ToSlash(path)
+}
+
+// MoveLegacyTaskWorktree moves the worktree of the Task, or of the review,
+// that an older bfc made beneath the git common directory to
+// TaskWorktreePath, keeping its branch, commits and uncommitted changes. It
+// reports whether there was one to move.
+func (s *Store) MoveLegacyTaskWorktree(ctx context.Context, shortID, task string) (bool, error) {
+	common, err := s.CommonDir(ctx)
+	if err != nil {
+		return false, err
+	}
+	old := filepath.Join(common, filepath.FromSlash(LegacyTaskWorktreesDir), shortID, task)
+	if _, err := os.Stat(filepath.Join(old, ".git")); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	path, err := s.TaskWorktreePath(ctx, shortID, task)
+	if err != nil {
+		return false, err
+	}
+	// git worktree move does not make the parent of the new path.
+	if err := os.MkdirAll(filepath.Dir(filepath.FromSlash(path)), 0o755); err != nil {
+		return false, err
+	}
+	if _, err := s.git(ctx, nil, nil, "worktree", "move", old, path); err != nil {
+		return false, fmt.Errorf("cannot move the worktree %s out of the git directory to %s: %w", filepath.ToSlash(old), path, err)
+	}
+	// The plan's directory is left empty after its last worktree moved.
+	_ = os.Remove(filepath.Dir(old))
+	return true, nil
 }
 
 // HasBranch reports whether the local branch exists.

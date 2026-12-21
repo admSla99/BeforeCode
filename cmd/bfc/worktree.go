@@ -21,7 +21,8 @@ func newWorktreeCmd() *cobra.Command {
 		Use:   "worktree",
 		Short: "Create, list and remove the worktrees of a plan's Tasks",
 		Long: `The worktrees bfc makes for the Tasks it runs (ADR 0036): one per Task, at
-.git/beforecode/worktrees/<Short ID>/T-<n> of the clone, on the branch
+~/.beforecode/worktrees/<clone>/<Short ID>/T-<n> (ADR 0048; BFC_WORKTREES
+replaces ~/.beforecode/worktrees), on the branch
 <plan branch>--T-<n>. They never touch the checkout, the index or the
 branch of the developer.`,
 		Args: cobra.NoArgs,
@@ -96,6 +97,9 @@ func runWorktreeAdd(cmd *cobra.Command, query, task string, asJSON bool) error {
 		return err
 	}
 	if task, err = worktreeTask(ctx, s, v, task); err != nil {
+		return err
+	}
+	if _, err := s.MoveLegacyTaskWorktree(ctx, v.ShortID, task); err != nil {
 		return err
 	}
 	have, err := s.TaskWorktrees(ctx)

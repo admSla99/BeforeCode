@@ -362,6 +362,14 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		}
 		w.say("claimed %s: %s", task, firstLine(t.Text))
 	}
+	// A session runs only in a worktree Claude Code can write in (ADR 0048).
+	if moved, err := w.s.MoveLegacyTaskWorktree(w.ctx, v.ShortID, task); err != nil {
+		w.release(task, "bfc could not move the worktree of "+task+" out of the git directory: "+err.Error())
+		w.stop(runFailed, "%s: %v", task, err)
+		return true, err
+	} else if moved {
+		w.say("moved the worktree of %s out of the git directory, where Claude Code cannot write", task)
+	}
 	wt, ok, err := w.worktreeOf(task)
 	if err != nil {
 		return true, err

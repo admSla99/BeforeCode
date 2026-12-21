@@ -6,12 +6,27 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // worktreeSuffix ends the path the output of bfc worktree add must name: the
-// worktree of the Task under the git common directory (ADR 0036).
+// worktree of the Task beneath the worktrees root of the clone (ADR 0036,
+// ADR 0048).
 func worktreeSuffix(short, task string) string {
-	return "/beforecode/worktrees/" + short + "/" + task
+	return "/" + short + "/" + task
+}
+
+// worktreesRootOf is the directory beneath which the clone dir keeps the
+// worktrees of its Tasks, with forward slashes.
+func worktreesRootOf(t *testing.T, dir string) string {
+	t.Helper()
+	common := gitIn(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	root, err := store.WorktreesRoot(common, envOf(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 // branchExists says whether the local branch exists in dir.
@@ -285,5 +300,68 @@ func TestWorktreePruneRemovesThoseOfDoneAndClosedPlans(t *testing.T) {
 	}
 	if len(listWorktrees(t, dir)) != 2 {
 		t.Errorf("worktrees left: %+v", listWorktrees(t, dir))
+	}
+}
+
+// legacyWorktree makes the worktree of the Task where bfc made it before ADR
+// 0048, beneath the git common directory, and returns its path.
+func legacyWorktree(t *testing.T, dir, short, task string) string {
+	t.Helper()
+	made := strings.TrimSpace(mustBfc(t, dir, "worktree", "add", short, task))
+	common := gitIn(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	legacy := filepath.ToSlash(filepath.Join(common, "beforecode", "worktrees", short, task))
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "worktree", "move", made, legacy)
+	return legacy
+}
+
+// ADR 0048: the worktree of a Task lies beneath the worktrees root of the
+// clone, outside every .git directory, where Claude Code refuses to write.
+func TestWorktreeAddPutsTheWorktreeOutsideTheGitDirectory(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := approvedWithCommit(t)
+
+	path := strings.TrimSpace(mustBfc(t, dir, "worktree", "add", short, "T-1"))
+
+	if want := worktreesRootOf(t, dir) + "/" + short + "/T-1"; path != want {
+		t.Errorf("worktree at %s, want %s", path, want)
+	}
+	for _, part := range strings.Split(path, "/") {
+		if strings.EqualFold(part, ".git") {
+			t.Errorf("worktree %s lies beneath a .git directory", path)
+		}
+	}
+	other := newLocalRepo(t)
+	if worktreesRootOf(t, other) == worktreesRootOf(t, dir) {
+		t.Errorf("two clones share the worktrees root %s", worktreesRootOf(t, dir))
+	}
+}
+
+// ADR 0048: a worktree an older bfc made beneath .git is listed, and bfc
+// worktree add moves it out with its branch and uncommitted changes.
+func TestWorktreeAddMovesALegacyWorktreeOutOfTheGitDirectory(t *testing.T) {
+	t.Parallel()
+	dir, short, plan := approvedWithCommit(t)
+	legacy := legacyWorktree(t, dir, short, "T-1")
+	writeFile(t, filepath.Join(legacy, "work.txt"), "not committed yet\n")
+	if out := mustBfc(t, dir, "worktree", "list"); !strings.Contains(out, legacy) {
+		t.Fatalf("bfc worktree list does not list the old worktree %s:\n%s", legacy, out)
+	}
+
+	var got worktreeJSON
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "worktree", "add", short, "T-1", "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := worktreesRootOf(t, dir) + "/" + short + "/T-1"; got.Path != want || got.Created || got.Branch != plan+"--T-1" {
+		t.Errorf("add printed %+v, want the moved worktree at %s on %s--T-1, not created", got, want, plan)
+	}
+	if data, err := os.ReadFile(filepath.Join(got.Path, "work.txt")); err != nil || string(data) != "not committed yet\n" {
+		t.Errorf("the uncommitted file did not move along: %q, %v", data, err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("the old worktree %s is still there: %v", legacy, err)
 	}
 }

@@ -6,7 +6,9 @@
 // started with --resume and $FAKECLAUDE_RESUME_FIXTURE is set, it uses the
 // $FAKECLAUDE_RESUME_* variables instead, so that a resumed turn can fail
 // while a new one succeeds. $FAKECLAUDE_EXEC, when set, is a shell command
-// it runs first, standing in for a tool the agent runs. $FAKECLAUDE_ARGS_LOG,
+// it runs first, standing in for a tool the agent runs; like Claude Code,
+// which refuses writes beneath a .git directory, it does not run it in a
+// working directory there. $FAKECLAUDE_ARGS_LOG,
 // when set, is a file every start appends its arguments to, as one block
 // that starts with "start", so that a test can read all of a run's sessions.
 // The command gets the prompt in $FAKECLAUDE_PROMPT, so that it can play the
@@ -74,7 +76,15 @@ func main() {
 			_ = res.Body.Close()
 		}
 	}
-	if script := os.Getenv("FAKECLAUDE_EXEC"); script != "" {
+	script := os.Getenv("FAKECLAUDE_EXEC")
+	if wd, _ := os.Getwd(); script != "" && beneathGit(wd) {
+		// Claude Code treats every path beneath a .git directory as
+		// protected and refuses its writes in -p sessions, from its file
+		// tools and from shell redirects alike; the wording is Claude Code's.
+		fmt.Fprintf(os.Stderr, "Claude requested permissions to edit %s which is a sensitive file.\n", filepath.Join(wd, "file"))
+		script = ""
+	}
+	if script != "" {
 		c := exec.Command("sh", "-c", script)
 		c.Env = append(os.Environ(), "FAKECLAUDE_PROMPT="+os.Args[len(os.Args)-1])
 		c.Stderr = os.Stderr
@@ -104,4 +114,14 @@ func main() {
 	}
 	code, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_EXIT"))
 	os.Exit(code)
+}
+
+// beneathGit reports whether dir lies beneath a directory named .git.
+func beneathGit(dir string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
+		if strings.EqualFold(part, ".git") {
+			return true
+		}
+	}
+	return false
 }
