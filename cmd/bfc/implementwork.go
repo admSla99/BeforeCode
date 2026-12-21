@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -24,20 +25,15 @@ import (
 // its sessions to end.
 var errStopped = errors.New("stopped with bfc run stop")
 
-// implementWork is the runner's work on one plan (ADR 0037, ADR 0036): it
-// takes each Task of plan.md in order, one at a time, runs a session on it
-// in the Task's worktree, merges the Task's commits into the plan branch in
-// memory and removes the worktree. A Task that cannot go on, because it was
-// Paused, conflicts, waits for the plan branch or is claimed elsewhere, ends
-// the work on the plan; the next run takes up from the worktrees, the
-// session records and the Handoffs. After the last Task the plan branch is
-// pushed and one more session opens the pull request (ADR 0021).
+// implementWork schedules dependency-ready Tasks in isolated worktrees.
+// State-changing operations are serialized; only agent sessions overlap.
 type implementWork struct {
-	ctx context.Context
-	cmd *cobra.Command
-	s   *store.Store
-	su  implementSetup
-	dir runDir
+	ctx     context.Context
+	stateMu *sync.Mutex
+	cmd     *cobra.Command
+	s       *store.Store
+	su      implementSetup
+	dir     runDir
 	// out gets each line of the result as it is said; nil prints nothing.
 	out io.Writer
 	log *os.File
@@ -86,63 +82,132 @@ func (w *implementWork) stop(state, format string, a ...any) {
 	w.say("%s", w.endMsg)
 }
 
-// nextKind says what the runner does with the plan next.
-type nextKind int
-
-const (
-	nextNone    nextKind = iota // every Task is completed
-	nextRun                     // claim an open or Paused Task
-	nextResume                  // continue a Task this runner claimed
-	nextBlocked                 // a Task runs elsewhere
-)
-
-// next returns the first Task of plan.md, in its order, that is not
-// completed. A Task claimed by someone else, or in another clone, blocks
-// the ones below it: they may build on it.
-func (w *implementWork) next(v index.Plan) (core.TaskView, nextKind) {
-	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		switch {
-		case t.State == core.TaskCompleted:
-		case t.State.Free():
-			return t, nextRun
-		default:
-			if _, ours := w.dir.ours(v, t.ID); ours {
-				return t, nextResume
-			}
-			return t, nextBlocked
-		}
-	}
-	return core.TaskView{}, nextNone
-}
-
 // run works the Tasks of the plan until none is left to run. It returns the
 // error that ended it, nil when the plan is finished or waits (see end).
 func (w *implementWork) run() error {
+	w.stateMu = &sync.Mutex{}
+	type outcome struct {
+		end, message string
+		err          error
+	}
+	done := make(chan outcome, w.su.parallel)
+	attempted := map[string]bool{}
+	active := 0
+	var errs []error
+	var last outcome
 	for {
-		if err := w.ctx.Err(); err != nil {
-			return w.interrupted("")
-		}
+		w.stateMu.Lock()
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
-		if err != nil {
-			return err
-		}
-		if !core.HasWork(v.Status.State) {
+		if err != nil || !core.HasWork(v.Status.State) || w.ctx.Err() != nil {
+			w.stateMu.Unlock()
+			for active > 0 {
+				res := <-done
+				active--
+				errs = append(errs, res.err)
+			}
+			if w.ctx.Err() != nil {
+				return w.interrupted("")
+			}
+			if err != nil {
+				return errors.Join(append(errs, err)...)
+			}
 			w.stop(runIdle, "%s is %s: nothing to run.", v.ShortID, v.Status.State)
-			return nil
+			return errors.Join(errs...)
 		}
-		if stop, err := w.mergeCompleted(v); err != nil || stop {
-			return err
+		// Recover completed branches before considering their dependents.
+		for _, t := range core.TaskViews(v.Status, v.Plan) {
+			if t.State != core.TaskCompleted || attempted[t.ID] {
+				continue
+			}
+			wt, have, e := w.worktreeOf(t.ID)
+			if e != nil {
+				errs = append(errs, e)
+				attempted[t.ID] = true
+				continue
+			}
+			if have {
+				stop, e := w.mergeAndHandOff(t.ID, wt, false, "")
+				if stop || e != nil {
+					attempted[t.ID] = true
+					last = outcome{end: w.end, message: w.endMsg}
+					errs = append(errs, e)
+				}
+			}
 		}
-		t, kind := w.next(v)
-		switch kind {
-		case nextNone:
-			return w.finish()
-		case nextBlocked:
-			w.stop(runIdle, "%s is claimed by %s, not by this runner: it runs elsewhere, and its holder releases it with bfc handoff.", t.ID, t.Holder.Email)
-			return nil
+		for _, t := range core.TaskViews(v.Status, v.Plan) {
+			if active >= w.su.parallel {
+				break
+			}
+			if attempted[t.ID] || t.State == core.TaskCompleted || !core.DependenciesCompleted(v.Status, t.Task) {
+				continue
+			}
+			ready := true
+			for _, id := range t.Prerequisites() {
+				_, have, e := w.worktreeOf(id)
+				if e != nil {
+					errs = append(errs, e)
+				}
+				if e != nil || have {
+					ready = false
+					break
+				}
+			}
+			if !ready {
+				continue
+			}
+			_, ours := w.dir.ours(v, t.ID)
+			if !t.State.Free() && !ours {
+				w.say("%s is claimed by %s, not by this runner: it runs elsewhere, and its holder releases it with bfc handoff.", t.ID, t.Holder.Email)
+				continue
+			}
+			attempted[t.ID] = true
+			active++
+			child := *w
+			child.log, child.end, child.endMsg = nil, "", ""
+			taskCtx, cancelTask := context.WithCancelCause(w.ctx)
+			child.ctx = taskCtx
+			stopWatch := make(chan struct{})
+			go func(task string) {
+				tick := time.NewTicker(stopPoll)
+				defer tick.Stop()
+				for {
+					select {
+					case <-stopWatch:
+						return
+					case <-child.ctx.Done():
+						return
+					case <-tick.C:
+						if w.dir.taskStopRequested(v.ShortID, task) {
+							cancelTask(errStopped)
+							return
+						}
+					}
+				}
+			}(t.ID)
+			go func(v index.Plan, t core.TaskView, resume bool) {
+				child.stateMu.Lock()
+				_, e := child.runTask(v, t, resume)
+				child.closeLog()
+				close(stopWatch)
+				cancelTask(nil)
+				w.dir.clearTaskStop(v.ShortID, t.ID)
+				child.stateMu.Unlock()
+				done <- outcome{end: child.end, message: child.endMsg, err: e}
+			}(v, t, ours)
 		}
-		if stop, err := w.runTask(v, t, kind == nextResume); err != nil || stop {
-			return err
+		w.stateMu.Unlock()
+		if active == 0 {
+			if last.end != "" {
+				w.end, w.endMsg = last.end, last.message
+				return errors.Join(errs...)
+			}
+			return errors.Join(append(errs, w.finish())...)
+		}
+		res := <-done
+		active--
+		errs = append(errs, res.err)
+		if res.end != "" {
+			last = res
 		}
 	}
 }
@@ -209,28 +274,6 @@ func (w *implementWork) worktreeOf(task string) (store.TaskWorktree, bool, error
 		}
 	}
 	return store.TaskWorktree{}, false, nil
-}
-
-// mergeCompleted merges the Tasks that are completed but whose worktree
-// still stands: an earlier run left them because the plan branch was held
-// by a checkout. It stops the run when one still cannot be merged.
-func (w *implementWork) mergeCompleted(v index.Plan) (stop bool, err error) {
-	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		if t.State != core.TaskCompleted {
-			continue
-		}
-		wt, ok, err := w.worktreeOf(t.ID)
-		if err != nil || !ok {
-			if err != nil {
-				return true, err
-			}
-			continue
-		}
-		if stop, err := w.mergeAndHandOff(t.ID, wt, false, ""); err != nil || stop {
-			return true, err
-		}
-	}
-	return false, nil
 }
 
 // runTask claims the Task (or, when resuming, takes up the Claim this runner
@@ -307,7 +350,7 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	}
 	if sessErr != nil {
 		w.release(task, "The session ended with an error: "+sessErr.Error()+". Its worktree "+osPath(wt.Path)+" stays.")
-		w.stop(runFailed, "%s failed: %v. It is released with a Handoff that names the failure, and the run of %s stops.", task, sessErr, v.ShortID)
+		w.stop(runFailed, "%s failed: %v. It is released with a Handoff that names the failure; other dependency-ready Tasks keep running.", task, sessErr)
 		return true, fmt.Errorf("%s: %w", task, sessErr)
 	}
 	after, err := loadPlan(w.ctx, w.s, v.ID)
@@ -362,6 +405,12 @@ func (w *implementWork) retryPrompt(prompt, task string) string {
 // says that a resumed session failed before it did anything, so that the
 // caller may start a new one; the error is then why.
 func (w *implementWork) session(t agent.Task, task string) (result string, resumeFailed bool, err error) {
+	// The caller holds stateMu through Claims, worktree creation and merging.
+	// Release it only for the isolated agent turn, then reacquire before state reads.
+	if w.stateMu != nil && task != "" {
+		w.stateMu.Unlock()
+		defer w.stateMu.Lock()
+	}
 	events, err := w.su.agent.Run(w.ctx, t)
 	if err != nil {
 		return "", false, fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)

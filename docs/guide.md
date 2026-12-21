@@ -114,7 +114,7 @@ bfc show                        # without an ID: the Current plan, the one named
 
 ## Tasks
 
-The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
+The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. A Task without an `after:` continuation line waits for the Task above it. Use `after: none` for independent work or `after: T-1, T-3` for the Tasks it needs, all above it. The runner waits for those Tasks to complete and merge, and runs at most `run.parallel` sessions at once (default 2; an optional positive integer in config version 11). Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
 
 ```
 bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note
@@ -139,7 +139,7 @@ bfc worktree prune                 # those of done and closed plans
 
 ## Implement from the TUI
 
-On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` hands the plan to the runner after you confirm the command: a background process that works each Task in its own worktree with `claude -p`, outlives the TUI and ends itself when nothing is left (`bfc run <id>` does the same from a terminal, `bfc run status` shows it and `bfc run stop <id>` stops it); each Task's log goes to `.git/beforecode/run/<Short ID>/`. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
+On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` hands the plan to the runner after you confirm the command: a background process that works each Task in its own worktree with `claude -p`, outlives the TUI and ends itself when nothing is left (`bfc run <id>` does the same from a terminal, `bfc run status` shows it and `bfc run stop <id>` stops it); each Task's log goes to `.git/beforecode/run/<Short ID>/`. The tasks tab marks each local running Task with its elapsed time and last output line. Enter opens its updating log at the end; Esc returns without stopping it. `x` asks before stopping only that Task, releasing it with a stopped Handoff and keeping its worktree and branch. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
 
 ## Choose the model Claude Code runs
 

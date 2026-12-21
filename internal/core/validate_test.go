@@ -182,8 +182,8 @@ func TestTasksListsTheTasksInOrder(t *testing.T) {
 	got := core.Tasks([]byte(plan))
 	want := []core.Task{
 		{ID: "T-3", Text: "Third first."},
-		{ID: "T-1", Text: "Add the client."},
-		{ID: "T-2", Text: "Handle the webhook idempotently,\nkeyed by the event ID."},
+		{ID: "T-1", Text: "Add the client.", After: "T-3"},
+		{ID: "T-2", Text: "Handle the webhook idempotently,\nkeyed by the event ID.", After: "T-1"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)

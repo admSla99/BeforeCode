@@ -49,6 +49,9 @@ type PlanDetailScreen struct {
 	// whether its Handoffs are shown instead of the Tasks.
 	taskAt   int
 	handoffs bool
+	runs     []TaskRun
+	runLog   bool
+	stopTask string
 	// msgAt is the selected Message of the discussion tab, and msgStart the
 	// first line of each Message there, as last rendered.
 	msgAt    int
@@ -159,7 +162,7 @@ func (m PlanDetailScreen) load() tea.Msg {
 }
 
 // Init loads the plan.
-func (m PlanDetailScreen) Init() tea.Cmd { return m.load }
+func (m PlanDetailScreen) Init() tea.Cmd { return tea.Batch(m.load, m.readRuns) }
 
 // Update handles a message.
 func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -167,6 +170,35 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return next, cmd
 	}
 	switch msg := msg.(type) {
+	case taskRunsTick:
+		if msg.short == m.shortID {
+			return m, m.readRuns
+		}
+	case taskRunsMsg:
+		if msg.short != m.shortID {
+			return m, nil
+		}
+		m.runs = msg.runs
+		if msg.err != nil {
+			m.status, m.failed = "run: "+msg.err.Error(), true
+		}
+		m.refresh()
+		if m.runLog {
+			m.view.GotoBottom()
+		} else if m.doc == DocTasks && !m.handoffs {
+			m.followTask()
+		}
+		if _, ok := m.plans.(TaskRuns); ok {
+			return m, m.runsTick()
+		}
+		return m, nil
+	case taskStoppedMsg:
+		m.status, m.failed = msg.task+": stop requested", msg.err != nil
+		if msg.err != nil {
+			m.status = msg.err.Error()
+		}
+		m.refresh()
+		return m, m.load
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.help.SetWidth(msg.Width)
@@ -243,6 +275,9 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
+	if next, cmd, ok := m.pressRun(msg); ok {
+		return next, cmd
+	}
 	if m.compose != composeNone {
 		return m.pressCompose(msg)
 	}
@@ -312,7 +347,7 @@ func (m PlanDetailScreen) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.stopTurn() // leaving the plan stops its turn
 		return m, func() tea.Msg { return backMsg{} }
 	case key.Matches(msg, m.keys.SwitchDoc):
-		m.doc, m.handoffs = m.doc.next(), false
+		m.doc, m.handoffs, m.runLog = m.doc.next(), false, false
 		m.rendered = ""
 		m.refresh()
 		m.view.GotoTop()
@@ -357,7 +392,11 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 	case key.Matches(msg, m.keys.Down) && n > 0:
 		m.taskAt = min(m.taskAt+1, n-1)
 	case key.Matches(msg, m.keys.Handoffs) && n > 0:
-		m.handoffs = true
+		if r, ok := m.selectedRun(); ok && r.Running {
+			m.runLog = true
+		} else {
+			m.handoffs = true
+		}
 	case key.Matches(msg, m.keys.CopyPrompt) && m.canCopyPrompt():
 		m.status, m.failed = "implementation prompt copied", false
 		// On a plan that is not the Current plan the agent runs bfc start
@@ -378,7 +417,9 @@ func (m PlanDetailScreen) pressTasks(msg tea.KeyPressMsg) (_ tea.Model, _ tea.Cm
 	}
 	m.rendered = ""
 	m.refresh()
-	if m.handoffs {
+	if m.runLog {
+		m.view.GotoBottom()
+	} else if m.handoffs {
 		m.view.GotoTop()
 	} else {
 		m.followTask()
@@ -486,14 +527,24 @@ func (m PlanDetailScreen) implementLines() []string {
 }
 
 // followTask scrolls the list of Tasks just enough to show the selected
-// one: the list has one line per Task.
+// one and its output line when it has a local run.
 func (m *PlanDetailScreen) followTask() {
 	h := m.view.Height()
+	at := m.taskAt
+	for i := 0; i < m.taskAt; i++ {
+		if r, ok := m.runFor(m.detail.Tasks[i].ID); ok && r.Running {
+			at++
+		}
+	}
+	end := at
+	if r, ok := m.selectedRun(); ok && r.Running {
+		end++
+	}
 	switch off := m.view.YOffset(); {
-	case m.taskAt < off:
-		m.view.SetYOffset(m.taskAt)
-	case m.taskAt >= off+h:
-		m.view.SetYOffset(m.taskAt - h + 1)
+	case at < off:
+		m.view.SetYOffset(at)
+	case end >= off+h:
+		m.view.SetYOffset(end - h + 1)
 	}
 }
 
@@ -774,6 +825,9 @@ func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
 // footer returns the lines below the document.
 func (m PlanDetailScreen) footer() []string {
 	lines := append(m.composeLines(), m.turnLines()...)
+	if m.stopTask != "" {
+		lines = append(lines, "Stop "+m.stopTask+"'s run? Its Task is released with a Handoff.")
+	}
 	lines = append(lines, m.implementLines()...)
 	lines = append(lines, m.checkLines()...)
 	if c := m.acking; c != nil {
@@ -840,6 +894,16 @@ func (m PlanDetailScreen) helpLine() string {
 
 // helpKeys lists the keys valid now.
 func (m PlanDetailScreen) helpKeys() []key.Binding {
+	if m.stopTask != "" {
+		return []key.Binding{m.keys.ConfirmStop, m.keys.Cancel}
+	}
+	if m.doc == DocTasks && m.runLog {
+		keys := []key.Binding{m.keys.Scroll, m.keys.Back, m.keys.Quit}
+		if r, ok := m.selectedRun(); ok && r.Running {
+			keys = append([]key.Binding{m.keys.StopRun}, keys...)
+		}
+		return keys
+	}
 	switch m.compose {
 	case composeRef:
 		return []key.Binding{m.keys.Up, m.keys.Choose, m.keys.Cancel}
@@ -854,7 +918,12 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 	}
 	keys := []key.Binding{m.keys.SwitchDoc}
 	if m.doc == DocTasks && !m.handoffs && len(m.detail.Tasks) > 0 {
-		keys = append(keys, m.keys.Up, m.keys.Handoffs)
+		keys = append(keys, m.keys.Up)
+		if r, ok := m.selectedRun(); ok && r.Running {
+			keys = append(keys, m.keys.RunLog, m.keys.StopRun)
+		} else {
+			keys = append(keys, m.keys.Handoffs)
+		}
 		if m.canCopyPrompt() {
 			keys = append(keys, m.keys.CopyPrompt)
 		}
@@ -1063,6 +1132,11 @@ func (m PlanDetailScreen) renderTasks() string {
 		return "  No Tasks yet: plan.md lists them under ## Tasks."
 	}
 	at := min(m.taskAt, len(tasks)-1)
+	if m.runLog {
+		if r, ok := m.selectedRun(); ok {
+			return m.renderRunLog(r)
+		}
+	}
 	if m.handoffs {
 		t := tasks[at]
 		first := firstLine(t.Text)
@@ -1099,7 +1173,11 @@ func (m PlanDetailScreen) renderTasks() string {
 		case t.Mine:
 			holder += " (you)"
 		}
-		line := fmt.Sprintf("%s  %s  %s  %s", t.ID, t.State, holder, first)
+		state := string(t.State)
+		if r, ok := m.runFor(t.ID); ok && r.Running {
+			state = "running " + elapsed(r.Elapsed)
+		}
+		line := fmt.Sprintf("%s  %s  %s  %s", t.ID, state, holder, first)
 		if t.Latest != "" {
 			line += "  · " + t.Latest
 		}
@@ -1112,6 +1190,13 @@ func (m PlanDetailScreen) renderTasks() string {
 			line = "  " + line
 		}
 		lines = append(lines, line)
+		if r, ok := m.runFor(t.ID); ok && r.Running {
+			last := "Waiting for output…"
+			if len(r.Lines) > 0 {
+				last = r.Lines[len(r.Lines)-1]
+			}
+			lines = append(lines, "    "+last)
+		}
 	}
 	return strings.Join(lines, "\n")
 }

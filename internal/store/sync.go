@@ -177,6 +177,18 @@ func (s *Store) ReadRemote(ctx context.Context, path string) ([]byte, error) {
 // Integrate brings RemoteRef, as the last Fetch left it, into the local
 // plans ref, as Pull describes. remote names it in messages.
 func (s *Store) Integrate(ctx context.Context, remote string, keep Keep) (PullResult, error) {
+	for {
+		result, err := s.integrate(ctx, remote, keep)
+		if !errors.Is(err, errRefMoved) {
+			return result, err
+		}
+		if err := ctx.Err(); err != nil {
+			return PullResult{}, err
+		}
+	}
+}
+
+func (s *Store) integrate(ctx context.Context, remote string, keep Keep) (PullResult, error) {
 	theirs, err := s.optionalCommit(ctx, RemoteRef)
 	if err != nil {
 		return PullResult{}, err
@@ -427,9 +439,17 @@ func (s *Store) keepSide(ctx context.Context, tree string, conflicts []Conflict,
 	return s.gitLine(ctx, env, nil, "write-tree")
 }
 
+var errRefMoved = errors.New("store: Plans ref moved concurrently")
+
 // moveRef sets the plans ref to commit if it still points to old ("" for a
 // ref that must not exist yet).
 func (s *Store) moveRef(ctx context.Context, reason, commit, old string) error {
 	_, err := s.git(ctx, nil, nil, "update-ref", "-m", "bfc: "+reason, Ref, commit, old)
+	if err != nil {
+		current, readErr := s.optionalCommit(ctx, Ref)
+		if readErr == nil && current != old {
+			return fmt.Errorf("%w: %v", errRefMoved, err)
+		}
+	}
 	return err
 }

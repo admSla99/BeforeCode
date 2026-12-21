@@ -27,13 +27,15 @@ func (p Problem) String() string {
 // section 3): its ID (T-1, T-2, …) and its text, continuation lines
 // included and joined by newlines.
 type Task struct {
-	ID   string
-	Text string
+	ID    string
+	Text  string
+	After string
 }
 
 var (
-	headingPattern  = regexp.MustCompile(`^##\s+(.*?)\s*$`)
-	listItemPattern = regexp.MustCompile(`^(?:[-*+]|[0-9]+[.)])(?:\s|$)`)
+	taskReferencePattern = regexp.MustCompile(`^T-[1-9][0-9]*$`)
+	headingPattern       = regexp.MustCompile(`^##\s+(.*?)\s*$`)
+	listItemPattern      = regexp.MustCompile(`^(?:[-*+]|[0-9]+[.)])(?:\s|$)`)
 )
 
 // itemKind is a section of plan.md whose top-level list items carry stable
@@ -83,15 +85,21 @@ func AcceptanceCriteria(plan []byte) []string {
 func Tasks(plan []byte) []Task {
 	var tasks []Task
 	for _, t := range scanPlan(plan).items[tasksSection] {
-		tasks = append(tasks, Task{ID: t.id, Text: t.text})
+		after := t.after
+		if t.afterLine == 0 && len(tasks) > 0 {
+			after = tasks[len(tasks)-1].ID
+		}
+		tasks = append(tasks, Task{ID: t.id, Text: t.text, After: after})
 	}
 	return tasks
 }
 
 // item is a list item with an ID: an acceptance criterion or a Task.
 type item struct {
-	id, text string
-	line     int
+	id, text  string
+	line      int
+	after     string
+	afterLine int
 }
 
 // scanned is what scanPlan learns from plan.md.
@@ -140,6 +148,12 @@ func scanPlan(plan []byte) scanned {
 				blanks++
 				continue
 			case itemFence || indented:
+				if section == tasksSection && !itemFence && !isFence && !isComment && strings.HasPrefix(trimmed, "after:") {
+					if cur.afterLine != 0 {
+						r.problems = append(r.problems, Problem{n, cur.id + " after: has more than one line"})
+					}
+					cur.after, cur.afterLine = strings.TrimSpace(strings.TrimPrefix(trimmed, "after:")), n
+				}
 				if cur.text == "" {
 					cur.text = trimmed
 				} else {
@@ -203,6 +217,7 @@ func scanPlan(plan []byte) scanned {
 	if sections[criteriaSection] && len(r.items[criteriaSection]) == 0 {
 		r.problems = append(r.problems, Problem{0, "no acceptance criteria; add \"- AC-1: <text>\""})
 	}
+	r.problems = append(r.problems, taskDependencyProblems(r.items[tasksSection])...)
 	return r
 }
 
@@ -227,4 +242,54 @@ func Criteria(plan []byte) []Criterion {
 // trimmed and without HTML comments; "" when there is none.
 func OutOfScope(plan []byte) string {
 	return strings.TrimSpace(scanPlan(plan).text[outOfScopeSection])
+}
+
+// TaskDependencyProblems reports only invalid after: lines, which edit refuses
+// even while other incomplete parts of a draft remain warnings (ADR 0038).
+func TaskDependencyProblems(plan []byte) []Problem {
+	scanned := scanPlan(plan)
+	var out []Problem
+	for _, p := range scanned.problems {
+		if strings.Contains(p.Message, " after:") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func taskDependencyProblems(tasks []item) []Problem {
+	positions := map[string]int{}
+	for i, t := range tasks {
+		positions[t.id] = i
+	}
+	var out []Problem
+	for i, t := range tasks {
+		if t.afterLine == 0 {
+			continue
+		}
+		bad := func(message string) { out = append(out, Problem{t.afterLine, t.id + " after: " + message}) }
+		if t.after == "" {
+			bad("is empty; name Tasks above it or none")
+			continue
+		}
+		if t.after == "none" {
+			continue
+		}
+		for _, id := range strings.Split(t.after, ",") {
+			id = strings.TrimSpace(id)
+			switch pos, ok := positions[id]; {
+			case id == "none":
+				bad("none cannot be combined with Task IDs")
+			case !taskReferencePattern.MatchString(id):
+				bad(fmt.Sprintf("invalid Task ID %q", id))
+			case !ok:
+				bad("names unknown Task " + id)
+			case pos == i:
+				bad("names itself (" + id + ")")
+			case pos > i:
+				bad("names Task " + id + " below it")
+			}
+		}
+	}
+	return out
 }
