@@ -177,8 +177,8 @@ func (s GrillSnapshot) withAnswer(id, text string, skipped bool) GrillSnapshot {
 	return s
 }
 
-// openQuestions returns the open Questions, oldest first.
-func (s GrillSnapshot) openQuestions() []GrillQuestion {
+// OpenQuestions returns the open Questions, oldest first.
+func (s GrillSnapshot) OpenQuestions() []GrillQuestion {
 	var out []GrillQuestion
 	for _, q := range s.Questions {
 		if q.Open {
@@ -186,6 +186,28 @@ func (s GrillSnapshot) openQuestions() []GrillQuestion {
 		}
 	}
 	return out
+}
+
+// askTurn is the turn that asks the round after the last one, with the
+// answers to the last round's Questions (ADR 0017).
+func (s GrillSnapshot) askTurn() GrillTurn {
+	round := s.lastRound()
+	return GrillTurn{Kind: TurnAsk, Round: round + 1, Answers: s.answers(round)}
+}
+
+// NextTurn returns the turn that goes on with the Grill when none of its
+// Questions is open: the next round, or, once the last of
+// core.MaxGrillRounds is answered, the turn that writes plan.md. The Grill
+// screen takes the first after an answer; bfc grill takes both. It reports
+// false while a Question is open, because the author has not answered it.
+func (s GrillSnapshot) NextTurn() (GrillTurn, bool) {
+	switch {
+	case len(s.OpenQuestions()) > 0:
+		return GrillTurn{}, false
+	case s.limitReached():
+		return GrillTurn{Kind: TurnWritePlan, Force: s.PlanWritten}, true
+	}
+	return s.askTurn(), true
 }
 
 // grillPhase is where the Grill stands (docs/design.md, section 3).
@@ -427,8 +449,7 @@ func (m GrillScreen) answered(msg grillAnsweredMsg) (tea.Model, tea.Cmd) {
 	case m.snap.limitReached():
 		m.phase = phaseLimit
 	default:
-		round := m.snap.lastRound()
-		m, cmd := m.start(GrillTurn{Kind: TurnAsk, Round: round + 1, Answers: m.snap.answers(round)})
+		m, cmd := m.start(m.snap.askTurn())
 		return m, tea.Batch(cmd, m.reload(), grillChanged)
 	}
 	return m, tea.Batch(m.reload(), grillChanged)
@@ -693,7 +714,7 @@ func (m GrillScreen) skip() (tea.Model, tea.Cmd) {
 // follows.
 func (m GrillScreen) skipAll() (tea.Model, tea.Cmd) {
 	var ids []string
-	for _, q := range m.snap.openQuestions() {
+	for _, q := range m.snap.OpenQuestions() {
 		ids = append(ids, q.ID)
 	}
 	g, short := m.grill, m.shortID
@@ -778,7 +799,7 @@ func (m GrillScreen) focus(w int) []string {
 	q := m.snap.open()
 	switch {
 	case m.finishing:
-		open := m.snap.openQuestions()
+		open := m.snap.OpenQuestions()
 		text := fmt.Sprintf("%d Questions are open. Finishing skips them, so they no longer block approval:", len(open))
 		if len(open) == 1 {
 			text = "1 Question is open. Finishing skips it, so it no longer blocks approval:"
@@ -820,7 +841,7 @@ func (m GrillScreen) focus(w int) []string {
 			fmt.Sprintf("All %d rounds are asked and answered. f finishes the Grill with a summary.", core.MaxGrillRounds),
 		}
 	case q != nil:
-		n := m.handled + len(m.snap.openQuestions())
+		n := m.handled + len(m.snap.OpenQuestions())
 		title := fmt.Sprintf("Question %d of %d open", min(m.handled+1, n), n)
 		lines := append([]string{m.th.title.Render(title)}, wrap(q.Text, w)...)
 		if len(q.Options) == 0 {

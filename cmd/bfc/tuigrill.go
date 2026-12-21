@@ -150,7 +150,9 @@ func (g *tuiGrill) Turn(ctx context.Context, shortID string, t tui.GrillTurn) (<
 		return nil, err
 	}
 	r := grillRun{
-		agent:   claude.New(claude.Options{Command: command, Env: extraEnv(g.cmd)}),
+		// bfc grill runs inside the First mate's Claude Code session, so
+		// CLAUDECODE is dropped as in the plan check (checkTurn).
+		agent:   claude.New(claude.Options{Command: command, Env: extraEnv(g.cmd), Unset: []string{agentEnv}}),
 		plan:    v,
 		turn:    t,
 		dir:     loc.Root,
