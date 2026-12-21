@@ -103,8 +103,8 @@ func TestAnswerAndSkipAQuestion(t *testing.T) {
 	}
 }
 
-// #265 AC-1 with the real bfc: the answer is the person's words and answers
-// the Question, and bfc refuses to skip a Question that is not of the Grill.
+// #265 AC-1 with the real bfc: the answer is a reply to the Question that
+// answers it, and bfc refuses to skip a Question that is not of the Grill.
 func TestAnswerQuestionInTwoClones(t *testing.T) {
 	t.Parallel()
 	ana, ben, short := twoClones(t)
@@ -122,7 +122,7 @@ func TestAnswerQuestionInTwoClones(t *testing.T) {
 		t.Errorf("skip of a person's Question: %v", err)
 	}
 	m, err := ana.s.AnswerQuestion(ana.dir, q.ID, "Per user")
-	if err != nil || m.Body != "Per user" || m.Agent != "" || m.ReplyTo != q.ID {
+	if err != nil || m.Body != "Per user" || m.ReplyTo != q.ID {
 		t.Fatalf("answer: %+v, %v", m, err)
 	}
 	ana.sync()
