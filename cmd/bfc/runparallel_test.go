@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -38,7 +39,9 @@ func TestRunParallelTasks(t *testing.T) {
 		started <- strings.TrimPrefix(r.URL.Path, "/")
 		select {
 		case <-release:
-			fmt.Fprintln(w, "continue")
+			if _, err := fmt.Fprintln(w, "continue"); err != nil {
+				t.Errorf("release session: %v", err)
+			}
 		case <-r.Context().Done():
 		}
 	}))
@@ -53,7 +56,10 @@ func TestRunParallelTasks(t *testing.T) {
 		cancel()
 		if !finished {
 			select {
-			case <-done:
+			case err := <-done:
+				if err != nil && !errors.Is(err, context.Canceled) {
+					t.Errorf("runner cleanup: %v", err)
+				}
 			case <-time.After(20 * time.Second):
 			}
 		}
@@ -221,7 +227,9 @@ func TestRunParallelLimit(t *testing.T) {
 				case <-started:
 				case <-ctx.Done():
 					close(release)
-					<-done
+					if err := <-done; err != nil {
+						t.Logf("runner after timeout: %v", err)
+					}
 					t.Fatal("runner did not fill available session slots")
 				}
 			}
@@ -232,7 +240,9 @@ func TestRunParallelLimit(t *testing.T) {
 					t.Fatal(err)
 				}
 			case <-ctx.Done():
-				<-done
+				if err := <-done; err != nil {
+					t.Logf("runner after timeout: %v", err)
+				}
 				t.Fatal("runner did not finish")
 			}
 			if peak != limit {
