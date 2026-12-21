@@ -293,7 +293,9 @@ func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, to []string, b
 // --background starts. It says what it did, or why the runner did not start;
 // the reply is written either way. It does nothing inside an agent, where
 // bfc run refuses, for a reply that is not an answer, for a plan whose Tasks
-// are not taken, and while another open Question still blocks the Task.
+// are not taken, in a clone that did not run the plan (it only says where
+// bfc run takes the Task up), and while another open Question still blocks the
+// Task.
 func resumeAfterReply(cmd *cobra.Command, s *store.Store, v index.Plan, question ulid.ULID) string {
 	if insideAgent(cmd) != "" || !core.HasWork(v.Status.State) {
 		return ""
@@ -312,14 +314,19 @@ func resumeAfterReply(cmd *cobra.Command, s *store.Store, v index.Plan, question
 		return ""
 	}
 	still := core.BlockedTasks(v.Status, hs, msgs)
-	free := false
+	var freed []string
 	for _, task := range core.PausedOn(v.Status, hs, msgs[i]) {
-		free = free || len(still[task]) == 0
+		if len(still[task]) == 0 {
+			freed = append(freed, task)
+		}
 	}
-	if !free {
+	if len(freed) == 0 {
 		return ""
 	}
 	d, err := runDirOf(ctx, s)
+	if err == nil && !ranHere(ctx, s, d, v.ShortID, freed) {
+		return fmt.Sprintf("The answer unblocks %s; bfc run %s in the clone that ran the plan takes it up.", strings.Join(freed, ", "), v.ShortID)
+	}
 	if err == nil {
 		var line string
 		if line, err = startRunner(cmd, d, v.ShortID); err == nil {
@@ -327,6 +334,23 @@ func resumeAfterReply(cmd *cobra.Command, s *store.Store, v index.Plan, question
 		}
 	}
 	return fmt.Sprintf("The answer is written, but the runner did not start: %v. bfc run %s --background starts it.", err, v.ShortID)
+}
+
+// ranHere reports whether this clone ran the plan: it holds the run state of
+// the plan or the worktree of one of the freed Tasks. A runner started in any
+// other clone would build the Task on a branch that lacks the commits and
+// merges of the clone that ran it.
+func ranHere(ctx context.Context, s *store.Store, d runDir, short string, tasks []string) bool {
+	if _, ok := d.readState(short); ok {
+		return true
+	}
+	have, err := s.TaskWorktrees(ctx)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(have, func(t store.TaskWorktree) bool {
+		return t.ShortID == short && slices.Contains(tasks, t.Task)
+	})
 }
 
 // writeSkip skips the Grill Question with this ULID, in whichever plan

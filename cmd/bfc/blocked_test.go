@@ -356,6 +356,45 @@ func TestReplyStartsNoRunnerWhenNoTaskGoesOn(t *testing.T) {
 	}
 }
 
+// A reply from a clone that did not run the plan writes the answer and says
+// where bfc run takes the Task up: a runner there would build it from a
+// branch that lacks the commits and merges of the clone that ran the plan.
+func TestReplyInAnotherCloneStartsNoRunner(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _, _, _ := blockedRepo(t)
+	if out, err := bfcIn(t, dir, "run", short); err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	q := openQuestionsOf(t, dir, id)[0]
+
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, filepath.Dir(other), "clone", "-q", filepath.ToSlash(dir), other)
+	gitIn(t, other, "fetch", "-q", filepath.ToSlash(dir), plansRef+":"+plansRef)
+	as(t, other, adaP)
+	root := newRootCmd("dev")
+	var out strings.Builder
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"reply", q.ID.String(), "--verbatim", "-m", "Use JSON."})
+	if err := root.ExecuteContext(binaryIn(t, other).Context()); err != nil {
+		t.Fatalf("bfc reply: %v\n%s", err, out.String())
+	}
+
+	if want := "bfc run " + short + " in the clone that ran the plan takes it up"; !strings.Contains(out.String(), want) {
+		t.Errorf("output lacks %q:\n%s", want, out.String())
+	}
+	d := runDirIn(t, other)
+	if _, err := os.Stat(d.runnerLog()); err == nil {
+		t.Errorf("a runner was started in the other clone:\n%s", readFile(t, d.runnerLog()))
+	}
+	if _, alive, _ := d.readLock(staleAfter); alive || len(d.queued()) != 0 {
+		t.Error("the reply handed the plan to a runner in the other clone")
+	}
+	if got := openQuestionsOf(t, other, id); len(got) != 0 {
+		t.Errorf("the answer was not written: %d open Questions", len(got))
+	}
+}
+
 // handoffNaming writes a new Handoff for the Task that names the Questions,
 // as a second session would: it claims the Task and releases it again.
 func handoffNaming(t *testing.T, dir string, id ulid.ULID, task string, questions ...string) {
