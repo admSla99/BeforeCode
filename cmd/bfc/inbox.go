@@ -40,7 +40,11 @@ brings what others wrote.`,
 				return err
 			}
 			if asJSON {
-				return printInboxJSON(cmd.OutOrStdout(), me, w)
+				views, err := loadPlansWithDocuments(cmd.Context(), s)
+				if err != nil {
+					return err
+				}
+				return printInboxJSON(cmd.OutOrStdout(), me, w, gatherWork(cmd.Context(), s, me, views))
 			}
 			return printInbox(cmd.OutOrStdout(), w)
 		},
@@ -198,6 +202,7 @@ type inboxJSON struct {
 	Reviews   []inboxPlanJSON     `json:"reviews"`
 	Questions []inboxQuestionJSON `json:"questions"`
 	Merges    []inboxMergeJSON    `json:"merges"`
+	Work      inboxWorkJSON       `json:"work"`
 }
 
 type inboxMergeJSON struct {
@@ -233,9 +238,9 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 	return inboxPlanJSON{Plan: r.ID.String(), ShortID: r.ShortID, Title: r.Title}
 }
 
-func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
+func printInboxJSON(w io.Writer, me core.Person, in core.Waiting, work core.Work) error {
 	out := inboxJSON{
-		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{},
+		Work: toInboxWorkJSON(work), Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{},
 	}
 	for _, f := range in.Findings {
 		out.Findings = append(out.Findings, inboxFindingJSON{
@@ -259,4 +264,52 @@ func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
+}
+
+type inboxWorkJSON struct {
+	Yours  []inboxYourPlanJSON   `json:"yours"`
+	Ready  []inboxWorkTaskJSON   `json:"ready"`
+	Paused []inboxPausedTaskJSON `json:"paused"`
+	Alone  bool                  `json:"alone"`
+}
+type inboxYourPlanJSON struct {
+	inboxPlanJSON
+	Labels []string   `json:"labels"`
+	State  core.State `json:"state"`
+	Done   []taskJSON `json:"done"`
+	Now    []taskJSON `json:"now"`
+	Next   []taskJSON `json:"next"`
+}
+type inboxWorkTaskJSON struct {
+	inboxPlanJSON
+	Task taskJSON `json:"task"`
+}
+type inboxPausedTaskJSON struct {
+	inboxWorkTaskJSON
+	Note string `json:"note"`
+}
+
+func toInboxWorkJSON(w core.Work) inboxWorkJSON {
+	out := inboxWorkJSON{Yours: []inboxYourPlanJSON{}, Ready: []inboxWorkTaskJSON{}, Paused: []inboxPausedTaskJSON{}, Alone: w.Alone}
+	tasks := func(vs []core.TaskView) []taskJSON {
+		out := []taskJSON{}
+		for _, v := range vs {
+			out = append(out, toTaskJSON(v))
+		}
+		return out
+	}
+	for _, y := range w.Yours {
+		labels := y.Labels
+		if labels == nil {
+			labels = []string{}
+		}
+		out.Yours = append(out.Yours, inboxYourPlanJSON{toInboxPlanJSON(y.PlanRef), labels, y.State, tasks(y.Done), tasks(y.Now), tasks(y.Next)})
+	}
+	for _, r := range w.Ready {
+		out.Ready = append(out.Ready, inboxWorkTaskJSON{toInboxPlanJSON(r.PlanRef), toTaskJSON(r.Task)})
+	}
+	for _, p := range w.Paused {
+		out.Paused = append(out.Paused, inboxPausedTaskJSON{inboxWorkTaskJSON{toInboxPlanJSON(p.PlanRef), toTaskJSON(p.Task)}, p.Note})
+	}
+	return out
 }
