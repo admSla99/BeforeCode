@@ -436,3 +436,55 @@ func TestAnsweredWhileEnding(t *testing.T) {
 		})
 	}
 }
+
+// pausedOnQuestion leaves T-1 Blocked: it was claimed, a Question to the plan
+// author was asked, and the Task was released with a Handoff naming it. The
+// runner is not involved; T-2 is independent and still open.
+func pausedOnQuestion(t *testing.T) (dir, short string, id ulid.ULID, question string) {
+	t.Helper()
+	dir, short, id, _, _, _ = blockedRepo(t)
+	mustBfc(t, dir, "claim", short, "T-1")
+	question = strings.TrimSpace(mustBfc(t, dir, "ask", short, "--to", "ada@example.com", "-m", "Which format does the export use?"))
+	mustBfc(t, dir, "handoff", short, "T-1", "-m", "Stopped.\n\n## Questions\n"+question)
+	return dir, short, id, question
+}
+
+// Issue #224: the Task that bfc claim without a Task would take, bfc prime
+// implement's next Task, bfc ready and bfc worktree add leave out a Blocked
+// Task, so that a pasted agent goes on with an independent one; naming the
+// Task still claims it.
+func TestNextTaskLeavesOutABlockedTask(t *testing.T) {
+	t.Parallel()
+	dir, short, _, question := pausedOnQuestion(t)
+
+	if out := mustBfc(t, dir, "ready", short); strings.Contains(out, "T-1") || !strings.Contains(out, "T-2") {
+		t.Errorf("bfc ready lists a Blocked Task or misses T-2:\n%s", out)
+	}
+	if out := mustBfc(t, dir, "prime", "implement", short); !strings.Contains(out, "## Task T-2") || strings.Contains(out, "## Task T-1") {
+		t.Errorf("bfc prime implement does not choose T-2:\n%s", out)
+	}
+	wt := strings.TrimSpace(mustBfc(t, dir, "worktree", "add", short))
+	if filepath.Base(wt) != "T-2" {
+		t.Errorf("bfc worktree add made %s, want the worktree of T-2", wt)
+	}
+	if out := mustBfc(t, dir, "claim", short, "--json"); !strings.Contains(out, `"task": "T-2"`) {
+		t.Errorf("bfc claim without a Task:\n%s", out)
+	}
+	mustBfc(t, dir, "handoff", short, "T-2", "--done", "--no-checks", "fixture has no code", "-m", "Done.")
+	if out, err := bfcIn(t, dir, "claim", short); err == nil || !strings.Contains(out, "that is not Blocked") {
+		t.Errorf("only a Blocked Task is left: %v\n%s", err, out)
+	}
+	if out := mustBfc(t, dir, "prime", "implement", short); !strings.Contains(out, "or Blocked") {
+		t.Errorf("bfc prime implement does not say the rest is Blocked:\n%s", out)
+	}
+	if out := mustBfc(t, dir, "ready", short); strings.Contains(out, "T-1") {
+		t.Errorf("bfc ready lists a Blocked Task:\n%s", out)
+	}
+
+	mustBfc(t, dir, "claim", short, "T-1")
+	mustBfc(t, dir, "handoff", short, "T-1", "-m", "Still stopped.\n\n## Questions\n"+question)
+	mustBfc(t, dir, "reply", question, "--verbatim", "-m", "Use JSON.")
+	if out := mustBfc(t, dir, "ready", short); !strings.Contains(out, "T-1") {
+		t.Errorf("an answered Task is not ready again:\n%s", out)
+	}
+}

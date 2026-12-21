@@ -15,6 +15,7 @@ ADR 0037 names the Blocked Task but not how `bfc` tells one from any other Pause
 - `bfc reply`, run by a person in the clone, restarts the work: when the reply answers a Question that blocked a Task, and no other open Question still blocks it, it hands the plan to the runner that is alive or starts `bfc run <id> --background`. Inside an agent it does neither, because `bfc run` refuses there; nor does it in a clone that did not run the plan (no run state of the plan, no worktree of the Task), where a runner would build the Task on a branch without the unpushed commits and merges of the clone that ran it. The reply there says that `bfc run <id>` in the other clone takes the Task up. The TUI's reply does the same.
 - A live runner that still works other Tasks looks for the hand-over while a Task is Blocked and claims the answered Task at once. A hand-over that arrives as a run ends makes the runner work the plan once more; any other hand-over of a plan the runner has just worked is dropped, as before.
 - The Inbox shows the Question under Ready for you with the Task it blocks.
+- Every place that picks the next Task for a person or a pasted agent leaves a Blocked Task out: `bfc claim` without a Task, `bfc worktree add` without a Task, `bfc prime implement` and `bfc ready` (`core.NextTask`). Naming the Task, as in `bfc claim <id> T-n`, still takes it, so a person can work it by hand.
 
 ## Considered options
 

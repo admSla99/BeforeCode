@@ -143,6 +143,20 @@ func pausedHandoffs(ctx context.Context, s *store.Store, v index.Plan) ([]core.H
 	return readHandoffs(ctx, s, v.ID)
 }
 
+// blockedOf returns the Blocked Tasks of v with their open Questions
+// (core.BlockedTasks).
+func blockedOf(ctx context.Context, s *store.Store, v index.Plan) (map[string][]core.Message, error) {
+	hs, err := pausedHandoffs(ctx, s, v)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	return core.BlockedTasks(v.Status, hs, msgs), nil
+}
+
 // gatherWork returns the work of me among the plans (core.WorkOf), with
 // the Handoffs of the plans that have a Paused Task. A plan whose Handoffs
 // cannot be read is left out, as in gatherWaiting.

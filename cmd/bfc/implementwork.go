@@ -238,15 +238,7 @@ func (w *implementWork) run() error {
 
 // blocked returns the Blocked Tasks of v with their open Questions.
 func (w *implementWork) blocked(v index.Plan) (map[string][]core.Message, error) {
-	hs, err := pausedHandoffs(w.ctx, w.s, v)
-	if err != nil {
-		return nil, err
-	}
-	msgs, err := readMessages(w.ctx, w.s, v.ID)
-	if err != nil {
-		return nil, err
-	}
-	return core.BlockedTasks(v.Status, hs, msgs), nil
+	return blockedOf(w.ctx, w.s, v)
 }
 
 // interrupted ends the work when the context ended while a Task was claimed
