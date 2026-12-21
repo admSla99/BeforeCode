@@ -115,6 +115,7 @@ func TestFirstmateMessagesRunOneAtATimeInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitFor(t, "started", a)
+	waitFile(t, repo, "firstmate.trace") // "started" is sent before bfc runs
 	b, _ := s.SendToFirstmate(repo, "second")
 	c, _ := s.SendToFirstmate(repo, "third")
 	if got := rec.summary(); got != "queued:1 started:1 queued:2 queued:3" {

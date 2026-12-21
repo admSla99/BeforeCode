@@ -118,7 +118,7 @@ func (s *Service) SyncNow(dir string) SyncResult {
 // change, yet an Approval or an answer is what the First mate waits on.
 func (s *Service) syncAndWake(dir string) {
 	r := s.SyncNow(dir)
-	if !(r.OK && r.Changed) { // a changed sync has woken it already
+	if !r.OK || !r.Changed { // a changed sync has woken it already
 		s.wakeAuto(dir)
 	}
 }
