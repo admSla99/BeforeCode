@@ -430,6 +430,14 @@ func runStatus(cmd *cobra.Command) (statusJSON, error) {
 	if err != nil {
 		return statusJSON{}, err
 	}
+	out.Plans = runnerPlans(d, all)
+	return out, nil
+}
+
+// runnerPlans lists the plans the runner of d has a state for or was handed,
+// each with its Tasks and the session of each Task this runner claimed. all
+// are the plans with their documents (loadPlansWithDocuments).
+func runnerPlans(d runDir, all []index.Plan) []statusPlan {
 	byShort := map[string]index.Plan{}
 	for _, p := range all {
 		byShort[p.ShortID] = p
@@ -440,6 +448,7 @@ func runStatus(cmd *cobra.Command) (statusJSON, error) {
 			shorts = append(shorts, q)
 		}
 	}
+	plans := []statusPlan{}
 	for _, short := range shorts {
 		sp := statusPlan{ShortID: short, State: runWaiting, Tasks: []statusTask{}}
 		if st, ok := d.readState(short); ok {
@@ -456,9 +465,9 @@ func runStatus(cmd *cobra.Command) (statusJSON, error) {
 				sp.Tasks = append(sp.Tasks, task)
 			}
 		}
-		out.Plans = append(out.Plans, sp)
+		plans = append(plans, sp)
 	}
-	return out, nil
+	return plans
 }
 
 func printStatus(w io.Writer, st statusJSON, asJSON bool) error {
