@@ -90,7 +90,7 @@ A test the Task adds or edits is never called a flake. Weakening, skipping or de
 ## When a check fails or a decision is missing
 
 - Hand off without `--done`: `bfc handoff <id> T-n -m <note>`. The Task is Paused and the note says why under `## Left`: the failing check and its output, or the decision you need. Commit and push what works first, then run `bfc push`.
-- When a person must decide, ask the plan's author: `bfc ask <id> --to <plan author email> --ref plan.md#AC-n -m <the question>`, and name the Question under `## Questions`.
+- When only a person can decide (a choice the plan leaves open, access, a sign-in): `bfc ask <id> --to <plan author email> --ref plan.md#AC-n -m <the question>` once, and name its ULID under `## Questions`. The Task is then Blocked until the author answers; do not wait or guess.
 - Never hand off with `--done` while a check fails or a criterion of the Task is unmet.
 
 ## Departing from plan.md

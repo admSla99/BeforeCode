@@ -95,7 +95,7 @@ func runWorktreeAdd(cmd *cobra.Command, query, task string, asJSON bool) error {
 	if err := core.CheckHasWork(v.Status); err != nil {
 		return err
 	}
-	if task, err = worktreeTask(v, task); err != nil {
+	if task, err = worktreeTask(ctx, s, v, task); err != nil {
 		return err
 	}
 	have, err := s.TaskWorktrees(ctx)
@@ -155,11 +155,15 @@ func addWorktree(cmd *cobra.Command, s *store.Store, v index.Plan, out *worktree
 // worktreeTask returns the Task to make a worktree for: the one asked for,
 // or the one bfc claim would take. A completed Task has nothing left to work
 // on.
-func worktreeTask(v index.Plan, task string) (string, error) {
+func worktreeTask(ctx context.Context, s *store.Store, v index.Plan, task string) (string, error) {
 	if task == "" {
-		next, ok := core.NextTask(v.Status, v.Plan)
+		blocked, err := blockedOf(ctx, s, v)
+		if err != nil {
+			return "", err
+		}
+		next, ok := core.NextTask(v.Status, v.Plan, blocked)
 		if !ok {
-			return "", fmt.Errorf("%s has no open or Paused Task whose after: Tasks are completed; bfc ready lists the open Tasks of the approved plans", v.ShortID)
+			return "", fmt.Errorf("%s has no open or Paused Task, that is not Blocked, whose after: Tasks are completed; bfc ready lists the open Tasks of the approved plans", v.ShortID)
 		}
 		return next.ID, nil
 	}

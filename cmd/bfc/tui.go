@@ -585,10 +585,13 @@ func (p *tuiPlans) Reply(_ context.Context, messageID string, to []string, body 
 	if err != nil {
 		return "", err
 	}
-	_, m, err := writeReply(p.cmd, s, id, r.To, body, false)
+	v, m, err := writeReply(p.cmd, s, id, r.To, body, false)
 	if err != nil {
 		return "", err
 	}
+	// The answer to a Blocked Task's Question is the person's yes to going
+	// on, as bfc reply gives it; the TUI shows no line of it.
+	_ = resumeAfterReply(p.cmd, s, v, id)
 	return m.ID.String(), nil
 }
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/oklog/ulid/v2"
@@ -9,8 +10,9 @@ import (
 
 // PlanWork is what WaitingOn and WorkOf need to know of one plan: its
 // status, its Messages in ULID order and the check that counts for each
-// pull request (PullRequestChecks); for WorkOf also its labels, plan.md
-// and the Handoffs of its Paused Tasks.
+// pull request (PullRequestChecks); for WorkOf also its labels and plan.md.
+// Handoffs are the Handoffs of its Paused Tasks, which WorkOf reads for the
+// first line of each and WaitingOn for the Questions a Blocked Task waits on.
 type PlanWork struct {
 	ID       ulid.ULID
 	ShortID  string
@@ -40,10 +42,13 @@ type WaitingFinding struct {
 	Finding Finding
 }
 
-// WaitingQuestion is an open Question addressed to the person.
+// WaitingQuestion is an open Question addressed to the person. Blocks lists
+// the Blocked Tasks that wait for its answer (BlockedTasks), in Task ID
+// order; it is empty for a Question that blocks no Task.
 type WaitingQuestion struct {
 	PlanRef
 	Message Message
+	Blocks  []string
 }
 
 // Waiting is what waits on one person: the Inbox and Prime's Waiting on
@@ -95,11 +100,32 @@ func WaitingOn(p Person, plans []PlanWork) Waiting {
 		if pl.Status.State == StateInReview && CheckApprove(pl.Status, p) == nil && CheckOpenQuestions(pl.Status, open) == nil {
 			w.Reviews = append(w.Reviews, ref)
 		}
+		blocked := BlockedTasks(pl.Status, pl.Handoffs, pl.Messages)
 		for _, q := range open {
-			if slices.ContainsFunc(q.To, func(to string) bool { return strings.EqualFold(to, p.Email) }) {
-				w.Questions = append(w.Questions, WaitingQuestion{ref, q})
+			if toPerson(q, p) {
+				w.Questions = append(w.Questions, WaitingQuestion{ref, q, blocking(blocked, q)})
 			}
 		}
 	}
 	return w
+}
+
+// blocking returns the IDs of the Tasks in blocked that wait for q, in Task
+// order.
+func blocking(blocked map[string][]Message, q Message) []string {
+	var tasks []string
+	for task, qs := range blocked {
+		if slices.ContainsFunc(qs, func(b Message) bool { return b.ID == q.ID }) {
+			tasks = append(tasks, task)
+		}
+	}
+	slices.SortFunc(tasks, CompareTaskIDs)
+	return tasks
+}
+
+// CompareTaskIDs orders Task IDs by number: T-2 before T-10.
+func CompareTaskIDs(a, b string) int {
+	na, _ := strconv.Atoi(strings.TrimPrefix(a, "T-"))
+	nb, _ := strconv.Atoi(strings.TrimPrefix(b, "T-"))
+	return na - nb
 }

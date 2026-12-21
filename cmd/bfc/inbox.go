@@ -89,6 +89,9 @@ func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *merge
 			continue
 		}
 		pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Messages: msgs, Checks: checks}
+		if pw.Handoffs, err = pausedHandoffs(ctx, s, v); err != nil {
+			continue
+		}
 		if mergeCandidate(ctx, s, me, v, &pw) {
 			maybe = append(maybe, len(work))
 		}
@@ -131,6 +134,29 @@ func mergeCandidate(ctx context.Context, s *store.Store, me core.Person, v index
 	return slices.MaxFunc(rs, func(a, b core.ChangeReview) int { return a.ID.Compare(b.ID) }).Verdict == core.VerdictPass
 }
 
+// pausedHandoffs returns the Handoffs of v when it has a Paused Task, else
+// none: they say why a Task was released, and which Questions block it.
+func pausedHandoffs(ctx context.Context, s *store.Store, v index.Plan) ([]core.Handoff, error) {
+	if !slices.ContainsFunc(slices.Collect(maps.Values(v.Status.Tasks)), func(ts core.TaskStatus) bool { return ts.State == core.TaskPaused }) {
+		return nil, nil
+	}
+	return readHandoffs(ctx, s, v.ID)
+}
+
+// blockedOf returns the Blocked Tasks of v with their open Questions
+// (core.BlockedTasks).
+func blockedOf(ctx context.Context, s *store.Store, v index.Plan) (map[string][]core.Message, error) {
+	hs, err := pausedHandoffs(ctx, s, v)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	return core.BlockedTasks(v.Status, hs, msgs), nil
+}
+
 // gatherWork returns the work of me among the plans (core.WorkOf), with
 // the Handoffs of the plans that have a Paused Task. A plan whose Handoffs
 // cannot be read is left out, as in gatherWaiting.
@@ -141,13 +167,11 @@ func gatherWork(ctx context.Context, s *store.Store, me core.Person, views []ind
 			continue
 		}
 		pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Labels: v.Labels, Status: v.Status, Plan: v.Plan}
-		if slices.ContainsFunc(slices.Collect(maps.Values(v.Status.Tasks)), func(ts core.TaskStatus) bool { return ts.State == core.TaskPaused }) {
-			hs, err := readHandoffs(ctx, s, v.ID)
-			if err != nil {
-				continue
-			}
-			pw.Handoffs = hs
+		hs, err := pausedHandoffs(ctx, s, v)
+		if err != nil {
+			continue
 		}
+		pw.Handoffs = hs
 		work = append(work, pw)
 	}
 	return core.WorkOf(me, work)
@@ -188,11 +212,19 @@ func printInbox(w io.Writer, in core.Waiting) error {
 	if len(in.Questions) > 0 {
 		section("Questions", len(in.Questions))
 		for _, q := range in.Questions {
-			fmt.Fprintf(&b, "  %s  %s  from %s%s: %s\n", q.ShortID, q.Message.ID, q.Message.Author.Email, refSuffix(q.Message.Ref), firstLine(q.Message.Body))
+			fmt.Fprintf(&b, "  %s  %s  from %s%s%s: %s\n", q.ShortID, q.Message.ID, q.Message.Author.Email, refSuffix(q.Message.Ref), blocksSuffix(q.Blocks), firstLine(q.Message.Body))
 		}
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// blocksSuffix is how a line says which Tasks a Question blocks.
+func blocksSuffix(tasks []string) string {
+	if len(tasks) == 0 {
+		return ""
+	}
+	return " (blocks " + strings.Join(tasks, ", ") + ")"
 }
 
 // inboxJSON is the --json shape of bfc inbox, documented in docs/design.md.
@@ -232,6 +264,9 @@ type inboxQuestionJSON struct {
 	To     []string    `json:"to"`
 	Ref    string      `json:"ref,omitempty"`
 	Body   string      `json:"body"`
+	// Blocks lists the Blocked Tasks that wait for the answer (#224); it
+	// is always an array.
+	Blocks []string `json:"blocks"`
 }
 
 func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
@@ -259,7 +294,7 @@ func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 		m := q.Message
 		out.Questions = append(out.Questions, inboxQuestionJSON{
 			inboxPlanJSON: toInboxPlanJSON(q.PlanRef), ID: m.ID.String(), Author: m.Author,
-			At: m.At.UTC().Format(time.RFC3339), To: m.To, Ref: m.Ref, Body: m.Body,
+			At: m.At.UTC().Format(time.RFC3339), To: m.To, Ref: m.Ref, Body: m.Body, Blocks: append([]string{}, q.Blocks...),
 		})
 	}
 	return out

@@ -223,6 +223,7 @@ const (
 	runStopped  = "stopped"  // bfc run stop, or a Task its agent could not finish
 	runFailed   = "failed"   // a session failed; its Task was released
 	runBlocked  = "blocked"  // the Change review still has blocking Review findings after its last fix round
+	runAsking   = "asking"   // a Task is Blocked: its agent asked the plan author and waits for the answer (#224)
 	runFinished = "finished" // every Task is merged; the pull request step ran
 	runIdle     = "idle"     // nothing the runner may run: a Task runs elsewhere, or a merge waits
 )

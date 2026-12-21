@@ -299,7 +299,7 @@ func writeWaiting(b *strings.Builder, v primeView) {
 		return fmt.Sprintf("- Merge %s %s: every Task is completed, the Change review passed and pull request #%d is open: tell the user to open `bfc`, select it to read the summary, then merge it on GitHub.", m.ShortID, m.Title, m.PR)
 	}, "`bfc inbox --json`")
 	writeList(b, w.Questions, func(q core.WaitingQuestion) string {
-		return fmt.Sprintf("- Question %s in %s from %s%s: %s", q.Message.ID, q.ShortID, q.Message.Author.Email, refSuffix(q.Message.Ref), firstLine(q.Message.Body))
+		return fmt.Sprintf("- Question %s in %s from %s%s%s: %s", q.Message.ID, q.ShortID, q.Message.Author.Email, refSuffix(q.Message.Ref), blocksSuffix(q.Blocks), firstLine(q.Message.Body))
 	}, "`bfc show <id> --json` lists the open Questions of a plan")
 	if len(w.Questions) > 0 {
 		b.WriteString("\nAsk the user and record the answer with `bfc reply <ULID> --verbatim -m <their words>`.\n")

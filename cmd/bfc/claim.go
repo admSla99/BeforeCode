@@ -98,13 +98,16 @@ func claimTask(ctx context.Context, cmd *cobra.Command, query, task string) (ind
 		return fail(err)
 	}
 	if task == "" {
-		next, ok := core.NextTask(v.Status, v.Plan)
 		if err := core.CheckHasWork(v.Status); err != nil {
 			return fail(err)
 		}
-		switch {
-		case !ok:
-			return fail(fmt.Errorf("%s has no open or Paused Task whose after: Tasks are completed; bfc ready lists the open Tasks of the approved plans", v.ShortID))
+		blocked, err := blockedOf(ctx, s, v)
+		if err != nil {
+			return fail(err)
+		}
+		next, ok := core.NextTask(v.Status, v.Plan, blocked)
+		if !ok {
+			return fail(fmt.Errorf("%s has no open or Paused Task, that is not Blocked, whose after: Tasks are completed; bfc ready lists the open Tasks of the approved plans", v.ShortID))
 		}
 		task = next.ID
 	}
@@ -203,8 +206,10 @@ func newReadyCmd() *cobra.Command {
 		Short: "List the open and Paused Tasks of the approved plans",
 		Long: `List the Tasks nobody holds of the approved and in-progress plans: for each
 plan its open Tasks, then its Paused ones with the first line of their latest
-Handoff, each in the order of its plan.md, which is the order of the work.
-With an ID, only that plan's. bfc claim takes one.`,
+Handoff, each in the order of its plan.md, which is the order of the work. A
+Blocked Task, which waits for the plan author's answer, is not listed, and
+bfc claim without a Task does not take it. With an ID, only that plan's.
+bfc claim takes one.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := openPlans(cmd, forReading)
@@ -263,10 +268,14 @@ func printReady(ctx context.Context, s *store.Store, w io.Writer, views []index.
 			continue
 		}
 		tasks := core.TaskViews(v.Status, v.Plan)
+		blocked, err := blockedOf(ctx, s, v)
+		if err != nil {
+			return err
+		}
 		var notes map[string]string // Handoff ULID -> its note
 		for _, want := range []core.TaskState{core.TaskOpen, core.TaskPaused} {
 			for _, t := range tasks {
-				if t.State != want {
+				if t.State != want || len(blocked[t.ID]) > 0 {
 					continue
 				}
 				r := readyJSON{Plan: v.ID.String(), ShortID: v.ShortID, Title: v.Title, Task: t.ID, Text: t.Text, State: t.State, Handoff: t.Handoff}

@@ -25,6 +25,9 @@ type implementView struct {
 	Task string
 	// Handoffs are the plan's Handoffs that have their Event, oldest first.
 	Handoffs []core.Handoff
+	// Messages are the plan's Messages, for the Questions the Task's
+	// Handoffs name (issue #224); nil when they cannot be read.
+	Messages []core.Message
 	// Unread says why the Handoffs cannot be read.
 	Unread string
 	// AutoCheck is check.run: auto in the repository's config: once every
@@ -76,13 +79,14 @@ func runPrimeImplement(cmd *cobra.Command, args []string) error {
 			v.Handoffs = append(v.Handoffs, h)
 		}
 	}
+	v.Messages, _ = readMessages(ctx, s, v.Plan.ID)
 	return renderImplementTopic(cmd.OutOrStdout(), v)
 }
 
 // chooseTask returns the Task to work on: the one named (task), else the
 // one me holds, else the one bfc claim without a Task would take. why says
 // which rule chose it; ok is false when there is none.
-func chooseTask(tasks []core.TaskView, me core.Person, task string) (t core.TaskView, why string, ok bool) {
+func chooseTask(tasks []core.TaskView, me core.Person, task string, blocked map[string][]core.Message) (t core.TaskView, why string, ok bool) {
 	if task != "" {
 		for _, t := range tasks {
 			if t.ID == task {
@@ -98,7 +102,7 @@ func chooseTask(tasks []core.TaskView, me core.Person, task string) (t core.Task
 	}
 	for _, want := range []core.TaskState{core.TaskOpen, core.TaskPaused} {
 		for _, t := range tasks {
-			if t.State == want {
+			if t.State == want && len(blocked[t.ID]) == 0 {
 				return t, "you hold no Task of this plan, so it is the next one `bfc claim` would take (first open, then first Paused)", true
 			}
 		}
@@ -149,7 +153,7 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 		}
 		return note(text)
 	}
-	t, why, ok := chooseTask(tasks, v.Me, v.Task)
+	t, why, ok := chooseTask(tasks, v.Me, v.Task, core.BlockedTasks(p.Status, v.Handoffs, v.Messages))
 	if !ok && v.Task != "" {
 		var list strings.Builder
 		for _, t := range tasks {
@@ -158,7 +162,7 @@ func renderImplementTopic(w io.Writer, v implementView) error {
 		return note(fmt.Sprintf("%s is not a Task of %s. Its Tasks:\n\n%s", v.Task, p.ShortID, strings.TrimSuffix(list.String(), "\n")))
 	}
 	if !ok {
-		return note(fmt.Sprintf("Every Task of %s that is not completed is held by someone else; `bfc ready %s` lists the free ones.", p.ShortID, p.ShortID))
+		return note(fmt.Sprintf("Every Task of %s that is not completed is held by someone else or Blocked (it waits for the author's answer); `bfc ready %s` lists the free ones.", p.ShortID, p.ShortID))
 	}
 	writeImplementTask(&b, p.ShortID, t, why)
 	fmt.Fprintf(&b, "\n### Commands for %s\n\n", t.ID)
@@ -269,6 +273,23 @@ func taskHandoffs(v implementView, task string) string {
 	}
 	if n == 0 {
 		b.WriteString("None yet: the Task starts from plan.md.\n")
+	}
+	var own []core.Handoff
+	for _, h := range v.Handoffs {
+		if h.Task == task {
+			own = append(own, h)
+		}
+	}
+	if qs := core.TaskQuestions(task, own, v.Messages); len(qs) > 0 {
+		fmt.Fprintf(&b, "### Questions of %s\n\nThe Handoffs name these Questions to the plan author. Follow an answer; do not ask the same Question again.\n\n", task)
+		for _, q := range qs {
+			fmt.Fprintf(&b, "- Question %s: %s\n", q.Question.ID, strings.ReplaceAll(strings.TrimSpace(q.Question.Body), "\n", "\n  "))
+			if q.Answered {
+				fmt.Fprintf(&b, "  Answer from %s: %s\n", orDash(q.Answer.Author.Email), strings.ReplaceAll(strings.TrimSpace(q.Answer.Body), "\n", "\n  "))
+			} else {
+				b.WriteString("  Not answered yet: the Task is Blocked until the author answers.\n")
+			}
+		}
 	}
 	return b.String()
 }

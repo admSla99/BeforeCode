@@ -66,10 +66,13 @@ func DependenciesCompleted(st Status, task Task) bool {
 	return true
 }
 
-// NextTask returns the first free Task whose prerequisites are completed (ADR 0038).
-func NextTask(st Status, plan []byte) (TaskView, bool) {
+// NextTask returns the first free Task whose prerequisites are completed
+// (ADR 0038), leaving out the Blocked Tasks (BlockedTasks, issue #224): they
+// wait for an answer, so the next Task is one that can go on. Naming a Task
+// is not affected.
+func NextTask(st Status, plan []byte, blocked map[string][]Message) (TaskView, bool) {
 	for _, v := range TaskViews(st, plan) {
-		if v.State.Free() && DependenciesCompleted(st, v.Task) {
+		if v.State.Free() && len(blocked[v.ID]) == 0 && DependenciesCompleted(st, v.Task) {
 			return v, true
 		}
 	}

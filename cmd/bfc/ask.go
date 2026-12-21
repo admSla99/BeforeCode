@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/mail"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,6 +121,13 @@ from stdin. Prints the ULID of the reply.
 bfc ask --to: an email address or ai. It stays open until one of them
 answers it, as a Question from bfc ask does.
 
+When the reply answers a Question that blocks a Task (a Paused Task whose
+Handoff names it), a person running it in the clone that ran the plan also
+hands the plan to the runner of this clone or starts one in the background, so
+that the Task goes on; the line that says so goes to stderr. In another clone,
+and inside an agent, it only writes the reply; in another clone the line says
+that bfc run <id> in the clone that ran the plan takes the Task up.
+
 --skip skips an open Grill Question addressed to you instead of answering
 it, so that it no longer blocks approval (ADR 0019). -m gives a reason;
 without it the reply says the Question was skipped. It is for people and
@@ -167,7 +175,14 @@ skip.`,
 			if err != nil {
 				return err
 			}
-			return printMessage(cmd, v, m, asJSON)
+			if err := printMessage(cmd, v, m, asJSON); err != nil {
+				return err
+			}
+			// Stderr keeps stdout the ULID or the JSON that scripts read.
+			if line := resumeAfterReply(cmd, s, v, id); line != "" {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), line)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&text, "message", "m", "", "the text of the reply (default: read from stdin)")
@@ -272,6 +287,72 @@ func writeReply(cmd *cobra.Command, s *store.Store, id ulid.ULID, to []string, b
 	}
 	m, err := writeMessage(cmd, s, v, "reply", core.Message{ReplyTo: id.String(), To: to, Body: body}, verbatim)
 	return v, m, err
+}
+
+// resumeAfterReply hands the plan back to the runner after a person's reply
+// answered a Question that blocked a Task (issue #224, ADR 0037): to the
+// runner that is alive in this clone, or to a new one that bfc run
+// --background starts. It says what it did, or why the runner did not start;
+// the reply is written either way. It does nothing inside an agent, where
+// bfc run refuses, for a reply that is not an answer, for a plan whose Tasks
+// are not taken, in a clone that did not run the plan (it only says where
+// bfc run takes the Task up), and while another open Question still blocks the
+// Task.
+func resumeAfterReply(cmd *cobra.Command, s *store.Store, v index.Plan, question ulid.ULID) string {
+	if insideAgent(cmd) != "" || !core.HasWork(v.Status.State) {
+		return ""
+	}
+	ctx := cmd.Context()
+	msgs, err := readMessages(ctx, s, v.ID)
+	if err != nil {
+		return ""
+	}
+	i := slices.IndexFunc(msgs, func(m core.Message) bool { return m.ID == question })
+	if _, answered := core.AnswerOf(msgs, question); i < 0 || !answered {
+		return ""
+	}
+	hs, err := pausedHandoffs(ctx, s, v)
+	if err != nil {
+		return ""
+	}
+	still := core.BlockedTasks(v.Status, hs, msgs)
+	var freed []string
+	for _, task := range core.PausedOn(v.Status, hs, msgs[i]) {
+		if len(still[task]) == 0 {
+			freed = append(freed, task)
+		}
+	}
+	if len(freed) == 0 {
+		return ""
+	}
+	d, err := runDirOf(ctx, s)
+	if err == nil && !ranHere(ctx, s, d, v.ShortID, freed) {
+		return fmt.Sprintf("The answer unblocks %s; bfc run %s in the clone that ran the plan takes it up.", strings.Join(freed, ", "), v.ShortID)
+	}
+	if err == nil {
+		var line string
+		if line, err = startRunner(cmd, d, v.ShortID); err == nil {
+			return "The answer unblocks a Task; " + line
+		}
+	}
+	return fmt.Sprintf("The answer is written, but the runner did not start: %v. bfc run %s --background starts it.", err, v.ShortID)
+}
+
+// ranHere reports whether this clone ran the plan: it holds the run state of
+// the plan or the worktree of one of the freed Tasks. A runner started in any
+// other clone would build the Task on a branch that lacks the commits and
+// merges of the clone that ran it.
+func ranHere(ctx context.Context, s *store.Store, d runDir, short string, tasks []string) bool {
+	if _, ok := d.readState(short); ok {
+		return true
+	}
+	have, err := s.TaskWorktrees(ctx)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(have, func(t store.TaskWorktree) bool {
+		return t.ShortID == short && slices.Contains(tasks, t.Task)
+	})
 }
 
 // writeSkip skips the Grill Question with this ULID, in whichever plan

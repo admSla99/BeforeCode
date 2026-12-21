@@ -35,6 +35,10 @@ For each ready Task it claims the Task, starts Claude Code in the Task's worktre
 Handoff and merges the Task into the plan branch; after the last Task it
 opens the pull request. A draft plan or one in review is refused.
 
+A Task whose agent asked the plan author and released it with a Handoff that
+names the Question is Blocked: the runner skips it, runs the other Tasks and
+takes it up again after bfc reply answers the Question.
+
 There is one runner per clone, kept by a lock in .git/beforecode/run/. When
 a runner is alive, bfc run hands it the plan and exits; the runner ends
 itself when it has nothing left to run. --background starts the runner
@@ -166,12 +170,21 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 	for {
 		for len(queue) > 0 {
 			next := queue[0]
-			if err := runPlan(rctx, cmd, d, next, out); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", next, err))
-			}
-			if rctx.Err() != nil {
-				lock.release()
-				return errors.Join(append(errs, context.Cause(rctx))...)
+			for {
+				// The plan is taken off the queue as its run starts, so that a
+				// hand-over that arrives later is told from the one that
+				// started it.
+				d.unqueue(next)
+				if err := runPlan(rctx, cmd, d, next, out); err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", next, err))
+				}
+				if rctx.Err() != nil {
+					lock.release()
+					return errors.Join(append(errs, context.Cause(rctx))...)
+				}
+				if !answeredWhileEnding(d, next) {
+					break
+				}
 			}
 			// A plan handed over while it ran is the plan just worked: its
 			// failure or stop is what the person was told, not a reason to
@@ -195,6 +208,19 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 		lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
 		queue = d.queued()
 	}
+}
+
+// answeredWhileEnding says whether a plan's run ended with Tasks Blocked and
+// the plan was handed to the runner again after its last look at them: a
+// reply that landed as the run ended. The plan is worked once more, so that
+// the answer is not lost; any other hand-over of a worked plan is dropped,
+// as a person pressing run again on a plan the runner just reported on.
+func answeredWhileEnding(d runDir, short string) bool {
+	if !slices.Contains(d.queued(), short) {
+		return false
+	}
+	st, ok := d.readState(short)
+	return ok && st.State == runAsking
 }
 
 // stopPoll is how often the runner looks for a stop request.

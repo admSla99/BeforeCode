@@ -92,7 +92,7 @@ func TestClaimTakesTheNextTaskOfTheCurrentPlan(t *testing.T) {
 		got.Holder.Email != adaP.Email || got.State != "in-progress" || len(got.Event) != 26 {
 		t.Errorf("claim --json = %+v", got)
 	}
-	if out, err := bfcIn(t, dir, "claim"); err == nil || !strings.Contains(out, "no open or Paused Task whose after: Tasks are completed") {
+	if out, err := bfcIn(t, dir, "claim"); err == nil || !strings.Contains(out, "no open or Paused Task, that is not Blocked, whose after: Tasks are completed") {
 		t.Errorf("all Tasks claimed: %v\n%s", err, out)
 	}
 }
