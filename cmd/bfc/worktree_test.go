@@ -123,8 +123,8 @@ func TestWorktreeAddTakesTheNextTaskAndReusesAPausedOne(t *testing.T) {
 	mustStdin(t, dir, "Paused halfway.\n", "handoff", short, "T-1")
 
 	next := strings.TrimSpace(mustBfc(t, dir, "worktree", "add", short))
-	if !strings.HasSuffix(next, worktreeSuffix(short, "T-2")) {
-		t.Errorf("the next Task is T-2 (T-1 is Paused, after the open one); got %s", next)
+	if next != first {
+		t.Errorf("T-2 waits for Paused T-1; want its worktree %s reused, got %s", first, next)
 	}
 	var again worktreeJSON
 	out := mustBfc(t, dir, "worktree", "add", short, "T-1", "--json")

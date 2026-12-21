@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 10). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 11). It works on bytes only.
 package config
 
 import (
@@ -20,7 +20,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 10
+const Version = 11
 
 // The values of check.run (version 5, ADR 0035).
 const (
@@ -56,6 +56,8 @@ const (
 
 // Config is the content of .beforecode/config.yaml.
 type Config struct {
+	// RunParallel limits simultaneous Task sessions; zero uses the default of two.
+	RunParallel int
 	// RequiredApprovals is the Approval policy: how many Approvals by people
 	// other than the plan author a Plan needs. 0 is self-approval (ADR
 	// 0016): one Approval, which may be the author's own.
@@ -186,6 +188,9 @@ func (c Config) Interval() time.Duration {
 
 // file mirrors the YAML layout. Pointers tell a missing key from a zero value.
 type file struct {
+	Run *struct {
+		Parallel *int `yaml:"parallel"`
+	} `yaml:"run"`
 	Version  *int `yaml:"version"`
 	Approval struct {
 		RequiredApprovals *int `yaml:"required_approvals"`
@@ -246,6 +251,10 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: sync.interval must be absent when sync.enabled is false", Path)
 	case f.Sync.Interval != nil && (*f.Sync.Interval < minSyncInterval || *f.Sync.Interval > maxSyncInterval):
 		return Config{}, fmt.Errorf("%s: sync.interval must be between %d and %d seconds", Path, minSyncInterval, maxSyncInterval)
+	case f.Run != nil && *f.Version < 11:
+		return Config{}, fmt.Errorf("%s: run.parallel needs version 11", Path)
+	case f.Run != nil && f.Run.Parallel != nil && *f.Run.Parallel < 1:
+		return Config{}, fmt.Errorf("%s: run.parallel must be an integer of at least 1", Path)
 	case f.Claude != nil && *f.Version < 3:
 		return Config{}, fmt.Errorf("%s: the claude section needs version 3", Path)
 	case f.Claude != nil && f.Claude.Command != nil && *f.Claude.Command == "":
@@ -299,6 +308,9 @@ func Parse(data []byte) (Config, error) {
 		c.EnforceOff = f.Claude.Enforce != nil && !*f.Claude.Enforce
 		c.Exempt = exempt
 		c.Models = models
+	}
+	if f.Run != nil && f.Run.Parallel != nil {
+		c.RunParallel = *f.Run.Parallel
 	}
 	c.Allow = allow
 	c.Rigor = rigor
@@ -506,6 +518,9 @@ done:
   on_merge: %s
 `, c.OnMerge)
 	}
+	if c.RunParallel != 0 {
+		fmt.Fprintf(&b, "\nrun:\n  # Maximum Task sessions at once; Tasks still wait for their after: Tasks.\n  parallel: %d\n", c.Parallel())
+	}
 	return b.Bytes()
 }
 
@@ -516,4 +531,12 @@ func quote(s string) string {
 		panic(err) // a string always marshals
 	}
 	return string(bytes.TrimSuffix(out, []byte("\n")))
+}
+
+// Parallel returns the Task session limit of ADR 0037.
+func (c Config) Parallel() int {
+	if c.RunParallel == 0 {
+		return 2
+	}
+	return c.RunParallel
 }

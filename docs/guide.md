@@ -114,7 +114,7 @@ bfc show                        # without an ID: the Current plan, the one named
 
 ## Tasks
 
-The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
+The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. A Task without an `after:` continuation line waits for the Task above it. Use `after: none` for independent work or `after: T-1, T-3` for the Tasks it needs, all above it. The runner waits for those Tasks to complete and merge, and runs at most `run.parallel` sessions at once (default 2; an optional positive integer in config version 11). Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
 
 ```
 bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note
@@ -156,7 +156,7 @@ An empty list and an empty name are refused with a message naming `claude.models
 
 ## Choose how much proof a plan needs
 
-A plan works under one of three rigor levels (config version 10, ADR 0046): `quick` for a small change, `default` as before, and `careful` for a change that is hard to take back. The repository's default is `rigor` in `.beforecode/config.yaml`; one plan sets its own with a `rigor:` line in the front matter of its `intent.md`, which `bfc edit <id> --intent` changes even after the plan is approved.
+A plan works under one of three rigor levels (config version 11, ADR 0046): `quick` for a small change, `default` as before, and `careful` for a change that is hard to take back. The repository's default is `rigor` in `.beforecode/config.yaml`; one plan sets its own with a `rigor:` line in the front matter of its `intent.md`, which `bfc edit <id> --intent` changes even after the plan is approved.
 
 ```yaml
 version: 10
@@ -164,7 +164,7 @@ version: 10
 rigor: careful
 ```
 
-`bfc show` and the plan detail name the level in force and, in `bfc show`, where it comes from. `bfc prime implement` serves the agent the part of the `implement-task` skill for that level, which says what the level asks: `quick` runs the checks of the change and skips the Change review, `default` runs the review, and `careful` also asks for the whole gate, evidence for every acceptance criterion and a passing review before the pull request. The runner skips the Change review only at `quick`. Your own copy of the skill in `.beforecode/skills/` wins; give it a `## Rigor` section with a `### quick`, `### default` and `### careful` subsection to serve per level. The key needs config version 10 (`bfc update`).
+`bfc show` and the plan detail name the level in force and, in `bfc show`, where it comes from. `bfc prime implement` serves the agent the part of the `implement-task` skill for that level, which says what the level asks: `quick` runs the checks of the change and skips the Change review, `default` runs the review, and `careful` also asks for the whole gate, evidence for every acceptance criterion and a passing review before the pull request. The runner skips the Change review only at `quick`. Your own copy of the skill in `.beforecode/skills/` wins; give it a `## Rigor` section with a `### quick`, `### default` and `### careful` subsection to serve per level. The key needs config version 11 (`bfc update`).
 
 ## Gate the shell commands of the sessions bfc starts
 

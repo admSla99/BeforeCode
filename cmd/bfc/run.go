@@ -22,15 +22,16 @@ import (
 )
 
 // newRunCmd is bfc run, the runner of ADR 0037 (issue #222): it implements
-// an approved or in-progress plan, one Task at a time, each in its own
+// an approved or in-progress plan, dependency-ready Tasks each in their own
 // worktree, and opens the pull request after the last one.
 func newRunCmd() *cobra.Command {
 	var background bool
 	cmd := &cobra.Command{
 		Use:   "run <id>",
 		Short: "Implement an approved plan without a person watching (the runner)",
-		Long: `Implements an approved or in-progress plan: for each Task in the order of plan.md
-it claims the Task, starts Claude Code in the Task's worktree, waits for its
+		Long: `Implements an approved or in-progress plan: up to run.parallel (default 2)
+Task sessions run at once, after their after: Tasks are completed and merged.
+For each ready Task it claims the Task, starts Claude Code in the Task's worktree, waits for its
 Handoff and merges the Task into the plan branch; after the last Task it
 opens the pull request. A draft plan or one in review is refused.
 

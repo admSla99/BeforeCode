@@ -117,6 +117,11 @@ func runEdit(cmd *cobra.Command, query, doc string, src editSource) error {
 	}
 	// Stored files use LF (ADR 0002); editors on Windows may save CRLF.
 	edited = bytes.ReplaceAll(edited, []byte("\r\n"), []byte("\n"))
+	if doc == "plan.md" {
+		if problems := core.TaskDependencyProblems(edited); len(problems) > 0 {
+			return textKept(fmt.Errorf("plan.md %s", problems[0]), "nothing committed", kept)
+		}
+	}
 	if src.check {
 		return checkDoc(cmd, doc, edited)
 	}

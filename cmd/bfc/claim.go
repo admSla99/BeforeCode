@@ -22,8 +22,8 @@ func newClaimCmd() *cobra.Command {
 		Use:   "claim [<plan-id>] [T-n]",
 		Short: "Take a Task of an approved plan",
 		Long: `Take a Task of an approved or in-progress plan and become its holder
-(ADR 0013): the given Task, or the first open Task of the plan; without a
-plan ID, of the Current plan. Agents and people may claim.
+(ADR 0013): the given Task, or the first open or Paused Task whose after:
+Tasks are completed (ADR 0038); without a plan ID, of the Current plan. Agents and people may claim.
 
 bfc claim pulls first, writes a claimed Event, pushes, and derives the plan
 again. When another Claim on the same Task came first, that one wins in every

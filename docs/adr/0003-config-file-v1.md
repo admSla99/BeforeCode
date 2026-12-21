@@ -178,3 +178,11 @@ An optional `rigor` key sets the default rigor of the plans of the repository (A
 - The key is allowed only in version 10; in an older file it is an error that names version 10.
 - `bfc init` writes version 10 and no `rigor` key, so a new repository behaves as `default`.
 - A version 9 binary stops on a version 10 file with "update bfc".
+## Version 11 (issue #223)
+
+Version 11 adds `run.parallel`, an optional positive integer limiting simultaneous Task sessions of the runner (ADR 0037). Missing means 2, including in older config files. An explicit zero or negative value is refused. Claims and merges are serialized; only dependency-ready Task sessions overlap (ADR 0038). The Plans ref remains data format v2.
+
+```yaml
+run:
+  parallel: 2
+```
