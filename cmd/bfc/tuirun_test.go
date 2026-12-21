@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,7 +61,10 @@ func TestTaskRunStopOnlySelected(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("runner cleanup: %v", err)
+			}
 		case <-time.After(20 * time.Second):
 			t.Error("runner cleanup timed out")
 		}
