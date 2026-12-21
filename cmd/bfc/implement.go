@@ -162,7 +162,7 @@ func newImplementSetup(ctx context.Context, cmd *cobra.Command, shortID string, 
 		return implementSetup{}, err
 	}
 	mark, _ := lookupEnv(cmd, runEnv)
-	inside := insideAgent(cmd) != "" && !(runner && mark == firstmateMark)
+	inside := insideAgent(cmd) != "" && (!runner || mark != firstmateMark)
 	if err := core.CheckImplement(v.Status, v.Plan, inside); err != nil && (!runner || inside || !core.HasWork(v.Status.State)) {
 		return implementSetup{}, err
 	}

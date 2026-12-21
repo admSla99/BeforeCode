@@ -31,7 +31,11 @@ func TestFirstmateKeptTurn(t *testing.T) {
 		t.Fatalf("events: %s", out)
 	}
 	a := readFile(t, args)
-	for _, want := range []string{"dir=" + dir + "\n", "--model\nsonnet\n", "--tools\nBash\nRead\nGrep\nGlob\n", "--permission-mode\ndontAsk\n", "Bash(bfc run:*)", "## Your developer", "Explain Payments"} {
+	cwd, _, found := strings.Cut(a, "\n")
+	if !found || !strings.HasPrefix(cwd, "dir=") || !sameDir(t, strings.TrimPrefix(cwd, "dir="), dir) {
+		t.Fatalf("subprocess directory: %q, want %q", cwd, dir)
+	}
+	for _, want := range []string{"--model\nsonnet\n", "--tools\nBash\nRead\nGrep\nGlob\n", "--permission-mode\ndontAsk\n", "Bash(bfc run:*)", "## Your developer", "Explain Payments"} {
 		if !strings.Contains(a, want) {
 			t.Fatalf("missing %q in %s", want, a)
 		}

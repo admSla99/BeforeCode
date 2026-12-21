@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,6 @@ import (
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/shellgate"
 	"github.com/spf13/cobra"
-	"slices"
 )
 
 const firstmateMark = "firstmate"
@@ -226,7 +226,7 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 			continue
 		}
 		if failure == nil && !result {
-			failure = errors.New("First mate turn ended without a result")
+			failure = errors.New("first mate turn ended without a result")
 		}
 		if ctx.Err() != nil {
 			failure = ctx.Err()
@@ -264,7 +264,7 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), turn.Reply)
 		return err
 	}
-	return errors.New("First mate could not start a session")
+	return errors.New("first mate could not start a session")
 }
 
 func appendFirstmateTurn(dir string, turn firstmateTurn) error {
@@ -280,7 +280,7 @@ func appendFirstmateTurn(dir string, turn firstmateTurn) error {
 	return cerr
 }
 
-func printFirstmateLog(cmd *cobra.Command, asJSON bool) error {
+func printFirstmateLog(cmd *cobra.Command, asJSON bool) (retErr error) {
 	dir, err := firstmateDir(cmd)
 	if err != nil {
 		return err
@@ -295,7 +295,7 @@ func printFirstmateLog(cmd *cobra.Command, asJSON bool) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { retErr = errors.Join(retErr, f.Close()) }()
 	turns := []firstmateTurn{}
 	dec := json.NewDecoder(f)
 	for {
@@ -330,7 +330,7 @@ func readFirstmateJSON(path string, v any) error {
 	}
 	return json.Unmarshal(data, v)
 }
-func saveFirstmateJSON(path string, v any) error {
+func saveFirstmateJSON(path string, v any) (retErr error) {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -340,10 +340,13 @@ func saveFirstmateJSON(path string, v any) error {
 		return err
 	}
 	name := f.Name()
-	defer os.Remove(name)
+	defer func() {
+		if err := os.Remove(name); !errors.Is(err, os.ErrNotExist) {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	if err = f.Close(); err != nil {
 		return err
