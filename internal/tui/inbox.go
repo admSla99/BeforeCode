@@ -17,8 +17,8 @@ import (
 )
 
 // Inbox is the start screen (issue #82): a summary box with what needs the
-// current user, then four sections: Ready for you (Findings, reviews and
-// Questions), Your work (the plans where they hold a Claim, as a tree of
+// current user, then four sections: Ready for you (Findings, reviews, merges,
+// Blocked Tasks and Questions), Your work (the plans where they hold a Claim, as a tree of
 // Done, Now and Next), Ready for an agent (the open Tasks) and Paused.
 // Enter opens the plan of the selected line, or for a Merge line the summary
 // of what is done (issue #234); c claims the selected Task;
@@ -154,6 +154,10 @@ func (m Inbox) sections() []inboxSection {
 			fmt.Sprintf("Merge     %s  PR #%d  %s", m.th.short.Render(mg.ShortID), mg.PR, mg.Title))
 		l.item.merge = mg.PR
 		ready = append(ready, l)
+	}
+	for _, b := range w.Blocked {
+		line := fmt.Sprintf("Blocked   %s  %s  %s", m.th.short.Render(b.ShortID), b.Task, b.Note)
+		ready = append(ready, item("blocked "+b.ShortID+" "+b.Task, b.ShortID, "", line))
 	}
 	for _, q := range w.Questions {
 		blocks := ""
@@ -517,7 +521,7 @@ func (m Inbox) header() string {
 func (m Inbox) summary() string {
 	w := m.data.Waiting
 	text := m.th.title.Render("You're clear.") + "  " + m.th.dim.Render("Nothing needs you right now.")
-	if n := len(w.Findings) + len(w.Reviews) + len(w.Merges) + len(w.Questions); n > 0 {
+	if n := len(w.Findings) + len(w.Reviews) + len(w.Merges) + len(w.Blocked) + len(w.Questions); n > 0 {
 		head := fmt.Sprintf("%d things need you.", n)
 		if n == 1 {
 			head = "1 thing needs you."
@@ -526,7 +530,7 @@ func (m Inbox) summary() string {
 		for _, k := range []struct {
 			n    int
 			noun string
-		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Merges), "merge"}, {len(w.Questions), "Question"}} {
+		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Merges), "merge"}, {len(w.Blocked), "Blocked Task"}, {len(w.Questions), "Question"}} {
 			if k.n > 0 {
 				kinds = append(kinds, plural(k.n, k.noun))
 			}

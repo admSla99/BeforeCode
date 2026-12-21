@@ -125,7 +125,13 @@ func TestRunBlockedTaskWaitsForItsAnswerAndOtherTasksGoOn(t *testing.T) {
 	if len(in.Questions) != 1 || in.Questions[0].ID != qs[0].ID.String() || strings.Join(in.Questions[0].Blocks, ",") != "T-1" {
 		t.Errorf("Inbox Questions = %+v, want the Question blocking T-1", in.Questions)
 	}
-	if text := mustBfc(t, dir, "inbox"); !strings.Contains(text, short+"  "+qs[0].ID.String()+"  from ada@example.com about plan.md (blocks T-1): Which format") {
+	// Issue #235 AC-2, AC-3: T-1 also shows as Blocked with the first line of
+	// its Handoff and the Question it waits for; T-2, which ended, does not.
+	if b := in.Blocked; len(b) != 1 || b[0].Task != "T-1" || b[0].Note != "Stopped: only the author can decide the format." || strings.Join(b[0].Questions, ",") != qs[0].ID.String() {
+		t.Errorf("Inbox Blocked = %+v, want T-1 with its Handoff's first line and the Question", b)
+	}
+	if text := mustBfc(t, dir, "inbox"); !strings.Contains(text, short+"  "+qs[0].ID.String()+"  from ada@example.com about plan.md (blocks T-1): Which format") ||
+		!strings.Contains(text, "Blocked (1)\n  "+short+"  T-1  Stopped: only the author can decide the format.\n") {
 		t.Errorf("bfc inbox:\n%s", text)
 	}
 	if prime := mustBfc(t, dir, "prime", "implement", short, "T-1"); !strings.Contains(prime, "Not answered yet") || !strings.Contains(prime, "Which format does the export use?") {

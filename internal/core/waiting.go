@@ -51,6 +51,18 @@ type WaitingQuestion struct {
 	Blocks  []string
 }
 
+// WaitingBlocked is a Blocked Task of the person (BlockedItems): the Task, its
+// text when plan.md is among the PlanWork, the first line of its latest
+// Handoff and the ULIDs of the open Questions it waits for, none when its
+// agent stopped on a failure.
+type WaitingBlocked struct {
+	PlanRef
+	Task      string
+	Text      string
+	Note      string
+	Questions []string
+}
+
 // Waiting is what waits on one person: the Inbox and Prime's Waiting on
 // you. The lists are never nil.
 type Waiting struct {
@@ -60,11 +72,13 @@ type Waiting struct {
 	// Merges are the plans whose work is done and whose pull request is
 	// open (MergeReady), on the plans the person wrote.
 	Merges []WaitingMerge
+	// Blocked are the Paused Tasks that wait on a person (BlockedItems).
+	Blocked []WaitingBlocked
 }
 
 // Empty reports whether nothing waits.
 func (w Waiting) Empty() bool {
-	return len(w.Findings) == 0 && len(w.Reviews) == 0 && len(w.Questions) == 0 && len(w.Merges) == 0
+	return len(w.Findings) == 0 && len(w.Reviews) == 0 && len(w.Questions) == 0 && len(w.Merges) == 0 && len(w.Blocked) == 0
 }
 
 // Waits reports whether something on a plan in state st can wait on
@@ -77,10 +91,12 @@ func Waits(st State) bool {
 // the Findings that are not acknowledged on the plans p wrote, the plans in
 // review p may approve now (no open Question keeps them from it), and the
 // open Questions addressed to p, and the plans p wrote that wait only for
-// the merge of their pull request (MergeReady). Nothing waits on a plan that is final
+// the merge of their pull request (MergeReady), and the Blocked Tasks of
+// their plans (BlockedItems). A Task being worked on (claimed) never waits
+// on anyone: it shows in WorkOf under Now. Nothing waits on a plan that is final
 // (closed or done) or invalid (see Waits).
 func WaitingOn(p Person, plans []PlanWork) Waiting {
-	w := Waiting{Findings: []WaitingFinding{}, Reviews: []PlanRef{}, Questions: []WaitingQuestion{}, Merges: []WaitingMerge{}}
+	w := Waiting{Findings: []WaitingFinding{}, Reviews: []PlanRef{}, Questions: []WaitingQuestion{}, Merges: []WaitingMerge{}, Blocked: []WaitingBlocked{}}
 	for _, pl := range plans {
 		if !Waits(pl.Status.State) {
 			continue
@@ -101,6 +117,7 @@ func WaitingOn(p Person, plans []PlanWork) Waiting {
 			w.Reviews = append(w.Reviews, ref)
 		}
 		blocked := BlockedTasks(pl.Status, pl.Handoffs, pl.Messages)
+		w.Blocked = append(w.Blocked, BlockedItems(p, ref, pl, blocked)...)
 		for _, q := range open {
 			if toPerson(q, p) {
 				w.Questions = append(w.Questions, WaitingQuestion{ref, q, blocking(blocked, q)})

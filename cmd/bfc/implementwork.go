@@ -271,7 +271,7 @@ func (w *implementWork) blocked(v index.Plan) (map[string][]core.Message, error)
 func (w *implementWork) interrupted(task string) error {
 	if errors.Is(context.Cause(w.ctx), errStopped) {
 		if task != "" {
-			w.release(task, "The run was stopped with bfc run stop; its worktree and branch stay.")
+			w.releaseStopped(task)
 		}
 		w.stop(runStopped, "%s was stopped with bfc run stop.", w.su.plan.ShortID)
 		return nil
@@ -626,19 +626,21 @@ func (w *implementWork) handoff(task, note string, done bool) error {
 	if strings.TrimSpace(note) == "" {
 		note = "Implemented in a worktree and merged into " + w.su.branch.name + "; the session gave no summary."
 	}
-	return handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, note, done)
+	return handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, note, done, claude.Name)
 }
 
 // handoffAndShare writes the Handoff of a Task as the git author, for the
-// runner and for bfc run stop, and pushes it. It ignores a cancelled ctx: a
-// stop must still release what it stopped.
-func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, plan ulid.ULID, task, note string, done bool) error {
+// runner and for bfc run stop, and pushes it. agent is the harness whose
+// session ended, "" for a person's stop: only a Handoff with an agent leaves
+// a Blocked Task in the Inbox (core.BlockedItems). It ignores a cancelled
+// ctx: a stop must still release what it stopped.
+func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, plan ulid.ULID, task, note string, done bool, agent string) error {
 	ctx = context.WithoutCancel(ctx)
 	v, err := loadPlan(ctx, s, plan)
 	if err != nil {
 		return err
 	}
-	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, claude.Name, handoffFlags{noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
+	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, agent, handoffFlags{noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
 		return err
 	}
 	if set, err := syncSettings(s); err != nil || set.local {
@@ -654,6 +656,16 @@ func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, pl
 // caller is already reporting the reason.
 func (w *implementWork) release(task, why string) {
 	if err := w.handoff(task, why, false); err != nil {
+		w.say("%s could not be released: %v", task, err)
+		return
+	}
+	w.dir.dropRecord(w.su.plan.ShortID, task)
+}
+
+// releaseStopped releases a Task that a person stopped with bfc run stop: a
+// Handoff without an agent, so the Task is Paused and not Blocked.
+func (w *implementWork) releaseStopped(task string) {
+	if err := handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", false, ""); err != nil {
 		w.say("%s could not be released: %v", task, err)
 		return
 	}

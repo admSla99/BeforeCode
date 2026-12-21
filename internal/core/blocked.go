@@ -26,6 +26,66 @@ func BlockedTasks(st Status, handoffs []Handoff, msgs []Message) map[string][]Me
 	return out
 }
 
+// BlockedItems returns the Paused Tasks of pl that wait on p, in Task order:
+// the Blocked Tasks of pl's author (blocked is BlockedTasks of pl), and the
+// Tasks whose latest Handoff an agent wrote when it stopped on a failure it
+// could not repair, such as an error, a merge conflict or a command the
+// shell gate denied (ADR 0037, 0042); a Task whose Handoff names a
+// Question that is answered by now is neither. They wait on the author of the plan
+// and on the person whose clone ran the agent, the Handoff's author. A
+// Handoff of a person (no Agent) is a Task that person put down on purpose:
+// it is Paused, not Blocked. A Task being worked on is never Blocked.
+func BlockedItems(p Person, ref PlanRef, pl PlanWork, blocked map[string][]Message) []WaitingBlocked {
+	var tasks []string
+	for task, ts := range pl.Status.Tasks {
+		if ts.State == TaskPaused && ts.Handoff != "" {
+			tasks = append(tasks, task)
+		}
+	}
+	slices.SortFunc(tasks, CompareTaskIDs)
+	var text map[string]string
+	var out []WaitingBlocked
+	for _, task := range tasks {
+		h, ok := handoffByID(pl.Handoffs, pl.Status.Tasks[task].Handoff)
+		qs := blocked[task]
+		// A Handoff that names a Question is the Question's, open or
+		// answered: once answered, the Task is free for the runner, not stopped.
+		failed := ok && h.Agent != "" && !slices.ContainsFunc(pl.Messages, func(m Message) bool { return m.IsQuestion() && handoffNames(h, m) })
+		if !ok || len(qs) == 0 && !failed || !samePerson(p, pl.Status.Author) && !(failed && samePerson(p, h.Author)) {
+			continue
+		}
+		if text == nil {
+			text = map[string]string{}
+			for _, v := range TaskViews(pl.Status, pl.Plan) {
+				text[v.ID] = firstLineOf(v.Text)
+			}
+		}
+		b := WaitingBlocked{PlanRef: ref, Task: task, Text: text[task], Note: handoffSummary(pl.Handoffs, h.ID.String()), Questions: []string{}}
+		for _, q := range qs {
+			b.Questions = append(b.Questions, q.ID.String())
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func handoffByID(hs []Handoff, id string) (Handoff, bool) {
+	i := slices.IndexFunc(hs, func(h Handoff) bool { return h.ID.String() == id })
+	if i < 0 {
+		return Handoff{}, false
+	}
+	return hs[i], true
+}
+
+func firstLineOf(s string) string {
+	for line := range strings.Lines(s) {
+		if t := strings.TrimSpace(line); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
 // PausedOn returns the IDs of the Paused Tasks whose latest Handoff names
 // the Question q, in Task order, whether or not q is open: the Tasks an
 // answer to q lets go on.

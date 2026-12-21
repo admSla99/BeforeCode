@@ -430,3 +430,41 @@ func TestInboxQuestionNamesTheTaskItBlocks(t *testing.T) {
 		t.Errorf("a Question that blocks nothing changed:\n%s", out)
 	}
 }
+
+// Issue #235 AC-1, AC-2, AC-3: Ready for you lists a Blocked Task, from a
+// failure its agent could not repair or from a Question, with the first line
+// of its Handoff, and the Question with the Task it blocks; the two Tasks
+// that run show only under Your work, in Now.
+func TestInboxBlockedTasksComeInRunningTasksStayOut(t *testing.T) {
+	stripe := core.PlanRef{ShortID: "bfc-5v7x", Title: "Payments via Stripe"}
+	q := ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C4E")
+	w := core.Waiting{
+		Blocked: []core.WaitingBlocked{
+			{PlanRef: stripe, Task: "T-4", Text: "Migrate saved cards", Note: "The session ended with an error: exit status 1.", Questions: []string{}},
+			{PlanRef: stripe, Task: "T-5", Text: "Update the runbook", Note: "Stopped: which cards fail?", Questions: []string{q.String()}},
+		},
+		Questions: []core.WaitingQuestion{{PlanRef: stripe, Blocks: []string{"T-5"}, Message: core.Message{
+			ID: q, Author: core.Person{Email: "ben@example.com"}, To: []string{"ada@example.com"}, Body: "Which cards fail?",
+		}}},
+	}
+	f := &fakePlans{me: adaP, waiting: w, work: workOfAda()}
+
+	out := runInbox(t, f, 80, 24, "3 things need you.")
+
+	ready, rest, _ := strings.Cut(out, "Your work")
+	for _, running := range []string{"Wire the feature flag", "Remove the old provider"} {
+		if strings.Contains(ready, running) || !strings.Contains(rest, running) {
+			t.Errorf("%q must show under Your work only:\n%s", running, out)
+		}
+	}
+	for _, want := range []string{
+		"Blocked   bfc-5v7x  T-4  The session ended with an error: exit status 1.",
+		"Blocked   bfc-5v7x  T-5  Stopped: which cards fail?",
+		"Question  bfc-5v7x  from ben@example.com (blocks T-5): Which cards fail?",
+	} {
+		if !strings.Contains(ready, want) {
+			t.Errorf("Ready for you lacks %q:\n%s", want, out)
+		}
+	}
+	golden(t, out)
+}
