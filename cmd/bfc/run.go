@@ -363,7 +363,7 @@ func runStop(cmd *cobra.Command, query string) error {
 		if v.Status.Tasks[task].State != core.TaskClaimed {
 			continue
 		}
-		if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", false); err != nil {
+		if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", false, ""); err != nil {
 			return err
 		}
 		d.dropRecord(v.ShortID, task)

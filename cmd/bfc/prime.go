@@ -298,6 +298,12 @@ func writeWaiting(b *strings.Builder, v primeView) {
 	writeList(b, w.Merges, func(m core.WaitingMerge) string {
 		return fmt.Sprintf("- Merge %s %s: every Task is completed, the Change review passed and pull request #%d is open: tell the user to open `bfc`, select it to read the summary, then merge it on GitHub.", m.ShortID, m.Title, m.PR)
 	}, "`bfc inbox --json`")
+	writeList(b, w.Blocked, func(bl core.WaitingBlocked) string {
+		return fmt.Sprintf("- Blocked %s %s in %s: %s", bl.Task, bl.Text, bl.ShortID, bl.Note)
+	}, "`bfc inbox --json`")
+	if len(w.Blocked) > 0 {
+		b.WriteString("\nA Blocked Task waits on the user: its agent stopped on a failure it could not repair, or asked them a Question. Tell the user; do not claim it for them.\n\n")
+	}
 	writeList(b, w.Questions, func(q core.WaitingQuestion) string {
 		return fmt.Sprintf("- Question %s in %s from %s%s%s: %s", q.Message.ID, q.ShortID, q.Message.Author.Email, refSuffix(q.Message.Ref), blocksSuffix(q.Blocks), firstLine(q.Message.Body))
 	}, "`bfc show <id> --json` lists the open Questions of a plan")

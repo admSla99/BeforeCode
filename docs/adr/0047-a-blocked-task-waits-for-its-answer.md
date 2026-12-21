@@ -28,4 +28,4 @@ ADR 0037 names the Blocked Task but not how `bfc` tells one from any other Pause
 
 - A Task released with a Question that its Handoff does not name by ULID is a plain Paused Task, and the runner takes it up again at the next run, as before.
 - `bfc inbox --json` has `blocks` on each Question, always an array.
-- Blocked Items in the Inbox beyond the Question itself, such as a failed run, are #235.
+- Blocked items in the Inbox beyond the Question itself are #235: a Task whose agent stopped on a failure it could not repair shows under Ready for you as `Blocked` with the first line of its Handoff, as a Task that waits for a Question does, and a running Task never does. A Handoff with an `agent` that names no Question marks the failure (`core.BlockedItems`); `bfc run stop` and the stop key write their Handoff without an agent, so a person's own stop leaves the Task Paused. The Task is not marked in the data: no Event or Handoff field was added.

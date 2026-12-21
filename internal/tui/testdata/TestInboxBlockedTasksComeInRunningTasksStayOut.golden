@@ -1,0 +1,24 @@
+BeforeCode · inbox
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ 3 things need you.  2 Blocked Tasks, 1 Question                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Ready for you  3 ───────────────────────────────────────────────────────────────
+▶ Blocked   bfc-5v7x  T-4  The session ended with an error: exit status 1.
+  Blocked   bfc-5v7x  T-5  Stopped: which cards fail?
+  Question  bfc-5v7x  from ben@example.com (blocks T-5): Which cards fail?
+
+Your work  1 ───────────────────────────────────────────────────────────────────
+  Payments via Stripe  bfc-5v7x  payments  in-progress
+  ├── Done (1)  Add the Stripe client
+  ├── ▾ Now
+  │   ├── ◐ Wire the feature flag  claimed  T-2   you 
+  │   └── ◐ Remove the old provider  claimed  T-3  Peter (claude-code)
+  └── Next (2)  Migrate saved cards → Update the runbook
+
+Ready for an agent  3 ──────────────────────────────────────────────────────────
+  bfc-5v7x  T-4  Migrate saved cards
+  bfc-5v7x  T-5  Update the runbook
+  bfc-2c8d  T-1  Rate-limit the export endpoint
+
+Paused  1 ──────────────────────────────────────────────────────────────────────
+↑/k up • ↓/j down • enter open • tab plans • q quit

@@ -384,6 +384,12 @@ func TestRunReleasesAFailedTaskStopsThePlanAndGoesOn(t *testing.T) {
 	if got := taskStates(t, dir, otherID); got["T-1"] != core.TaskCompleted || got["T-2"] != core.TaskCompleted {
 		t.Errorf("the handed plan: %v, want both completed", got)
 	}
+	// Issue #235 AC-2: the failure is a Blocked item in the Inbox, with the
+	// first line of its Handoff, for the person whose clone ran it.
+	if in := inboxOf(t, dir); len(in.Blocked) != 1 || in.Blocked[0].ShortID != short || in.Blocked[0].Task != "T-1" ||
+		!strings.HasPrefix(in.Blocked[0].Note, "The session ended with an error: ") || len(in.Blocked[0].Questions) != 0 {
+		t.Errorf("Inbox Blocked = %+v, want T-1 of %s with the first line of its Handoff and no Question", in.Blocked, short)
+	}
 	if !strings.Contains(out, "T-1 failed") {
 		t.Errorf("the runner did not report the failure:\n%s", out)
 	}
@@ -455,6 +461,10 @@ func TestRunStopReleasesTheRunningTask(t *testing.T) {
 	}
 	if _, h := handoffOf(t, dir, id); h.Done || !strings.Contains(h.Note, "stopped with bfc run stop") {
 		t.Errorf("the Handoff = %+v, want one that says it was stopped", h)
+	}
+	// Issue #235: a person's stop is a Paused Task, not a Blocked one.
+	if in := inboxOf(t, dir); len(in.Blocked) != 0 {
+		t.Errorf("Inbox Blocked = %+v, want none after a person stopped the Task", in.Blocked)
 	}
 	if !strings.Contains(mustBfc(t, dir, "worktree", "list"), "T-1") {
 		t.Error("the worktree of the stopped Task is gone")

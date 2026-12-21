@@ -21,13 +21,15 @@ func newInboxCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "inbox",
-		Short: "List what waits on you: Findings, reviews and Questions",
+		Short: "List what waits on you: Findings, reviews, merges, Blocked Tasks and Questions",
 		Long: `List what waits on the git author of this clone, as the TUI's Inbox and
 Prime's Waiting on you do: the Findings of plan checks on your plans that are
 not acknowledged, the plans in review you may approve now, the open
-Questions addressed to you, and the plans of yours that wait only for the
+Questions addressed to you, the plans of yours that wait only for the
 merge of their open pull request (every Task completed and the last Change
-review passed), which it reads with gh. It reads only this clone; bfc pull
+review passed), which it reads with gh, and the Blocked Tasks: Paused Tasks
+that wait for your answer or that an agent stopped on a failure, each with
+the first line of its Handoff. A Task an agent is working on never waits. It reads only this clone; bfc pull
 brings what others wrote.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -88,7 +90,7 @@ func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *merge
 		if err != nil {
 			continue
 		}
-		pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Messages: msgs, Checks: checks}
+		pw := core.PlanWork{ID: v.ID, ShortID: v.ShortID, Title: v.Title, Status: v.Status, Messages: msgs, Checks: checks, Plan: v.Plan}
 		if pw.Handoffs, err = pausedHandoffs(ctx, s, v); err != nil {
 			continue
 		}
@@ -209,6 +211,12 @@ func printInbox(w io.Writer, in core.Waiting) error {
 			fmt.Fprintf(&b, "  %s  PR #%d  %s\n", m.ShortID, m.PR, m.Title)
 		}
 	}
+	if len(in.Blocked) > 0 {
+		section("Blocked", len(in.Blocked))
+		for _, bl := range in.Blocked {
+			fmt.Fprintf(&b, "  %s  %s  %s\n", bl.ShortID, bl.Task, bl.Note)
+		}
+	}
 	if len(in.Questions) > 0 {
 		section("Questions", len(in.Questions))
 		for _, q := range in.Questions {
@@ -234,12 +242,25 @@ type inboxJSON struct {
 	Reviews   []inboxPlanJSON     `json:"reviews"`
 	Questions []inboxQuestionJSON `json:"questions"`
 	Merges    []inboxMergeJSON    `json:"merges"`
-	Work      inboxWorkJSON       `json:"work"`
+	// Blocked are the Paused Tasks that wait on a person (#235).
+	Blocked []inboxBlockedJSON `json:"blocked"`
+	Work    inboxWorkJSON      `json:"work"`
 }
 
 type inboxMergeJSON struct {
 	inboxPlanJSON
 	PR int `json:"pr"`
+}
+
+type inboxBlockedJSON struct {
+	inboxPlanJSON
+	Task string `json:"task"`
+	Text string `json:"text"`
+	// Note is the first line of the latest Handoff of the Task.
+	Note string `json:"note"`
+	// Questions are the ULIDs of the open Questions it waits for; none when
+	// its agent stopped on a failure.
+	Questions []string `json:"questions"`
 }
 
 type inboxPlanJSON struct {
@@ -276,7 +297,7 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 // newInboxJSON is the --json shape of what waits on me.
 func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 	out := inboxJSON{
-		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{},
+		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{}, Blocked: []inboxBlockedJSON{},
 	}
 	for _, f := range in.Findings {
 		out.Findings = append(out.Findings, inboxFindingJSON{
@@ -289,6 +310,9 @@ func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 	}
 	for _, m := range in.Merges {
 		out.Merges = append(out.Merges, inboxMergeJSON{inboxPlanJSON: toInboxPlanJSON(m.PlanRef), PR: m.PR})
+	}
+	for _, b := range in.Blocked {
+		out.Blocked = append(out.Blocked, inboxBlockedJSON{inboxPlanJSON: toInboxPlanJSON(b.PlanRef), Task: b.Task, Text: b.Text, Note: b.Note, Questions: append([]string{}, b.Questions...)})
 	}
 	for _, q := range in.Questions {
 		m := q.Message
