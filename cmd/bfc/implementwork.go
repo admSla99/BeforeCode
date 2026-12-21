@@ -164,10 +164,33 @@ func (w *implementWork) run() error {
 			active++
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
+			taskCtx, cancelTask := context.WithCancelCause(w.ctx)
+			child.ctx = taskCtx
+			stopWatch := make(chan struct{})
+			go func(task string) {
+				tick := time.NewTicker(stopPoll)
+				defer tick.Stop()
+				for {
+					select {
+					case <-stopWatch:
+						return
+					case <-child.ctx.Done():
+						return
+					case <-tick.C:
+						if w.dir.taskStopRequested(v.ShortID, task) {
+							cancelTask(errStopped)
+							return
+						}
+					}
+				}
+			}(t.ID)
 			go func(v index.Plan, t core.TaskView, resume bool) {
 				child.stateMu.Lock()
 				_, e := child.runTask(v, t, resume)
 				child.closeLog()
+				close(stopWatch)
+				cancelTask(nil)
+				w.dir.clearTaskStop(v.ShortID, t.ID)
 				child.stateMu.Unlock()
 				done <- outcome{end: child.end, message: child.endMsg, err: e}
 			}(v, t, ours)

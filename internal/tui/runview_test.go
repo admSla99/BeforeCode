@@ -1,0 +1,135 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type runTeam struct {
+	*fakeTeam
+	runsMu  sync.Mutex
+	log     string
+	stopped []string
+}
+
+func (f *runTeam) TaskRuns(context.Context, string) ([]TaskRun, error) {
+	f.runsMu.Lock()
+	defer f.runsMu.Unlock()
+	return []TaskRun{{Task: "T-2", Running: true, Elapsed: 65 * time.Second, Lines: strings.Split(f.log, "\n")}}, nil
+}
+func (f *runTeam) StopTask(_ context.Context, short, task string) error {
+	f.runsMu.Lock()
+	defer f.runsMu.Unlock()
+	f.stopped = append(f.stopped, short+"/"+task)
+	return nil
+}
+
+// Issue #225 AC-1–4: live output stays one Enter deeper, follows the tail,
+// and stopping only the selected Task requires confirmation.
+func TestTaskRunViews(t *testing.T) {
+	f := &runTeam{fakeTeam: inProgressTeam(), log: "Reading checkout\nRunning payment tests"}
+	app := NewApp(f, f, AppOptions{Interval: time.Hour, Local: true})
+	app.now = func() time.Time { return t0 }
+	tm := newTestModel(t, app, 80, 24)
+	toPlanList(t, tm)
+	send(tm, "enter")
+	waitFor(t, tm, "Affected areas")
+	send(tm, "tab", "tab")
+	waitFor(t, tm, "running 1m05s")
+	send(tm, "down", "enter")
+	waitFor(t, tm, "T-2 · run log")
+	waitFor(t, tm, "Running payment tests")
+	f.runsMu.Lock()
+	f.log += "\nPayment tests passed"
+	f.runsMu.Unlock()
+	waitFor(t, tm, "Payment tests passed")
+	send(tm, "x")
+	waitFor(t, tm, "Stop T-2's run?")
+	send(tm, "esc")
+	waitFor(t, tm, "x stop run")
+	f.runsMu.Lock()
+	n := len(f.stopped)
+	f.runsMu.Unlock()
+	if n != 0 {
+		t.Fatal("cancel stopped a run")
+	}
+	send(tm, "x", "enter")
+	waitFor(t, tm, "T-2: stop requested")
+	f.runsMu.Lock()
+	defer f.runsMu.Unlock()
+	if len(f.stopped) != 1 || f.stopped[0] != "bfc-5v7x/T-2" {
+		t.Fatalf("stops = %v", f.stopped)
+	}
+}
+
+// Issue #225 AC-2, AC-4: long logs start at their end and every rendered
+// row fits the terminal, including long Unicode output.
+func TestTaskRunLogFits(t *testing.T) {
+	m := NewPlanDetail(inProgressTeam(), "bfc-5v7x", Theme{})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(PlanDetailScreen)
+	next, _ = m.Update(detailLoadedMsg{detail: inProgressTeam().details["bfc-5v7x"]})
+	m = next.(PlanDetailScreen)
+	m.doc = DocTasks
+	m.taskAt = 1
+	lines := []string{}
+	for range 60 {
+		lines = append(lines, strings.Repeat("界", 100))
+	}
+	lines = append(lines, "Last line of the run")
+	m.runs = []TaskRun{{Task: "T-2", Running: true, Lines: lines}}
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = next.(PlanDetailScreen)
+	out := ansi.Strip(m.View().Content)
+	if strings.Contains(out, "enter run log") || !strings.Contains(out, "Last line of the run") {
+		t.Fatal("log did not start at end")
+	}
+	rows := strings.Split(out, "\n")
+	if len(rows) != 24 {
+		t.Fatalf("height = %d", len(rows))
+	}
+	for _, row := range rows {
+		if ansi.StringWidth(row) > 80 {
+			t.Fatalf("row exceeds 80: %s", row)
+		}
+	}
+	golden(t, out)
+}
+
+// Issue #225 AC-4: each new state has its final 80×24 golden.
+func TestTaskRunScreens(t *testing.T) {
+	for _, state := range []string{"tasks", "log", "updated", "stop"} {
+		t.Run(state, func(t *testing.T) {
+			f := &runTeam{fakeTeam: inProgressTeam(), log: "Reading checkout\nRunning payment tests"}
+			app := NewApp(f, f, AppOptions{Interval: time.Hour, Local: true})
+			app.now = func() time.Time { return t0 }
+			tm := newTestModel(t, app, 80, 24)
+			toPlanList(t, tm)
+			send(tm, "enter")
+			waitFor(t, tm, "Affected areas")
+			send(tm, "tab", "tab")
+			waitFor(t, tm, "running 1m05s")
+			if state != "tasks" {
+				send(tm, "down", "enter")
+				waitFor(t, tm, "T-2 · run log")
+			}
+			if state == "updated" {
+				f.runsMu.Lock()
+				f.log += "\nPayment tests passed"
+				f.runsMu.Unlock()
+				waitFor(t, tm, "Payment tests passed")
+			}
+			if state == "stop" {
+				send(tm, "x")
+				waitFor(t, tm, "Stop T-2's run?")
+			}
+			golden(t, screen(t, tm))
+		})
+	}
+}

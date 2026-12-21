@@ -73,7 +73,8 @@ type detailKeys struct {
 	SwitchDoc, Edit, Grill, Scroll, Back, Quit key.Binding
 	// Up and Down select a Task on the tasks tab and a Message on the
 	// discussion tab.
-	Up, Down, Handoffs key.Binding
+	Up, Down, Handoffs           key.Binding
+	RunLog, StopRun, ConfirmStop key.Binding
 	// Reply and NewMessage write on the discussion tab; Choose and Cancel
 	// work the ref picker and the lines typed there.
 	Reply, NewMessage, Choose, Cancel key.Binding
@@ -95,10 +96,13 @@ type detailKeys struct {
 
 func newDetailKeys() detailKeys {
 	return detailKeys{
-		SwitchDoc: key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch")),
-		Up:        key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑↓", "select")),
-		Down:      key.NewBinding(key.WithKeys("down", "j")),
-		Handoffs:  key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "handoffs")),
+		SwitchDoc:   key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch")),
+		Up:          key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑↓", "select")),
+		Down:        key.NewBinding(key.WithKeys("down", "j")),
+		RunLog:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run log")),
+		StopRun:     key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "stop run")),
+		ConfirmStop: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "stop run")),
+		Handoffs:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "handoffs")),
 		// q and r are quit and request changes on the detail, so the
 		// discussion replies with enter and writes a new Message with n.
 		Reply:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "reply")),
