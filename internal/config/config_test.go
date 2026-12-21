@@ -510,7 +510,7 @@ func TestParseRefusesBadGate(t *testing.T) {
 // Issue #232 AC-1: rigor is the repository's default level, from version 10.
 func TestParseReadsTheDefaultRigor(t *testing.T) {
 	const head = "approval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
-	got, err := config.Parse([]byte("version: 11\n" + head + "rigor: careful\n"))
+	got, err := config.Parse([]byte("version: 10\n" + head + "rigor: careful\n"))
 	if err != nil || got.Rigor != core.RigorCareful {
 		t.Fatalf("Rigor = %q, %v; want careful", got.Rigor, err)
 	}
@@ -518,7 +518,7 @@ func TestParseReadsTheDefaultRigor(t *testing.T) {
 	if err != nil || again.Rigor != core.RigorCareful {
 		t.Errorf("Render then Parse: Rigor = %q, %v; want careful", again.Rigor, err)
 	}
-	unset, err := config.Parse([]byte("version: 11\n" + head))
+	unset, err := config.Parse([]byte("version: 10\n" + head))
 	if err != nil || unset.Rigor != "" {
 		t.Errorf("unset: Rigor = %q, %v; want none", unset.Rigor, err)
 	}
@@ -531,10 +531,10 @@ func TestParseRefusesBadRigor(t *testing.T) {
 	const tail = "approval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
 	for name, c := range map[string]struct{ data, want string }{
 		"version 9":  {"version: 9\n" + tail + "rigor: careful\n", "rigor needs version 10"},
-		"unknown":    {"version: 11\n" + tail + "rigor: strict\n", `rigor must be quick, default or careful, not "strict"`},
-		"not a name": {"version: 11\n" + tail + "rigor: 3\n", `rigor must be quick, default or careful, not "3"`},
-		"empty":      {"version: 11\n" + tail + "rigor: \"\"\n", "rigor must be quick, default or careful"},
-		"a list":     {"version: 11\n" + tail + "rigor: [quick]\n", "rigor must be quick, default or careful"},
+		"unknown":    {"version: 10\n" + tail + "rigor: strict\n", `rigor must be quick, default or careful, not "strict"`},
+		"not a name": {"version: 10\n" + tail + "rigor: 3\n", `rigor must be quick, default or careful, not "3"`},
+		"empty":      {"version: 10\n" + tail + "rigor: \"\"\n", "rigor must be quick, default or careful"},
+		"a list":     {"version: 10\n" + tail + "rigor: [quick]\n", "rigor must be quick, default or careful"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := config.Parse([]byte(c.data))
