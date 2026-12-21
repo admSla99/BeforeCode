@@ -27,7 +27,7 @@ const (
 	firstmatePlans    = 8
 	firstmateRunner   = 4
 	firstmateLine     = 180
-	firstmateInboxMin = 1 << 10
+	firstmateInboxMin = 2 << 10
 	firstmateBody     = 400
 )
 
@@ -104,6 +104,7 @@ func gatherFirstmate(cmd *cobra.Command) firstmateView {
 	}
 	waiting := gatherWaiting(ctx, s, extraEnv(cmd), &mergeCache{}, v.Identity, views)
 	v.Inbox = newInboxJSON(v.Identity, waiting)
+	v.Inbox.Work = toInboxWorkJSON(gatherWork(ctx, s, v.Identity, views))
 	return v
 }
 
@@ -311,7 +312,7 @@ func inboxBlock(in inboxJSON, cut int) string {
 // dropLast removes the last item of the longest list and reports whether
 // there was one.
 func (in *inboxJSON) dropLast() bool {
-	lens := []int{len(in.Findings), len(in.Reviews), len(in.Questions), len(in.Merges)}
+	lens := []int{len(in.Findings), len(in.Reviews), len(in.Questions), len(in.Merges), len(in.Work.Yours), len(in.Work.Ready), len(in.Work.Paused)}
 	switch i := slices.Index(lens, slices.Max(lens)); {
 	case lens[i] == 0:
 		return false
@@ -321,8 +322,14 @@ func (in *inboxJSON) dropLast() bool {
 		in.Reviews = in.Reviews[:lens[1]-1]
 	case i == 2:
 		in.Questions = in.Questions[:lens[2]-1]
-	default:
+	case i == 3:
 		in.Merges = in.Merges[:lens[3]-1]
+	case i == 4:
+		in.Work.Yours = in.Work.Yours[:lens[4]-1]
+	case i == 5:
+		in.Work.Ready = in.Work.Ready[:lens[5]-1]
+	default:
+		in.Work.Paused = in.Work.Paused[:lens[6]-1]
 	}
 	return true
 }
