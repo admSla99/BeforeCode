@@ -36,6 +36,7 @@ func (k listKeys) FullHelp() [][]key.Binding { return [][]key.Binding{k.ShortHel
 // hint is shown. Confirm and Cancel answer the reason line of Acknowledge.
 type inboxKeys struct {
 	Up, Down, Open, OpenPlan, Back, Claim, Acknowledge, HideHint, Plans, Quit key.Binding
+	Retry                                                                     key.Binding
 	Confirm, Cancel                                                           key.Binding
 }
 
@@ -48,6 +49,7 @@ func newInboxKeys() inboxKeys {
 		// where enter opens the plan and esc returns to the Inbox.
 		OpenPlan: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open plan")),
 		Back:     key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+		Retry:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "retry")),
 		Claim:    key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
 		// k is up and a approves on the detail, so acknowledge is K.
 		Acknowledge: key.NewBinding(key.WithKeys("K"), key.WithHelp("K", "acknowledge")),
@@ -61,7 +63,7 @@ func newInboxKeys() inboxKeys {
 
 // ShortHelp lists the keys shown in the help line.
 func (k inboxKeys) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Open, k.Claim, k.Acknowledge, k.HideHint, k.Plans, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.Open, k.Retry, k.Claim, k.Acknowledge, k.HideHint, k.Plans, k.Quit}
 }
 
 // FullHelp is the same as ShortHelp.
@@ -73,8 +75,8 @@ type detailKeys struct {
 	SwitchDoc, Edit, Grill, Scroll, Back, Quit key.Binding
 	// Up and Down select a Task on the tasks tab and a Message on the
 	// discussion tab.
-	Up, Down, Handoffs           key.Binding
-	RunLog, StopRun, ConfirmStop key.Binding
+	Up, Down, Handoffs                  key.Binding
+	RunLog, StopRun, ConfirmStop, Retry key.Binding
 	// Reply and NewMessage write on the discussion tab; Choose and Cancel
 	// work the ref picker and the lines typed there.
 	Reply, NewMessage, Choose, Cancel key.Binding
@@ -99,6 +101,7 @@ func newDetailKeys() detailKeys {
 		SwitchDoc:   key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch")),
 		Up:          key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑↓", "select")),
 		Down:        key.NewBinding(key.WithKeys("down", "j")),
+		Retry:       key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "retry")),
 		RunLog:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run log")),
 		StopRun:     key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "stop run")),
 		ConfirmStop: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "stop run")),

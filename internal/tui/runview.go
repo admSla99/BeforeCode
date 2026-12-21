@@ -89,6 +89,14 @@ func (m PlanDetailScreen) pressRun(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, boo
 	if m.doc != DocTasks {
 		return m, nil, false
 	}
+	if !m.handoffs && !m.runLog && m.taskAt < len(m.detail.Tasks) && key.Matches(msg, m.keys.Retry) {
+		t := m.detail.Tasks[m.taskAt]
+		if _, ok := m.plans.(TaskRetrier); ok && t.RetryModel != "" {
+			m.status = t.ID + ": retrying on " + t.RetryModel
+			m.refresh()
+			return m, func() tea.Msg { return retryTask(m.plans, m.shortID, t.ID) }, true
+		}
+	}
 	r, ok := m.selectedRun()
 	if key.Matches(msg, m.keys.StopRun) && ok && r.Running {
 		if _, can := m.plans.(TaskRuns); can {

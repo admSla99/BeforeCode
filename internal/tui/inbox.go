@@ -104,7 +104,8 @@ type inboxItem struct {
 	findings int
 	// merge is the pull request of a Merge line, 0 on other lines: enter
 	// opens its summary instead of the plan.
-	merge int
+	merge                 int
+	retryTask, retryModel string
 }
 
 // inboxSection is a section of the Inbox: its header and its lines, some
@@ -157,7 +158,9 @@ func (m Inbox) sections() []inboxSection {
 	}
 	for _, b := range w.Blocked {
 		line := fmt.Sprintf("Blocked   %s  %s  %s", m.th.short.Render(b.ShortID), b.Task, b.Note)
-		ready = append(ready, item("blocked "+b.ShortID+" "+b.Task, b.ShortID, "", line))
+		l := item("blocked "+b.ShortID+" "+b.Task, b.ShortID, "", line)
+		l.item.retryTask, l.item.retryModel = b.Task, m.data.Retries[b.ShortID][b.Task]
+		ready = append(ready, l)
 	}
 	for _, q := range w.Questions {
 		blocks := ""
@@ -320,6 +323,11 @@ func (m Inbox) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			return m, m.load
 		}
+	case taskRetriedMsg:
+		m.claiming, m.claimErr = "", msg.err
+		if msg.err == nil {
+			return m, m.load
+		}
 	case ackDoneMsg:
 		m.ackBusy, m.ackErr = "", msg.err
 		if msg.err == nil {
@@ -360,6 +368,11 @@ func (m Inbox) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		} else if ok {
 			cmd = func() tea.Msg { return openPlanMsg{it.shortID} }
+		}
+	case key.Matches(msg, m.keys.Retry) && m.claiming == "":
+		if it, ok := m.selected(); ok && it.retryModel != "" {
+			m.claiming = "retry of " + it.retryTask + " on " + it.retryModel
+			cmd = func() tea.Msg { return retryTask(m.plans, it.shortID, it.retryTask) }
 		}
 	case key.Matches(msg, m.keys.Claim) && m.claiming == "":
 		if it, ok := m.selected(); ok && it.task != "" {
@@ -441,6 +454,9 @@ func (m Inbox) ackPrompt() string {
 // updateKeys shows only the keys that act now.
 func (m *Inbox) updateKeys() {
 	it, ok := m.selected()
+	_, canRetry := m.plans.(TaskRetrier)
+	m.keys.Retry.SetEnabled(ok && canRetry && it.retryModel != "" && m.claiming == "")
+	m.keys.Retry.SetHelp("R", "retry on "+it.retryModel)
 	m.keys.Claim.SetEnabled(ok && it.task != "" && m.claiming == "")
 	m.keys.Acknowledge.SetEnabled(ok && it.check != "" && m.ackBusy == "")
 	m.keys.HideHint.SetEnabled(m.hint())

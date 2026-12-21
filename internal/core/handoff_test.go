@@ -59,3 +59,20 @@ func TestHandoffFile(t *testing.T) {
 		}
 	}
 }
+
+// Issue #252 AC-3: model is additive front matter, preserved by readers.
+func TestHandoffModel(t *testing.T) {
+	t.Parallel()
+	id := ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C9H")
+	h, err := core.ParseHandoff(id, []byte(strings.Replace(handoffFile, "agent: claude-code", "agent: claude-code\nmodel: sonnet", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Model != "sonnet" {
+		t.Fatalf("model = %q", h.Model)
+	}
+	again, err := core.ParseHandoff(id, core.EncodeHandoff(h))
+	if err != nil || again.Model != "sonnet" {
+		t.Fatalf("round trip = %+v, %v", again, err)
+	}
+}

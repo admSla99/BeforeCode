@@ -179,7 +179,15 @@ func (p *tuiPlans) Inbox(ctx context.Context) (tui.InboxData, error) {
 	if err != nil {
 		return tui.InboxData{}, err
 	}
-	return tui.InboxData{Me: me, Waiting: gatherWaiting(ctx, s, extraEnv(p.cmd), &p.merges, me, views), Work: gatherWork(ctx, s, me, views)}, nil
+	retries := map[string]map[string]string{}
+	for _, v := range views {
+		opts, err := retryOptions(ctx, p.cmd, s, v)
+		if err != nil {
+			return tui.InboxData{}, err
+		}
+		retries[v.ShortID] = opts
+	}
+	return tui.InboxData{Retries: retries, Me: me, Waiting: gatherWaiting(ctx, s, extraEnv(p.cmd), &p.merges, me, views), Work: gatherWork(ctx, s, me, views)}, nil
 }
 
 // MergeSummary reads the plan and what core.SummarizeMerge needs of it: its
@@ -313,6 +321,13 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	}
 	if d.Tasks, err = tuiTasks(ctx, s, v, actor); err != nil {
 		return tui.PlanDetail{}, err
+	}
+	opts, err := retryOptions(ctx, p.cmd, s, v)
+	if err != nil {
+		return tui.PlanDetail{}, err
+	}
+	for i := range d.Tasks {
+		d.Tasks[i].RetryModel = opts[d.Tasks[i].ID]
 	}
 	msgs, err := readMessages(ctx, s, v.ID)
 	if err != nil {

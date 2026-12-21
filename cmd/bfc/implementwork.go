@@ -41,8 +41,9 @@ type implementWork struct {
 	log *os.File
 	// end is the state the work on the plan ended in, with the line that
 	// says why.
-	end    string
-	endMsg string
+	end         string
+	endMsg      string
+	awaitsReply bool
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -90,6 +91,7 @@ func (w *implementWork) run() error {
 	w.stateMu = &sync.Mutex{}
 	type outcome struct {
 		task, end, message string
+		awaitsReply        bool
 		err                error
 	}
 	done := make(chan outcome, w.su.parallel)
@@ -157,11 +159,15 @@ func (w *implementWork) run() error {
 			if active >= w.su.parallel {
 				break
 			}
+			retry := t.State == core.TaskPaused && w.dir.retryPending(v.ShortID, t.ID)
+			if retry {
+				delete(attempted, t.ID)
+			}
 			if attempted[t.ID] || t.State == core.TaskCompleted || !core.DependenciesCompleted(v.Status, t.Task) {
 				continue
 			}
 			// A Blocked Task waits for its answer; the Tasks around it go on.
-			if len(blocked[t.ID]) > 0 {
+			if len(blocked[t.ID]) > 0 && !retry {
 				if !said[t.ID] {
 					said[t.ID] = true
 					w.say("%s is Blocked: %s", t.ID, awaitsAnswer(blocked[t.ID]))
@@ -191,6 +197,7 @@ func (w *implementWork) run() error {
 			active++
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
+			child.awaitsReply = false
 			taskCtx, cancelTask := context.WithCancelCause(w.ctx)
 			child.ctx = taskCtx
 			stopWatch := make(chan struct{})
@@ -219,7 +226,7 @@ func (w *implementWork) run() error {
 				cancelTask(nil)
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				child.stateMu.Unlock()
-				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e}
+				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply}
 			}(v, t, ours)
 		}
 		w.stateMu.Unlock()
@@ -242,15 +249,14 @@ func (w *implementWork) run() error {
 				if res.end != "" {
 					last = res
 				}
-				if res.end == runAsking {
+				if res.end == runAsking || res.awaitsReply {
 					asked[res.task] = true
 				}
 				waiting = false
 			case <-poll.C:
-				// A reply hands the plan to the runner that works it. Only a
-				// Blocked Task cares: a hand-over otherwise is the person
-				// pressing run again, and runRunner drops it when the plan ends.
-				if len(blocked) > 0 && slices.Contains(w.dir.queued(), w.su.plan.ShortID) {
+				// Replies and person-requested retries wake this scheduler;
+				// attempted still prevents an ordinary hand-over from rerunning work.
+				if (len(blocked) > 0 || w.dir.hasRetry(w.su.plan.ShortID)) && slices.Contains(w.dir.queued(), w.su.plan.ShortID) {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
@@ -369,6 +375,23 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		}
 		wt = store.TaskWorktree{Path: out.Path, ShortID: v.ShortID, Task: task, Branch: out.Branch}
 	}
+	if w.dir.retryPending(v.ShortID, task) {
+		if err := os.Rename(w.dir.retryPath(v.ShortID, task, true), w.dir.retryPath(v.ShortID, task, false)); err != nil {
+			return true, err
+		}
+		rec.Session = ""
+		resuming = false
+	}
+	m, err := w.dir.readModel(v.ShortID, task, false)
+	if err != nil {
+		return true, err
+	}
+	if rec.Model == "" {
+		rec.Model = w.su.model
+	}
+	if m.Model != "" {
+		rec.Model = m.Model
+	}
 	rec.Worktree = wt.Path
 	if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
 		return true, err
@@ -376,6 +399,8 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	w.say("%s works in %s on %s", task, osPath(wt.Path), wt.Branch)
 
 	st := w.su.sessionTask(task, wt.Path)
+	st.Model = rec.Model
+	st.Env = append(st.Env, sessionModelEnv+"="+rec.Model)
 	var result string
 	var sessErr error
 	started := false
@@ -412,6 +437,21 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	switch state := after.Status.Tasks[task].State; state {
 	case core.TaskPaused:
 		w.dir.dropRecord(v.ShortID, task)
+		hs, err := readHandoffs(w.ctx, w.s, v.ID)
+		if err != nil {
+			return true, err
+		}
+		msgs, err := readMessages(w.ctx, w.s, v.ID)
+		if err != nil {
+			return true, err
+		}
+		for _, h := range hs {
+			if h.ID.String() == after.Status.Tasks[task].Handoff {
+				// An answer can arrive between the Handoff and this read;
+				// the scheduler must reconsider it even if it is already answered.
+				w.awaitsReply = len(core.TaskQuestions(task, []core.Handoff{h}, msgs)) > 0
+			}
+		}
 		blocked, err := w.blocked(after)
 		if err != nil {
 			return true, err

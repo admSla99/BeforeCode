@@ -50,7 +50,7 @@ detached from the terminal. Each Task's output goes to
 		},
 	}
 	cmd.Flags().BoolVar(&background, "background", false, "start the runner detached from the terminal and return at once")
-	cmd.AddCommand(newRunStopCmd(), newRunStatusCmd())
+	cmd.AddCommand(newRunStopCmd(), newRunStatusCmd(), newRunRetryCmd())
 	return cmd
 }
 
@@ -220,15 +220,18 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 
 // answeredWhileEnding says whether a plan's run ended with Tasks Blocked and
 // the plan was handed to the runner again after its last look at them: a
-// reply that landed as the run ended. The plan is worked once more, so that
-// the answer is not lost; any other hand-over of a worked plan is dropped,
+// reply or retry that landed as the run ended. The plan is worked once more,
+// so that the request is not lost; other hand-overs of a worked plan are dropped,
 // as a person pressing run again on a plan the runner just reported on.
 func answeredWhileEnding(d runDir, short string) bool {
 	if !slices.Contains(d.queued(), short) {
 		return false
 	}
 	st, ok := d.readState(short)
-	return ok && st.State == runAsking
+	if ok && st.State == runAsking {
+		return true
+	}
+	return d.hasRetry(short)
 }
 
 // stopPoll is how often the runner looks for a stop request.

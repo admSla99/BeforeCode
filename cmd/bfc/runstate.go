@@ -282,6 +282,7 @@ type taskRecord struct {
 	// Event is the ID of the Claim the runner made. A record outlives a
 	// Claim released by hand, so it vouches only for the Claim it names;
 	// it is empty between the write before the Claim and learning the Claim.
+	Model    string    `json:"model,omitempty"`
 	Event    string    `json:"event,omitempty"`
 	Session  string    `json:"session,omitempty"`
 	Worktree string    `json:"worktree"`

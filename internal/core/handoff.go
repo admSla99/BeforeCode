@@ -19,6 +19,7 @@ type Handoff struct {
 	Author Person
 	At     time.Time
 	Agent  string
+	Model  string
 	Task   string
 	Done   bool
 	Note   string // Markdown
@@ -36,6 +37,7 @@ type handoffFile struct {
 	Author   Person    `yaml:"author"`
 	At       time.Time `yaml:"at"`
 	Agent    string    `yaml:"agent,omitempty"`
+	Model    string    `yaml:"model,omitempty"`
 	Task     string    `yaml:"task"`
 	Done     bool      `yaml:"done"`
 	Evidence `yaml:",inline"`
@@ -47,7 +49,7 @@ func EncodeHandoff(h Handoff) []byte {
 	b.WriteString("---\n")
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
-	err := enc.Encode(handoffFile{Author: h.Author, At: h.At.UTC().Truncate(time.Second), Agent: h.Agent, Task: h.Task, Done: h.Done, Evidence: h.Evidence})
+	err := enc.Encode(handoffFile{Author: h.Author, At: h.At.UTC().Truncate(time.Second), Agent: h.Agent, Model: h.Model, Task: h.Task, Done: h.Done, Evidence: h.Evidence})
 	if err != nil {
 		panic(err) // plain strings and a bool always encode
 	}
@@ -78,5 +80,5 @@ func ParseHandoff(id ulid.ULID, data []byte) (Handoff, error) {
 	case note == "":
 		return fail(errors.New("the note is empty"))
 	}
-	return Handoff{ID: id, Author: f.Author, At: f.At, Agent: f.Agent, Task: f.Task, Done: f.Done, Note: note, Evidence: f.Evidence}, nil
+	return Handoff{ID: id, Author: f.Author, At: f.At, Agent: f.Agent, Model: f.Model, Task: f.Task, Done: f.Done, Note: note, Evidence: f.Evidence}, nil
 }
