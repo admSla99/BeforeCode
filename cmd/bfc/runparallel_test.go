@@ -284,7 +284,9 @@ func TestRunParallelSessionHandoffs(t *testing.T) {
 		case <-arrived:
 		case <-ctx.Done():
 			close(release)
-			<-done
+			if err := <-done; err != nil {
+				t.Logf("runner after timeout: %v", err)
+			}
 			t.Fatal("sessions did not overlap")
 		}
 	}
