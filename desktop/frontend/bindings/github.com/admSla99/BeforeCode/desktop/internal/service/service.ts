@@ -24,6 +24,17 @@ export function Answer(dir: string, plan: string, question: string): $Cancellabl
 }
 
 /**
+ * AnswerQuestion records the developer's answer to the Question with this
+ * ULID, an option or their own words, with bfc reply --verbatim: the words
+ * are the person's even when the app runs inside an agent's environment, so
+ * a Grill counts them as the answer. A sync and a First mate wake follow:
+ * the last answer of a Grill round is what it waits on to ask the next.
+ */
+export function AnswerQuestion(dir: string, messageID: string, body: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(3855548825, dir, messageID, body);
+}
+
+/**
  * Answering is the Question Claude is answering on the plan, or "".
  */
 export function Answering(plan: string): $CancellablePromise<string> {
@@ -158,6 +169,15 @@ export function SendToFirstmate(dir: string, message: string): $CancellablePromi
  */
 export function SetFocused(focused: boolean): $CancellablePromise<void> {
     return $Call.ByID(523512410, focused);
+}
+
+/**
+ * SkipQuestion skips the Grill Question with this ULID with bfc reply
+ * --skip (ADR 0019); bfc refuses any other Question. A sync and a First mate
+ * wake follow, as after an answer.
+ */
+export function SkipQuestion(dir: string, messageID: string): $CancellablePromise<$models.Message> {
+    return $Call.ByID(220637856, dir, messageID);
 }
 
 /**

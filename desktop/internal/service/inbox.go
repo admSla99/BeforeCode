@@ -2,15 +2,20 @@ package service
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
 )
 
-// InboxData is the read-only Inbox reported by bfc inbox --json.
+// InboxData is the Inbox reported by bfc inbox --json.
 type InboxData struct {
-	Identity  Person          `json:"identity"`
-	Findings  []InboxFinding  `json:"findings"`
-	Reviews   []InboxPlan     `json:"reviews"`
+	Identity Person         `json:"identity"`
+	Findings []InboxFinding `json:"findings"`
+	Reviews  []InboxPlan    `json:"reviews"`
+	// Submits are the drafts that wait only for the developer to submit
+	// them (#265).
+	Submits   []InboxPlan     `json:"submits"`
 	Merges    []InboxMerge    `json:"merges"`
 	Questions []InboxQuestion `json:"questions"`
 	Work      InboxWork       `json:"work"`
@@ -39,6 +44,11 @@ type InboxQuestion struct {
 	To     []string `json:"to"`
 	Ref    string   `json:"ref"`
 	Body   string   `json:"body"`
+	// Options are the likely answers and Recommended the one the asker
+	// recommends, "" when none; Grill says it may be skipped (#265).
+	Options     []string `json:"options"`
+	Recommended string   `json:"recommended"`
+	Grill       bool     `json:"grill"`
 }
 type InboxTask struct {
 	ID     string  `json:"id"`
@@ -73,4 +83,23 @@ type InboxWork struct {
 // Inbox reads the chosen clone through bfc; task and waiting rules stay in core.
 func (s *Service) Inbox(dir string) (InboxData, error) {
 	return bfccli.JSON[InboxData](context.Background(), s.bfc, dir, "inbox", "--json")
+}
+
+// AnswerQuestion records the developer's answer to the Question with this
+// ULID, an option or their own words, with bfc reply --verbatim: the words
+// are the person's even when the app runs inside an agent's environment, so
+// a Grill counts them as the answer. A sync and a First mate wake follow:
+// the last answer of a Grill round is what it waits on to ask the next.
+func (s *Service) AnswerQuestion(dir, messageID, body string) (Message, error) {
+	if strings.TrimSpace(body) == "" {
+		return Message{}, errors.New("give the answer")
+	}
+	return s.write(dir, []string{"reply", messageID, "--verbatim", "-m", body, "--json"}, true)
+}
+
+// SkipQuestion skips the Grill Question with this ULID with bfc reply
+// --skip (ADR 0019); bfc refuses any other Question. A sync and a First mate
+// wake follow, as after an answer.
+func (s *Service) SkipQuestion(dir, messageID string) (Message, error) {
+	return s.write(dir, []string{"reply", messageID, "--skip", "--json"}, true)
 }

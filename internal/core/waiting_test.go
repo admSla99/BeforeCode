@@ -94,3 +94,64 @@ func TestWaitingOnNamesTheTaskAQuestionBlocks(t *testing.T) {
 		t.Errorf("a Question no Handoff names blocks %v, want nothing", got)
 	}
 }
+
+// Issue #265 AC-2: a draft the person wrote waits for them to submit it once
+// its Grill is finished (no open Question to them) and its plan.md passes
+// CheckSubmit; a template plan.md, which the caller leaves nil, does not.
+func TestWaitingOnListsDraftsReadyToSubmit(t *testing.T) {
+	t.Parallel()
+	toAda := Message{ID: msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C40"), Author: ben, Agent: "claude-code", To: []string{"ada@example.com"}, Body: "Per user or per repo?"}
+	toAI := Message{ID: msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C41"), Author: ada, To: []string{AI}, Body: "Is it cached?"}
+	draft := func(short string, author Person, plan string, msgs ...Message) PlanWork {
+		pw := PlanWork{ShortID: short, Title: short, Status: Status{ShortID: short, State: StateDraft, Author: author}, Messages: msgs}
+		if plan != "" {
+			pw.Plan = []byte(plan)
+		}
+		return pw
+	}
+	plans := []PlanWork{
+		draft("bfc-aaaa", ada, goodPlan),
+		// A Question to someone else does not hold the Grill.
+		draft("bfc-bbbb", ada, goodPlan, toAI),
+		draft("bfc-cccc", ada, goodPlan, toAda),
+		draft("bfc-dddd", ada, ""),
+		draft("bfc-eeee", ada, "## Tasks\n\n- T-1: Do it.\n"),
+		draft("bfc-ffff", jana, goodPlan),
+	}
+
+	w := WaitingOn(ada, plans)
+
+	var got []string
+	for _, r := range w.Submits {
+		got = append(got, r.ShortID)
+	}
+	if len(got) != 2 || got[0] != "bfc-aaaa" || got[1] != "bfc-bbbb" {
+		t.Errorf("submits = %v, want bfc-aaaa and bfc-bbbb", got)
+	}
+	if len(w.Questions) != 1 || !w.Questions[0].Grill {
+		t.Errorf("the agent's Question to the author is a Grill Question: %+v", w.Questions)
+	}
+	if !WaitingOn(ada, plans[3:5]).Empty() {
+		t.Errorf("a draft without a valid plan.md waits on nobody")
+	}
+}
+
+// Issue #265 AC-1: only a Question an agent asked the plan author is a Grill
+// Question, which the Inbox offers to skip.
+func TestWaitingQuestionSaysWhetherItIsOfTheGrill(t *testing.T) {
+	t.Parallel()
+	pl := PlanWork{ShortID: "bfc-aaaa", Status: Status{State: StateDraft, Author: ada}, Messages: []Message{
+		{ID: msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C40"), Author: ben, To: []string{"ada@example.com"}, Body: "From a person"},
+		{ID: msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C41"), Author: ben, Agent: "claude-code", To: []string{"ada@example.com"}, Body: "From the Grill"},
+	}}
+	w := WaitingOn(ada, []PlanWork{pl})
+	if len(w.Questions) != 2 || w.Questions[0].Grill || !w.Questions[1].Grill {
+		t.Errorf("questions = %+v", w.Questions)
+	}
+	other := PlanWork{ShortID: "bfc-bbbb", Status: Status{State: StateInReview, Author: jana}, Messages: []Message{
+		{ID: msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C42"), Author: jana, Agent: "claude-code", To: []string{"ada@example.com"}, Body: "Asked a reviewer"},
+	}}
+	if w := WaitingOn(ada, []PlanWork{other}); len(w.Questions) != 1 || w.Questions[0].Grill {
+		t.Errorf("an agent's Question to someone not the author is no Grill Question: %+v", w.Questions)
+	}
+}

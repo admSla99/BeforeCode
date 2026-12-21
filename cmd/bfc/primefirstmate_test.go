@@ -227,3 +227,20 @@ func TestPrimeFirstmateRefusesAnArgument(t *testing.T) {
 		t.Error("an argument was accepted")
 	}
 }
+
+// #261 AC-1 with #265: when the Inbox does not fit, a Submit item is left
+// out like any other item; the longest list loses its last item first.
+func TestInboxBlockDropsSubmitItems(t *testing.T) {
+	t.Parallel()
+	in := inboxJSON{Submits: []inboxPlanJSON{{ShortID: "bfc-0001"}, {ShortID: "bfc-0002"}}, Reviews: []inboxPlanJSON{{ShortID: "bfc-0003"}}}
+	if !in.dropLast() || len(in.Submits) != 1 || in.Submits[0].ShortID != "bfc-0001" || len(in.Reviews) != 1 {
+		t.Fatalf("after one drop: submits %+v, reviews %+v", in.Submits, in.Reviews)
+	}
+	second, third := in.dropLast(), in.dropLast()
+	if !second || !third || len(in.Submits)+len(in.Reviews) != 0 {
+		t.Fatalf("every item drops: submits %+v, reviews %+v", in.Submits, in.Reviews)
+	}
+	if in.dropLast() {
+		t.Error("an empty Inbox reported a drop")
+	}
+}

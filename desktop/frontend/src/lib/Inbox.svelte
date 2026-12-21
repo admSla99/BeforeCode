@@ -2,10 +2,19 @@
   import type { InboxData, InboxTask } from "./api";
   import FirstmateBox from "./FirstmateBox.svelte";
   import type { Exchange } from "./firstmate";
-  // firstmate is the First mate's text box and its last exchange; without
-  // it the Inbox only lists.
-  let { inbox, onopen, firstmate }: { inbox: InboxData; onopen: (id: string) => void; firstmate?: { exchanges: Exchange[]; onsend: (text: string) => Promise<void>; onstop: () => Promise<void> } } = $props();
-  const readyCount = $derived((inbox.findings?.length ?? 0) + (inbox.reviews?.length ?? 0) + (inbox.merges?.length ?? 0) + (inbox.questions?.length ?? 0));
+  import QuestionItem from "./QuestionItem.svelte";
+  import SubmitItem from "./SubmitItem.svelte";
+  import type { Decide } from "./decide";
+  // firstmate is the First mate's text box and its last exchange; decide
+  // records answers and takes Submit and Approve (#265). Without them the
+  // Inbox only lists.
+  let { inbox, onopen, firstmate, decide }: { inbox: InboxData; onopen: (id: string) => void; firstmate?: { exchanges: Exchange[]; onsend: (text: string) => Promise<void>; onstop: () => Promise<void> }; decide?: Decide } = $props();
+  // A draft submitted from its Submit item stays that item while it is in
+  // review and the developer may approve it (Self-approval): it then
+  // offers Approve, instead of moving to a Review line.
+  const submitted = $derived(decide ? (inbox.reviews ?? []).filter(r => decide.submitted.includes(r.short_id)) : []);
+  const reviews = $derived((inbox.reviews ?? []).filter(r => !submitted.includes(r)));
+  const readyCount = $derived((inbox.findings?.length ?? 0) + (inbox.reviews?.length ?? 0) + (inbox.submits?.length ?? 0) + (inbox.merges?.length ?? 0) + (inbox.questions?.length ?? 0));
   function holder(task: InboxTask): string {
     const p = task.holder;
     const name = p?.email.toLowerCase() === inbox.identity.email.toLowerCase() ? "you" : p?.name || p?.email || "";
@@ -19,14 +28,30 @@
   {#each inbox.findings as f}
     <button class="line" onclick={() => onopen(f.short_id)}><span class="kind">Finding</span><span class="mono">{f.short_id}</span><span>PR #{f.pr} · {f.criterion ? `${f.criterion} is not met` : `out of scope: ${f.out_of_scope}`} · {f.title}</span></button>
   {/each}
-  {#each inbox.reviews as r}
+  {#each reviews as r}
     <button class="line" onclick={() => onopen(r.short_id)}><span class="kind">Review</span><span class="mono">{r.short_id}</span><span>{r.title}</span></button>
   {/each}
+  {#if decide}
+    {#each inbox.submits ?? [] as p (p.short_id)}
+      <SubmitItem plan={p} inReview={false} {onopen} onsubmit={decide.submit} onapprove={decide.approve} />
+    {/each}
+    {#each submitted as p (p.short_id)}
+      <SubmitItem plan={p} inReview={true} {onopen} onsubmit={decide.submit} onapprove={decide.approve} />
+    {/each}
+  {:else}
+    {#each inbox.submits ?? [] as p}
+      <button class="line" onclick={() => onopen(p.short_id)}><span class="kind">Submit</span><span class="mono">{p.short_id}</span><span>{p.title}</span></button>
+    {/each}
+  {/if}
   {#each inbox.merges as m}
     <button class="line" onclick={() => onopen(m.short_id)}><span class="kind">Merge</span><span class="mono">{m.short_id}</span><span>PR #{m.pr} · {m.title}</span></button>
   {/each}
-  {#each inbox.questions as q}
-    <button class="line" onclick={() => onopen(q.short_id)}><span class="kind">Question</span><span class="mono">{q.short_id}</span><span>{q.body.split("\n")[0]} · {q.title}</span></button>
+  {#each inbox.questions as q (q.id)}
+    {#if decide}
+      <QuestionItem question={q} {onopen} onanswer={decide.answer} onskip={decide.skip} />
+    {:else}
+      <button class="line" onclick={() => onopen(q.short_id)}><span class="kind">Question</span><span class="mono">{q.short_id}</span><span>{q.body.split("\n")[0]} · {q.title}</span></button>
+    {/if}
   {/each}
 </section>
 <section aria-labelledby="your-work">

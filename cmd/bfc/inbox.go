@@ -21,7 +21,7 @@ func newInboxCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "inbox",
-		Short: "List what waits on you: Findings, reviews, merges, Blocked Tasks and Questions",
+		Short: "List what waits on you: Findings, reviews, submits, merges, Blocked Tasks and Questions",
 		Long: `List what waits on the git author of this clone, as the TUI's Inbox and
 Prime's Waiting on you do: the Findings of plan checks on your plans that are
 not acknowledged, the plans in review you may approve now, the open
@@ -29,7 +29,9 @@ Questions addressed to you, the plans of yours that wait only for the
 merge of their open pull request (every Task completed and the last Change
 review passed), which it reads with gh, and the Blocked Tasks: Paused Tasks
 that wait for your answer or that an agent stopped on a failure, each with
-the first line of its Handoff. A Task an agent is working on never waits. It reads only this clone; bfc pull
+the first line of its Handoff, and your drafts that wait only for you to
+submit them: no open Question to you and a plan.md that is written and
+valid. A Task an agent is working on never waits. It reads only this clone; bfc pull
 brings what others wrote.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -78,6 +80,7 @@ func loadWaiting(ctx context.Context, s *store.Store, env []string, prs *mergeCa
 func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *mergeCache, me core.Person, views []index.Plan) core.Waiting {
 	var work []core.PlanWork
 	var maybe []int // indexes in work of plans that may be ready to merge
+	var tpl *[]byte // the plan.md template, read for the first draft of mine
 	for _, v := range views {
 		if !core.Waits(v.Status.State) {
 			continue
@@ -94,6 +97,9 @@ func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *merge
 		if pw.Handoffs, err = pausedHandoffs(ctx, s, v); err != nil {
 			continue
 		}
+		if v.Status.State == core.StateDraft && strings.EqualFold(v.Status.Author.Email, me.Email) {
+			pw.Plan = writtenPlan(ctx, s, v, &tpl)
+		}
 		if mergeCandidate(ctx, s, me, v, &pw) {
 			maybe = append(maybe, len(work))
 		}
@@ -107,6 +113,28 @@ func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *merge
 		}
 	}
 	return core.WaitingOn(me, work)
+}
+
+// writtenPlan returns the plan.md of v, or nil while there is none or it
+// is still the plan.md template (read once into *tpl), so that
+// core.ReadyToSubmit does not offer to submit a plan nobody wrote. A
+// plan.md that cannot be read is nil too.
+func writtenPlan(ctx context.Context, s *store.Store, v index.Plan, tpl **[]byte) []byte {
+	doc := v.Plan
+	if doc == nil {
+		var err error
+		if doc, err = s.Read(ctx, core.PlanDir(v.ID)+"/plan.md"); err != nil {
+			return nil
+		}
+	}
+	if *tpl == nil {
+		t, _ := readTemplate(s.Root(), planTemplate) // none: nothing is the template
+		*tpl = &t
+	}
+	if len(**tpl) > 0 && sameText(doc, **tpl) {
+		return nil
+	}
+	return doc
 }
 
 // mergeCandidate reads the plan.md and the Change reviews of v into pw and
@@ -205,6 +233,12 @@ func printInbox(w io.Writer, in core.Waiting) error {
 			fmt.Fprintf(&b, "  %s  %s\n", r.ShortID, r.Title)
 		}
 	}
+	if len(in.Submits) > 0 {
+		section("Submits", len(in.Submits))
+		for _, r := range in.Submits {
+			fmt.Fprintf(&b, "  %s  %s\n", r.ShortID, r.Title)
+		}
+	}
 	if len(in.Merges) > 0 {
 		section("Merges", len(in.Merges))
 		for _, m := range in.Merges {
@@ -237,9 +271,12 @@ func blocksSuffix(tasks []string) string {
 
 // inboxJSON is the --json shape of bfc inbox, documented in docs/design.md.
 type inboxJSON struct {
-	Identity  core.Person         `json:"identity"`
-	Findings  []inboxFindingJSON  `json:"findings"`
-	Reviews   []inboxPlanJSON     `json:"reviews"`
+	Identity core.Person        `json:"identity"`
+	Findings []inboxFindingJSON `json:"findings"`
+	Reviews  []inboxPlanJSON    `json:"reviews"`
+	// Submits are the drafts that wait only for their author to submit
+	// them (core.ReadyToSubmit, #265).
+	Submits   []inboxPlanJSON     `json:"submits"`
 	Questions []inboxQuestionJSON `json:"questions"`
 	Merges    []inboxMergeJSON    `json:"merges"`
 	// Blocked are the Paused Tasks that wait on a person (#235).
@@ -288,6 +325,12 @@ type inboxQuestionJSON struct {
 	// Blocks lists the Blocked Tasks that wait for the answer (#224); it
 	// is always an array.
 	Blocks []string `json:"blocks"`
+	// Options and Recommended are as bfc ask --option and --recommend gave
+	// them (#265); Options is always an array. Grill says that bfc reply
+	// --skip may skip it.
+	Options     []string `json:"options"`
+	Recommended string   `json:"recommended,omitempty"`
+	Grill       bool     `json:"grill"`
 }
 
 func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
@@ -297,7 +340,7 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 // newInboxJSON is the --json shape of what waits on me.
 func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 	out := inboxJSON{
-		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{}, Blocked: []inboxBlockedJSON{},
+		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Submits: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{}, Blocked: []inboxBlockedJSON{},
 	}
 	for _, f := range in.Findings {
 		out.Findings = append(out.Findings, inboxFindingJSON{
@@ -307,6 +350,9 @@ func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 	}
 	for _, r := range in.Reviews {
 		out.Reviews = append(out.Reviews, toInboxPlanJSON(r))
+	}
+	for _, r := range in.Submits {
+		out.Submits = append(out.Submits, toInboxPlanJSON(r))
 	}
 	for _, m := range in.Merges {
 		out.Merges = append(out.Merges, inboxMergeJSON{inboxPlanJSON: toInboxPlanJSON(m.PlanRef), PR: m.PR})
@@ -319,6 +365,7 @@ func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 		out.Questions = append(out.Questions, inboxQuestionJSON{
 			inboxPlanJSON: toInboxPlanJSON(q.PlanRef), ID: m.ID.String(), Author: m.Author,
 			At: m.At.UTC().Format(time.RFC3339), To: m.To, Ref: m.Ref, Body: m.Body, Blocks: append([]string{}, q.Blocks...),
+			Options: append([]string{}, m.Options...), Recommended: m.Recommended, Grill: q.Grill,
 		})
 	}
 	return out

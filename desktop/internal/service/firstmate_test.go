@@ -321,6 +321,10 @@ func TestWakeAfterOwnWrites(t *testing.T) {
 		"reply":   func(s *Service, repo string) error { _, err := s.Reply(repo, "01Q", nil, "Yes."); return err },
 		"submit":  func(s *Service, repo string) error { _, err := s.Submit(repo, "bfc-1aaa"); return err },
 		"approve": func(s *Service, repo string) error { _, err := s.Approve(repo, "bfc-1aaa", ""); return err },
+		// #265 AC-3: answering or skipping in the Inbox wakes it, so the
+		// next Grill round starts without another message.
+		"answer": func(s *Service, repo string) error { _, err := s.AnswerQuestion(repo, "01Q", "Per user"); return err },
+		"skip":   func(s *Service, repo string) error { _, err := s.SkipQuestion(repo, "01Q"); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

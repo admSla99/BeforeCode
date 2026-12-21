@@ -312,7 +312,7 @@ func inboxBlock(in inboxJSON, cut int) string {
 // dropLast removes the last item of the longest list and reports whether
 // there was one.
 func (in *inboxJSON) dropLast() bool {
-	lens := []int{len(in.Findings), len(in.Reviews), len(in.Questions), len(in.Merges), len(in.Blocked), len(in.Work.Yours), len(in.Work.Ready), len(in.Work.Paused)}
+	lens := []int{len(in.Findings), len(in.Reviews), len(in.Questions), len(in.Merges), len(in.Blocked), len(in.Work.Yours), len(in.Work.Ready), len(in.Work.Paused), len(in.Submits)}
 	switch i := slices.Index(lens, slices.Max(lens)); {
 	case lens[i] == 0:
 		return false
@@ -330,8 +330,10 @@ func (in *inboxJSON) dropLast() bool {
 		in.Work.Yours = in.Work.Yours[:lens[5]-1]
 	case i == 6:
 		in.Work.Ready = in.Work.Ready[:lens[6]-1]
-	default:
+	case i == 7:
 		in.Work.Paused = in.Work.Paused[:lens[7]-1]
+	default:
+		in.Submits = in.Submits[:lens[8]-1]
 	}
 	return true
 }

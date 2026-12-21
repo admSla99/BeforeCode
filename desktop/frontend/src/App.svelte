@@ -3,6 +3,7 @@
   import { Events } from "@wailsio/runtime";
   import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult, type InboxData, type FirstmateEvent, type FirstmateTurn } from "./lib/api";
   import { applyFirstmate, type Exchange } from "./lib/firstmate";
+  import type { Decide } from "./lib/decide";
   import Conversation from "./lib/Conversation.svelte";
   import { syncText } from "./lib/sync";
   import { applyTurn, type ClaudeActions, type Turn } from "./lib/claude";
@@ -70,6 +71,25 @@
     get exchanges() { return exchanges; },
     onsend: async (text: string) => { await Service.SendToFirstmate(repository, text); },
     onstop: async () => { await Service.StopFirstmate(); },
+  };
+
+  // The Inbox decides its own items (#265); each write reloads the Inbox
+  // either way, so an item follows the plan's new state, and the service
+  // wakes the First mate after it.
+  let submitted: string[] = $state([]);
+  async function thenReload(f: () => Promise<unknown>) {
+    try {
+      await f();
+    } finally {
+      await reload();
+    }
+  }
+  const decide: Decide = {
+    get submitted() { return submitted; },
+    answer: (id, body) => thenReload(() => Service.AnswerQuestion(repository, id, body)),
+    skip: (id) => thenReload(() => Service.SkipQuestion(repository, id)),
+    submit: (id) => thenReload(async () => { await Service.Submit(repository, id); submitted = [...submitted, id]; }),
+    approve: (id) => thenReload(() => Service.Approve(repository, id, "")),
   };
 
   let turn: Turn | null = $state(null);
@@ -140,6 +160,7 @@
     inbox = null;
     exchanges = [];
     conversation = [];
+    submitted = [];
     tab = "inbox";
     error = "";
     loading = true;
@@ -223,7 +244,7 @@
     <p class="muted">Loading repository…</p>
   {:else if plans}
     {#if tab === "inbox" && inbox}
-      <Inbox {inbox} onopen={openPlan} {firstmate} />
+      <Inbox {inbox} onopen={openPlan} {firstmate} {decide} />
     {:else if tab === "conversation"}
       <Conversation turns={conversation} />
     {:else}

@@ -13,6 +13,9 @@ import (
 // pull request (PullRequestChecks); for WorkOf also its labels and plan.md.
 // Handoffs are the Handoffs of its Paused Tasks, which WorkOf reads for the
 // first line of each and WaitingOn for the Questions a Blocked Task waits on.
+// For a draft, WaitingOn reads Plan to tell whether it is ready to submit;
+// the caller leaves it nil while plan.md is still the template, which only
+// the caller can read.
 type PlanWork struct {
 	ID       ulid.ULID
 	ShortID  string
@@ -44,11 +47,14 @@ type WaitingFinding struct {
 
 // WaitingQuestion is an open Question addressed to the person. Blocks lists
 // the Blocked Tasks that wait for its answer (BlockedTasks), in Task ID
-// order; it is empty for a Question that blocks no Task.
+// order; it is empty for a Question that blocks no Task. Grill says it is a
+// Question of the plan's Grill (IsGrillQuestion), the only kind a person may
+// skip (CheckSkip).
 type WaitingQuestion struct {
 	PlanRef
 	Message Message
 	Blocks  []string
+	Grill   bool
 }
 
 // WaitingBlocked is a Blocked Task of the person (BlockedItems): the Task, its
@@ -74,11 +80,24 @@ type Waiting struct {
 	Merges []WaitingMerge
 	// Blocked are the Paused Tasks that wait on a person (BlockedItems).
 	Blocked []WaitingBlocked
+	// Submits are the drafts the person wrote that wait only for them to
+	// submit (ReadyToSubmit, #265).
+	Submits []PlanRef
 }
 
 // Empty reports whether nothing waits.
 func (w Waiting) Empty() bool {
-	return len(w.Findings) == 0 && len(w.Reviews) == 0 && len(w.Questions) == 0 && len(w.Merges) == 0 && len(w.Blocked) == 0
+	return len(w.Findings) == 0 && len(w.Reviews) == 0 && len(w.Questions) == 0 && len(w.Merges) == 0 && len(w.Blocked) == 0 && len(w.Submits) == 0
+}
+
+// ReadyToSubmit reports whether the draft pl waits only for p to submit it:
+// p wrote it, no open Question among open is addressed to p, so the Grill is
+// finished, and its plan.md passes CheckSubmit. A Plan left nil, as the
+// caller does while plan.md is the template, is not ready.
+func ReadyToSubmit(p Person, pl PlanWork, open []Message) bool {
+	return pl.Status.State == StateDraft &&
+		!slices.ContainsFunc(open, func(q Message) bool { return toPerson(q, p) }) &&
+		CheckSubmit(pl.Status, p, pl.Plan) == nil
 }
 
 // Waits reports whether something on a plan in state st can wait on
@@ -92,11 +111,12 @@ func Waits(st State) bool {
 // review p may approve now (no open Question keeps them from it), and the
 // open Questions addressed to p, and the plans p wrote that wait only for
 // the merge of their pull request (MergeReady), and the Blocked Tasks of
-// their plans (BlockedItems). A Task being worked on (claimed) never waits
+// their plans (BlockedItems), and the drafts p wrote that wait only for p to
+// submit them (ReadyToSubmit). A Task being worked on (claimed) never waits
 // on anyone: it shows in WorkOf under Now. Nothing waits on a plan that is final
 // (closed or done) or invalid (see Waits).
 func WaitingOn(p Person, plans []PlanWork) Waiting {
-	w := Waiting{Findings: []WaitingFinding{}, Reviews: []PlanRef{}, Questions: []WaitingQuestion{}, Merges: []WaitingMerge{}, Blocked: []WaitingBlocked{}}
+	w := Waiting{Findings: []WaitingFinding{}, Reviews: []PlanRef{}, Questions: []WaitingQuestion{}, Merges: []WaitingMerge{}, Blocked: []WaitingBlocked{}, Submits: []PlanRef{}}
 	for _, pl := range plans {
 		if !Waits(pl.Status.State) {
 			continue
@@ -116,11 +136,14 @@ func WaitingOn(p Person, plans []PlanWork) Waiting {
 		if pl.Status.State == StateInReview && CheckApprove(pl.Status, p) == nil && CheckOpenQuestions(pl.Status, open) == nil {
 			w.Reviews = append(w.Reviews, ref)
 		}
+		if ReadyToSubmit(p, pl, open) {
+			w.Submits = append(w.Submits, ref)
+		}
 		blocked := BlockedTasks(pl.Status, pl.Handoffs, pl.Messages)
 		w.Blocked = append(w.Blocked, BlockedItems(p, ref, pl, blocked)...)
 		for _, q := range open {
 			if toPerson(q, p) {
-				w.Questions = append(w.Questions, WaitingQuestion{ref, q, blocking(blocked, q)})
+				w.Questions = append(w.Questions, WaitingQuestion{ref, q, blocking(blocked, q), IsGrillQuestion(q, pl.Status.Author.Email)})
 			}
 		}
 	}
