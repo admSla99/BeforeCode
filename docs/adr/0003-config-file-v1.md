@@ -166,3 +166,15 @@ An optional `gate` section configures the shell gate of the sessions `bfc` start
 - The section is allowed only in version 9; in an older file it is an error that names version 9.
 - `bfc init` writes version 9 and no `gate` section, so a new repository behaves as the default list says.
 - A version 8 binary stops on a version 9 file with "update bfc".
+
+## Version 10 (2026-12-21, issue #232)
+
+An optional `rigor` key sets the default rigor of the plans of the repository (ADR 0046).
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `rigor` | `quick`, `default` or `careful`, optional | The level of a plan whose `intent.md` sets none. Missing means `default`. Any other value, an empty one included, is an error that names the three levels. |
+
+- The key is allowed only in version 10; in an older file it is an error that names version 10.
+- `bfc init` writes version 10 and no `rigor` key, so a new repository behaves as `default`.
+- A version 9 binary stops on a version 10 file with "update bfc".

@@ -118,6 +118,7 @@ labels: [payments, backend]
 
 - **`title`**: required, one non-empty line. It is the plan's title everywhere.
 - **`labels`**: optional list of lower-case words made of `a-z`, `0-9` and `-`.
+- **`rigor`**: optional, `quick`, `default` or `careful`: the plan's own level (ADR 0046). Any other value makes the Intent invalid.
 - The four sections are expected but not enforced. The Intent is a free-form human document.
 
 ## 6. `plan.md`

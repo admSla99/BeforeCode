@@ -912,6 +912,9 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 func (m PlanDetailScreen) statusBar() string {
 	d := m.detail
 	parts := []string{string(d.State)}
+	if d.Rigor != "" {
+		parts = append(parts, "rigor: "+d.Rigor)
+	}
 	if d.State == core.StateInProgress && len(d.Tasks) > 0 {
 		completed := 0
 		for _, t := range d.Tasks {
