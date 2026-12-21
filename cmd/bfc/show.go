@@ -63,6 +63,7 @@ Questions and every Message.`,
 				return err
 			}
 			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
+			rigor := rigorOf(s, v)
 			if asJSON {
 				viewer, err := currentUser(cmd.Context(), s)
 				if err != nil {
@@ -72,9 +73,9 @@ Questions and every Message.`,
 				if err != nil {
 					return err
 				}
-				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, reviews, merges)
+				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, reviews, merges, rigor)
 			}
-			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, reviews, merges)
+			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, reviews, merges, rigor)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
@@ -85,7 +86,11 @@ Questions and every Message.`,
 // the shape of bfc list --json and the plan's contents.
 type showJSON struct {
 	planJSON
-	Approvers          []string      `json:"approvers"`
+	Approvers []string `json:"approvers"`
+	// Rigor is the level the plan works under, and RigorSource where it
+	// comes from: "intent.md", "config.yaml" or "default" (issue #232).
+	Rigor              string        `json:"rigor"`
+	RigorSource        string        `json:"rigor_source"`
 	Intent             string        `json:"intent"`
 	Plan               *string       `json:"plan"`
 	AcceptanceCriteria []string      `json:"acceptance_criteria"`
@@ -218,12 +223,14 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
 		MergedPRs:          merges.Merged,
 		CountedPRs:         merges.Counted,
 		planJSON:           toPlanJSON(v),
+		Rigor:              string(rigor.Level),
+		RigorSource:        string(rigor.Source),
 		Approvers:          append([]string{}, v.Status.Approvers...),
 		Intent:             string(v.Intent),
 		AcceptanceCriteria: append([]string{}, core.AcceptanceCriteria(v.Plan)...),
@@ -350,7 +357,7 @@ func candidates(amb *core.AmbiguousIDError, byID map[ulid.ULID]index.Plan) strin
 
 // printPlan prints the header of the plan with its open Questions, then its
 // documents and the Discussion of msgs, the plan's Messages.
-func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges) error {
+func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
 	open := core.OpenQuestions(msgs)
 	approvals := "-"
 	if v.Status.RequiredApprovals > 0 {
@@ -370,6 +377,7 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 	fmt.Fprintf(&b, "Author:     %s\n", author)
 	fmt.Fprintf(&b, "Approvals:  %s\n", approvals)
 	fmt.Fprintf(&b, "Activity:   %s\n", formatTime(v.LastActivity))
+	fmt.Fprintf(&b, "Rigor:      %s\n", rigor)
 	if reason, ok := skippedCheck(v, msgs); ok {
 		fmt.Fprintf(&b, "Check:      done without a plan check: %s\n", firstLine(reason))
 	}

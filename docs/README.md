@@ -61,3 +61,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0043-macos-after-the-merge.md`](adr/0043-macos-after-the-merge.md): macOS is tested after the merge, not on pull requests.
 - [`adr/0044-the-first-mate.md`](adr/0044-the-first-mate.md): the First mate, one agent the developer talks to in the Desktop app.
 - [`adr/0045-bfc-completes-the-task-after-the-merge.md`](adr/0045-bfc-completes-the-task-after-the-merge.md): `i` completes a Task only after its commits are merged, so a conflict can release it.
+- [`adr/0046-rigor-levels.md`](adr/0046-rigor-levels.md): a plan's rigor is `quick`, `default` or `careful`; bfc knows the names, the difference is text in the skill, and `quick` skips the Change review.

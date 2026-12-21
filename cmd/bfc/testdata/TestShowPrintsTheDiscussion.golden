@@ -4,6 +4,7 @@ State:      draft
 Author:     Ada Lovelace <ada@example.com>
 Approvals:  -
 Activity:   <time>
+Rigor:      default (default)
 
 Open questions:
   <ULID-2>  to ben@example.com  plan.md#AC-1  Is one retry enough?

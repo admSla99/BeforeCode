@@ -85,6 +85,9 @@ type PlanDetail struct {
 	RequiredApprovals int      // 0 outside a review round
 	Approvers         []string // emails of the valid Approvals
 	Intent, Plan      []byte   // nil when missing
+	// Rigor is the level the plan works under: quick, default or careful
+	// (issue #232).
+	Rigor string
 	// Actions are the review actions the current user may take now.
 	Actions []ReviewAction
 	// BlockingQuestions is the number of open Questions that alone keep the

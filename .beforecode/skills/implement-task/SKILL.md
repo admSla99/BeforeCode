@@ -5,7 +5,7 @@ description: Implement one Task of an approved plan: claim it, read it, confirm 
 
 # Implement one Task
 
-The user asked you to implement a plan or one of its Tasks ("implement T-2 of bfc-xxxx"). You work one Task from claim to Handoff, so that the next agent or person can continue from the Handoff alone. Work from the output of `bfc prime implement [id] [T-n]` (this skill, the plan, the Task, its criteria, `plan.md` and earlier Handoffs); run it first if you have not.
+The user asked you to implement a plan or one of its Tasks ("implement T-2 of bfc-xxxx"). You work one Task from claim to Handoff, so that the next agent can continue from the Handoff alone. Work from the output of `bfc prime implement [id] [T-n]`; run it first if you have not.
 
 When the user names no Task, take the one shown below: the Task you already hold, else the first one `bfc ready` offers. Tell the user which Task you took; do not ask.
 
@@ -24,6 +24,22 @@ When the user names no Task, take the one shown below: the Task you already hold
 11. **Hand off with `bfc handoff`**: `bfc handoff <id> T-n --done -m <note>` when finished, the note structured as in "The Handoff". It copies your readings and refuses without one; `--unchecked "<claim>"` and `--not-done "<item>"` record what you did not check or finish, `--no-checks "<reason>"` replaces readings only when none can run. Done when it printed `completed T-n`.
 12. **Send the plans**: `bfc push`. Done when it succeeded.
 13. **Stop.** Work one Task per turn unless the user asked for more. Tell the user what changed, the criteria it covers and what comes next, in the five headings of "The report". When it was the last open Task, follow "After the last Task". Done when the user has the report.
+
+## Rigor
+
+The plan's rigor is the `rigor` of its `intent.md`, else the repository's in `.beforecode/config.yaml`, else `default`. `bfc prime implement` prints only the subsection of that level.
+
+### quick
+
+Run only the checks that cover your change. No Change review: open the pull request once every Task is completed.
+
+### default
+
+The steps as written.
+
+### careful
+
+The whole gate, again after a rebase. Name in each Handoff the check for each criterion; list unshown ones under not done. A passing Change review is required before any pull request.
 
 ## The Handoff
 
@@ -47,8 +63,6 @@ The first line is a one-line summary (`bfc ready` and `bfc show` print only it).
 ## Questions
 <open Questions, with their ULIDs>
 ```
-
-Pass it with `-m` in a here-document.
 
 ## The report
 
@@ -78,7 +92,6 @@ A test the Task adds or edits is never called a flake. Weakening, skipping or de
 - Hand off without `--done`: `bfc handoff <id> T-n -m <note>`. The Task is Paused and the note says why under `## Left`: the failing check and its output, or the decision you need. Commit and push what works first, then run `bfc push`.
 - When a person must decide, ask the plan's author: `bfc ask <id> --to <plan author email> --ref plan.md#AC-n -m <the question>`, and name the Question under `## Questions`.
 - Never hand off with `--done` while a check fails or a criterion of the Task is unmet.
-- Tell the user what stopped you.
 
 ## Departing from plan.md
 
@@ -86,6 +99,6 @@ Implement `plan.md` as approved. When the work must depart from it, record the d
 
 ## After the last Task
 
-When every Task is completed, run `bfc review <id> --no-fix` (long timeout), fix blocking findings, rerun. If the user's request already asked for the pull request, open it without asking again: push the code branch, run `gh pr view`, and open one only when there is none. Otherwise, tell the user every Task is done and offer one pull request for the plan. Only when the user says yes, run `gh pr create` with a line `Plan: <Short ID>` in the body, so `bfc check find` and `bfc prime check` find the plan. Follow the repository's rules for pull requests. Never merge it and never take a Gate (`done` or any other): those are for people in the `bfc` TUI.
+When every Task is completed, run `bfc review <id> --no-fix` (long timeout) unless your rigor skips it, fix blocking findings, rerun. If the user's request already asked for the pull request, open it without asking again: push the code branch, run `gh pr view`, and open one only when there is none. Otherwise, tell the user every Task is done and offer one pull request for the plan. Only when the user says yes, run `gh pr create` with a line `Plan: <Short ID>` in the body, so `bfc check find` finds the plan. Follow the repository's rules for pull requests. Never merge it and never take a Gate (`done` or any other): those are for people in the `bfc` TUI.
 
-When `bfc prime implement` asks for the plan check (under `check.run: auto`), run it after the pull request is open: `bfc check run <id> --json` with a long timeout, then report its result. Do not check the pull request yourself.
+When `bfc prime implement` asks for the plan check (under `check.run: auto`), run it after the pull request is open: `bfc check run <id> --json` with a long timeout, then report its result.

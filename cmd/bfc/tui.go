@@ -309,6 +309,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		ShortID: v.ShortID, Title: v.Title, State: v.Status.State, Author: v.Status.Author.Email,
 		RequiredApprovals: v.Status.RequiredApprovals, Approvers: v.Status.Approvers,
 		Intent: v.Intent, Plan: v.Plan, Editable: core.CheckWritable(v.Status) == nil,
+		Rigor: string(rigorOf(s, v).Level),
 	}
 	if d.Tasks, err = tuiTasks(ctx, s, v, actor); err != nil {
 		return tui.PlanDetail{}, err
