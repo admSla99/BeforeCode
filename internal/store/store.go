@@ -164,8 +164,8 @@ func (s *Store) List(ctx context.Context, dir string) ([]string, error) {
 // taken from the user's git configuration. It returns the ID of the new
 // commit. The working tree, the index and the current branch are not touched.
 //
-// If another writer moves the plans ref while Write runs, the update is
-// refused and the ref is left as the other writer set it.
+// If another writer moves the Plans ref, Write retries on its fresh tip only
+// while the files being written still match their original versions.
 //
 // Write knows nothing about plans: it will replace any file it is given.
 // Keeping events, messages, handoffs and checks append-only is the job of the
@@ -183,28 +183,57 @@ func (s *Store) Write(ctx context.Context, message string, files map[string][]by
 	if err != nil && !errors.Is(err, ErrNotInitialised) {
 		return "", err
 	}
-	if err := s.checkClashes(ctx, parent, files); err != nil {
-		return "", err
+	original := parent
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if parent != original {
+			for path := range files {
+				before := ""
+				var err error
+				if original != "" {
+					before, err = s.blobAt(ctx, original, path)
+				}
+				if err != nil {
+					return "", err
+				}
+				now, err := s.blobAt(ctx, parent, path)
+				if err != nil {
+					return "", err
+				}
+				if before != now {
+					return "", fmt.Errorf("store: %s changed during the write; nothing committed", path)
+				}
+			}
+		}
+		if err := s.checkClashes(ctx, parent, files); err != nil {
+			return "", err
+		}
+		tree, err := s.writeTree(ctx, parent, files)
+		if err != nil {
+			return "", err
+		}
+		args := []string{"commit-tree", tree, "-m", message}
+		if parent != "" {
+			args = append(args, "-p", parent)
+		}
+		commit, err := s.gitLine(ctx, nil, nil, args...)
+		if err != nil {
+			return "", err
+		}
+		if err := s.moveRef(ctx, message, commit, parent); err != nil {
+			if !errors.Is(err, errRefMoved) {
+				return "", err
+			}
+			parent, err = s.tip(ctx)
+			if err != nil {
+				return "", err
+			}
+			continue
+		}
+		return commit, nil
 	}
-
-	tree, err := s.writeTree(ctx, parent, files)
-	if err != nil {
-		return "", err
-	}
-	args := []string{"commit-tree", tree, "-m", message}
-	if parent != "" {
-		args = append(args, "-p", parent)
-	}
-	commit, err := s.gitLine(ctx, nil, nil, args...)
-	if err != nil {
-		return "", err
-	}
-	// The old value (empty for a ref that must not exist yet) makes
-	// update-ref refuse the change if the ref moved since we read it.
-	if _, err := s.git(ctx, nil, nil, "update-ref", "-m", "bfc: "+message, Ref, commit, parent); err != nil {
-		return "", err
-	}
-	return commit, nil
 }
 
 // writeTree builds the tree of parent with files added, in a temporary index

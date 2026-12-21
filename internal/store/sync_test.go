@@ -525,3 +525,43 @@ func TestFetchAndReadRemoteLeaveTheLocalRefAlone(t *testing.T) {
 		t.Error("Fetch created the local plans ref")
 	}
 }
+
+// Issue #223: integration retries from the fresh local tip instead of discarding a child session's write.
+// Serial: the git wrapper changes PATH to interleave an actual update-ref deterministically.
+func TestIntegrateRetriesConcurrentPlanWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("wrapper git script needs a POSIX shell")
+	}
+	dir := newRepo(t)
+	s := open(t, dir)
+	base := write(t, s, "base", map[string]string{"base": "base"})
+	remote := write(t, s, "remote", map[string]string{"remote": "remote"})
+	git(t, dir, "update-ref", store.RemoteRef, remote)
+	git(t, dir, "update-ref", store.Ref, base)
+	concurrent := write(t, s, "child Handoff", map[string]string{"handoff": "completed"})
+	git(t, dir, "update-ref", store.Ref, base)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	marker := filepath.Join(bin, "moved")
+	script := "#!/bin/sh\ncase \" $* \" in *\" update-ref \"*) if [ ! -e '" + marker + "' ]; then touch '" + marker + "'; '" + realGit + "' update-ref " + store.Ref + " " + concurrent + "; fi;; esac\nexec '" + realGit + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result, err := s.Integrate(context.Background(), "origin", store.KeepNeither)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Outcome != store.PullMerged {
+		t.Fatalf("outcome = %v", result.Outcome)
+	}
+	if got := read(t, s, "handoff"); got != "completed" {
+		t.Fatalf("handoff = %q", got)
+	}
+	if got := read(t, s, "remote"); got != "remote" {
+		t.Fatalf("remote = %q", got)
+	}
+}

@@ -133,7 +133,7 @@ func spawnRunner(cmd *cobra.Command, d runDir, short string) error {
 }
 
 // runRunner is the runner: it takes the lock of the clone and works the
-// plan, then the plans handed to it, one Task at a time, and ends when none
+// plan, then the plans handed to it, with dependency-ready sessions, and ends when none
 // is left. When a runner is alive it hands the plan to it instead. It
 // returns the failures of the plans it worked, joined.
 func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, out io.Writer) error {

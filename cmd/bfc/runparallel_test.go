@@ -244,3 +244,51 @@ func TestRunParallelLimit(t *testing.T) {
 		})
 	}
 }
+
+// Issue #223: independent child bfc processes may hand off concurrently in one clone.
+func TestRunParallelSessionHandoffs(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _, record := implementedRepo(t)
+	doc := strings.Replace(twoTasksPlan, "- T-2: Wire the flag,", "- T-2: Wire the flag,\n  after: none", 1)
+	writeRef(t, dir, "independent Tasks", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(doc)})
+	as(t, dir, janaP)
+	mustBfc(t, dir, "approve", short)
+	as(t, dir, adaP)
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	setEnv(t, "FAKECLAUDE_WAIT_URL", server.URL)
+	setEnv(t, "FAKECLAUDE_EXEC", `n=$(basename "$PWD"); `+sessionScript(record)+`; '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+short+` "$n" --done --no-checks 'scripted implementation' -m 'Completed in parallel'`)
+	done := goRunner(ctx, t, dir, short)
+	for range 2 {
+		select {
+		case <-arrived:
+		case <-ctx.Done():
+			close(release)
+			<-done
+			t.Fatal("sessions did not overlap")
+		}
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range []string{"T-1", "T-2"} {
+		if got := taskStates(t, dir, id)[task]; got != core.TaskCompleted {
+			t.Fatalf("%s = %s", task, got)
+		}
+		if got := gitIn(t, dir, "show", short+"-payments:"+task+".txt"); got != "run" {
+			t.Fatalf("%s = %q", task, got)
+		}
+	}
+	t.Log("Two child bfc handoffs completed; both branch files merged")
+}
