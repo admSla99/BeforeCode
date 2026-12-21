@@ -58,6 +58,8 @@ func TestInboxInTwoClones(t *testing.T) {
 	if got := read(ana); len(got.Questions) != 0 {
 		t.Fatalf("before sync: %+v", got)
 	}
+	// Ask starts a background sync; wait for this clone's push before pulling in the other.
+	ben.sync()
 	ana.sync()
 	got := read(ana)
 	if len(got.Questions) != 1 || got.Questions[0].ID != q.ID || got.Questions[0].ShortID != short || got.Questions[0].Body != "Which cards fail?" {
