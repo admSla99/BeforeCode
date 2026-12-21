@@ -152,6 +152,8 @@ claude:
   models: [sonnet, opus]
 ```
 
+Select a Blocked Task in the Inbox or on the tasks tab and press `R` to retry it on the next model. The help line names that model. Only your press starts a stronger-model retry: the runner starts a new session in the same Task worktree, retaining its commits and briefing it with earlier Handoffs and their Questions. At most two steps up are allowed per Task; on the last model, without a model list, or inside an agent, no retry is offered. `bfc run retry <id> <T-n>` is the same person-only action from the CLI. Every Task session records its model in its Handoff, which `bfc show` displays.
+
 An empty list and an empty name are refused with a message naming `claude.models`; leave the key out to name no model. The list needs config version 8, so everyone in the repository needs a `bfc` that reads it (`bfc update`). `bfc doctor` starts each listed model with the shortest headless turn, which is a real, if tiny, request to Claude Code, and fails for each model Claude Code refuses; without the list the check is skipped.
 
 ## Choose how much proof a plan needs

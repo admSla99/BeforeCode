@@ -228,6 +228,7 @@ type handoffJSON struct {
 	Author  core.Person `json:"author"`
 	At      string      `json:"at"`
 	Agent   string      `json:"agent,omitempty"`
+	Model   string      `json:"model,omitempty"`
 	Done    bool        `json:"done"`
 	Note    string      `json:"note"`
 	Event   string      `json:"event"`
@@ -239,7 +240,7 @@ type handoffJSON struct {
 func toHandoffJSON(v index.Plan, h core.Handoff, event string) handoffJSON {
 	j := handoffJSON{
 		ID: h.ID.String(), Plan: v.ID.String(), ShortID: v.ShortID, Task: h.Task, Author: h.Author,
-		At: h.At.UTC().Format(time.RFC3339), Agent: h.Agent, Done: h.Done, Note: h.Note, Event: event,
+		At: h.At.UTC().Format(time.RFC3339), Agent: h.Agent, Model: h.Model, Done: h.Done, Note: h.Note, Event: event,
 	}
 	if h.Evidence.Recorded() {
 		j.Evidence = &h.Evidence
@@ -295,7 +296,11 @@ func writeHandoff(b *strings.Builder, h core.Handoff, prefix string) {
 	if h.Done {
 		what = "completed"
 	}
-	fmt.Fprintf(b, "  Handoff %s  %s%s %s by %s:\n", h.ID, prefix, h.Task, what, throughAgent(orDash(h.Author.Name), h.Agent))
+	model := ""
+	if h.Model != "" {
+		model = " (model " + h.Model + ")"
+	}
+	fmt.Fprintf(b, "  Handoff %s  %s%s %s by %s:\n", h.ID, prefix, h.Task, what, throughAgent(orDash(h.Author.Name), h.Agent)+model)
 	for _, line := range core.EvidenceLines(h.Done, h.Evidence) {
 		b.WriteString(strings.TrimRight("    "+line, " ") + "\n")
 	}
@@ -328,8 +333,18 @@ func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v inde
 	if err != nil {
 		return core.Handoff{}, ulid.ULID{}, err
 	}
+	model, _ := lookupEnv(cmd, sessionModelEnv)
+	if model == "" {
+		d, err := runDirOf(ctx, s)
+		if err != nil {
+			return core.Handoff{}, ulid.ULID{}, err
+		}
+		if rec, ok := d.readRecord(v.ShortID, task); ok {
+			model = rec.Model
+		}
+	}
 	h := core.Handoff{
-		ID: ids.Next(), Author: actor, At: now, Agent: agent,
+		ID: ids.Next(), Author: actor, At: now, Agent: agent, Model: model,
 		Task: task, Done: done, Note: note, Evidence: evidence,
 	}
 	e := core.Event{

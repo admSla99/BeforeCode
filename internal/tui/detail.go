@@ -192,6 +192,13 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.runsTick()
 		}
 		return m, nil
+	case taskRetriedMsg:
+		m.status, m.failed = msg.task+": retry requested", msg.err != nil
+		if msg.err != nil {
+			m.status = msg.err.Error()
+		}
+		m.refresh()
+		return m, m.load
 	case taskStoppedMsg:
 		m.status, m.failed = msg.task+": stop requested", msg.err != nil
 		if msg.err != nil {
@@ -919,6 +926,11 @@ func (m PlanDetailScreen) helpKeys() []key.Binding {
 	keys := []key.Binding{m.keys.SwitchDoc}
 	if m.doc == DocTasks && !m.handoffs && len(m.detail.Tasks) > 0 {
 		keys = append(keys, m.keys.Up)
+		if _, ok := m.plans.(TaskRetrier); ok && m.detail.Tasks[m.taskAt].RetryModel != "" {
+			retry := m.keys.Retry
+			retry.SetHelp("R", "retry on "+m.detail.Tasks[m.taskAt].RetryModel)
+			keys = append(keys, retry)
+		}
 		if r, ok := m.selectedRun(); ok && r.Running {
 			keys = append(keys, m.keys.RunLog, m.keys.StopRun)
 		} else {

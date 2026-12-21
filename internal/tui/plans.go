@@ -58,6 +58,7 @@ type Plans interface {
 // InboxData is what the Inbox shows: what waits on the current user (Me)
 // and their work.
 type InboxData struct {
+	Retries map[string]map[string]string
 	Me      core.Person
 	Waiting core.Waiting
 	Work    core.Work
@@ -199,13 +200,14 @@ type RefChoice struct {
 
 // TaskRow is what the tasks tab shows of one Task.
 type TaskRow struct {
-	ID       string
-	Text     string
-	State    core.TaskState
-	Holder   string // the name of the holder, or of the last one; "" while open
-	Mine     bool   // the current user holds it
-	Latest   string // the first line of the latest Handoff, "" without one
-	Handoffs []HandoffRow
+	RetryModel string
+	ID         string
+	Text       string
+	State      core.TaskState
+	Holder     string // the name of the holder, or of the last one; "" while open
+	Mine       bool   // the current user holds it
+	Latest     string // the first line of the latest Handoff, "" without one
+	Handoffs   []HandoffRow
 }
 
 // HandoffRow is one Handoff of a Task, oldest first.
