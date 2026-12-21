@@ -13,7 +13,10 @@ import (
 // apart two clones of the same name.
 func TestWorktreesRootIsPerCloneBeneathTheBase(t *testing.T) {
 	t.Parallel()
-	base := t.TempDir()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	one := filepath.Join(t.TempDir(), "shop", ".git")
 	two := filepath.Join(t.TempDir(), "shop", ".git")
 	bare := filepath.Join(t.TempDir(), "shop.git")

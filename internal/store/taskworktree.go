@@ -50,6 +50,9 @@ func WorktreesRoot(common string, env []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The resolved spelling, as git and the edit hook see the place: on
+	// Windows a TEMP or home such as C:\Users\RUNNER~1 is a short name.
+	abs = realExisting(abs)
 	real := realSlash(common)
 	sum := sha256.Sum256([]byte(real))
 	return filepath.ToSlash(filepath.Join(abs, cloneName(real)+"-"+hex.EncodeToString(sum[:4]))), nil
@@ -148,6 +151,24 @@ func (s *Store) TaskWorktrees(ctx context.Context) ([]TaskWorktree, error) {
 	}
 	keep()
 	return all, nil
+}
+
+// realExisting returns path with the symbolic links and short names of its
+// longest existing part resolved; the base of the worktrees may not exist
+// yet.
+func realExisting(path string) string {
+	var rest []string
+	for p := filepath.Clean(path); ; {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(append([]string{r}, rest...)...)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return path
+		}
+		rest = append([]string{filepath.Base(p)}, rest...)
+		p = parent
+	}
 }
 
 // realSlash returns path with symbolic links resolved where it exists, with
