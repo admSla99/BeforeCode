@@ -199,12 +199,12 @@ func TestPrimeCommandNeverFails(t *testing.T) {
 }
 
 // AC-7: a second argument makes the first a topic; an unknown topic is an
-// error that lists the known ones (bfc-nxpr AC-11: implement among them).
+// error that lists the known ones (bfc-nxpr AC-11: implement among them; #261: firstmate).
 func TestPrimeCommandRefusesAnUnknownTopic(t *testing.T) {
 	t.Parallel()
 	dir := newLocalRepo(t)
 	out, err := bfcIn(t, dir, "prime", "grilling", "bfc-zzzz")
-	if err == nil || !strings.Contains(out, `unknown topic "grilling"`) || !strings.Contains(out, "known topics: check, grill, implement, plan") {
+	if err == nil || !strings.Contains(out, `unknown topic "grilling"`) || !strings.Contains(out, "known topics: check, firstmate, grill, implement, plan, thread") {
 		t.Errorf("err = %v\n%s", err, out)
 	}
 }

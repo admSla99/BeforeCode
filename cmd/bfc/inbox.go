@@ -233,7 +233,8 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 	return inboxPlanJSON{Plan: r.ID.String(), ShortID: r.ShortID, Title: r.Title}
 }
 
-func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
+// newInboxJSON is the --json shape of what waits on me.
+func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 	out := inboxJSON{
 		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{},
 	}
@@ -256,7 +257,11 @@ func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
 			At: m.At.UTC().Format(time.RFC3339), To: m.To, Ref: m.Ref, Body: m.Body,
 		})
 	}
+	return out
+}
+
+func printInboxJSON(w io.Writer, me core.Person, in core.Waiting) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return enc.Encode(newInboxJSON(me, in))
 }
