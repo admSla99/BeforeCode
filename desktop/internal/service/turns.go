@@ -163,8 +163,10 @@ func (s *Service) StopAnswer(plan string) {
 	}
 }
 
-// StopAll stops every running turn, for closing the window.
+// StopAll stops every running turn, the First mate's included, for closing
+// the window.
 func (s *Service) StopAll() {
+	s.stopFirstmate()
 	s.turns.mu.Lock()
 	var plans []string
 	for p := range s.turns.running {

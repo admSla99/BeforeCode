@@ -1,6 +1,10 @@
 <script lang="ts">
   import type { InboxData, InboxTask } from "./api";
-  let { inbox, onopen }: { inbox: InboxData; onopen: (id: string) => void } = $props();
+  import FirstmateBox from "./FirstmateBox.svelte";
+  import type { Exchange } from "./firstmate";
+  // firstmate is the First mate's text box and its last exchange; without
+  // it the Inbox only lists.
+  let { inbox, onopen, firstmate }: { inbox: InboxData; onopen: (id: string) => void; firstmate?: { exchanges: Exchange[]; onsend: (text: string) => Promise<void>; onstop: () => Promise<void> } } = $props();
   const readyCount = $derived((inbox.findings?.length ?? 0) + (inbox.reviews?.length ?? 0) + (inbox.merges?.length ?? 0) + (inbox.questions?.length ?? 0));
   function holder(task: InboxTask): string {
     const p = task.holder;
@@ -9,6 +13,7 @@
   }
 </script>
 
+{#if firstmate}<FirstmateBox exchanges={firstmate.exchanges} onsend={firstmate.onsend} onstop={firstmate.onstop} />{/if}
 <section aria-labelledby="ready-for-you">
   <h2 id="ready-for-you">Ready for you ({readyCount || "nothing ready"})</h2>
   {#each inbox.findings as f}

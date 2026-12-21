@@ -35,7 +35,7 @@ func (s *Service) Comment(dir, id, ref, body string) (Message, error) {
 	if ref != "" {
 		args = append(args, "--ref", ref)
 	}
-	return s.write(dir, append(args, "-m", body, "--json"))
+	return s.write(dir, append(args, "-m", body, "--json"), false)
 }
 
 // Ask writes a new Thread that is a Question to the addressees (email
@@ -45,27 +45,32 @@ func (s *Service) Ask(dir, id string, to []string, ref, body string) (Message, e
 	if ref != "" {
 		args = append(args, "--ref", ref)
 	}
-	return s.write(dir, append(args, "-m", body, "--json"))
+	return s.write(dir, append(args, "-m", body, "--json"), false)
 }
 
 // Reply replies to the Message with this ULID; with addressees the reply
 // is also a Question in the Thread (bfc reply --to).
+// The First mate wakes after it: it may be the answer it waits on.
 func (s *Service) Reply(dir, messageID string, to []string, body string) (Message, error) {
 	args := []string{"reply", messageID}
 	if len(to) > 0 {
 		args = append(args, "--to", strings.Join(to, ","))
 	}
-	return s.write(dir, append(args, "-m", body, "--json"))
+	return s.write(dir, append(args, "-m", body, "--json"), true)
 }
 
 // write runs a command that writes one Message and prints it, then starts
-// a sync so others see it.
-func (s *Service) write(dir string, args []string) (Message, error) {
+// a sync so others see it; wake also wakes the First mate.
+func (s *Service) write(dir string, args []string, wake bool) (Message, error) {
 	m, err := bfccli.JSON[Message](context.Background(), s.bfc, dir, args...)
 	if err != nil {
 		return Message{}, err
 	}
-	go s.SyncNow(dir)
+	if wake {
+		go s.syncAndWake(dir)
+	} else {
+		go s.SyncNow(dir)
+	}
 	return m, nil
 }
 

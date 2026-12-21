@@ -91,6 +91,7 @@ type Service struct {
 	choose       func() (string, error)
 	sync         syncLoop
 	turns        turns
+	firstmate    firstmate
 }
 
 // New returns the service that runs bfc with r (nil when bfc was not
@@ -101,6 +102,8 @@ func New(r *bfccli.Runner, settingsPath string, choose func() (string, error)) *
 	s.sync.interval = SyncInterval
 	s.sync.focused = true
 	s.sync.run = s.runSync
+	s.firstmate.auto = true
+	s.firstmate.wakeAfter = wakeShownAfter
 	return s
 }
 

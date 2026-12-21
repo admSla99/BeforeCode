@@ -34,7 +34,7 @@ export function Answering(plan: string): $CancellablePromise<string> {
  * Approve approves the plan id with bfc approve, a Gate of the Desktop
  * app (ADR 0027); a note that is not empty goes with -m. bfc
  * decides whether the viewer may; its refusal is the error. A sync
- * follows, so others see the Approval.
+ * follows, so others see the Approval, and a wake of the First mate.
  */
 export function Approve(dir: string, id: string, note: string): $CancellablePromise<$models.GateResult> {
     return $Call.ByID(1793169724, dir, id, note);
@@ -89,6 +89,14 @@ export function Comment(dir: string, id: string, ref: string, body: string): $Ca
 }
 
 /**
+ * FirstmateLog is the conversation of the clone in dir, from bfc
+ * firstmate log --json, oldest turn first.
+ */
+export function FirstmateLog(dir: string): $CancellablePromise<$models.FirstmateTurn[] | null> {
+    return $Call.ByID(946256756, dir);
+}
+
+/**
  * Inbox reads the chosen clone through bfc; task and waiting rules stay in core.
  */
 export function Inbox(dir: string): $CancellablePromise<$models.InboxData> {
@@ -129,9 +137,19 @@ export function Plans(dir: string): $CancellablePromise<$models.Plan[] | null> {
 /**
  * Reply replies to the Message with this ULID; with addressees the reply
  * is also a Question in the Thread (bfc reply --to).
+ * The First mate wakes after it: it may be the answer it waits on.
  */
 export function Reply(dir: string, messageID: string, to: string[] | null, body: string): $CancellablePromise<$models.Message> {
     return $Call.ByID(3579796193, dir, messageID, to, body);
+}
+
+/**
+ * SendToFirstmate queues a message of the developer for bfc firstmate in
+ * dir and returns its ID at once; the window follows it through
+ * "firstmate" events. Messages run one at a time, in the order sent.
+ */
+export function SendToFirstmate(dir: string, message: string): $CancellablePromise<number> {
+    return $Call.ByID(2105698691, dir, message);
 }
 
 /**
@@ -143,7 +161,8 @@ export function SetFocused(focused: boolean): $CancellablePromise<void> {
 }
 
 /**
- * StopAll stops every running turn, for closing the window.
+ * StopAll stops every running turn, the First mate's included, for closing
+ * the window.
  */
 export function StopAll(): $CancellablePromise<void> {
     return $Call.ByID(1465661498);
@@ -155,6 +174,14 @@ export function StopAll(): $CancellablePromise<void> {
  */
 export function StopAnswer(plan: string): $CancellablePromise<void> {
     return $Call.ByID(20830297, plan);
+}
+
+/**
+ * StopFirstmate stops the turn that runs, if one does, and waits for it
+ * to end. A message still waiting in the queue goes next.
+ */
+export function StopFirstmate(): $CancellablePromise<void> {
+    return $Call.ByID(1223310886);
 }
 
 /**

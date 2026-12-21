@@ -22,6 +22,45 @@ export interface BfcStatus {
 }
 
 /**
+ * FirstmateEvent reports one message or wake of the First mate to the
+ * window. Kind is "queued" (Message is the developer's text; a wake has
+ * none), "started" (the turn runs: show the working mark), "answered"
+ * (Reply is the final reply), "failed" (Error is the first line of bfc's
+ * error), "stopped", or "idle" (a wake that started no turn: forget it).
+ * The ID is the same for all events of one message.
+ */
+export interface FirstmateEvent {
+    "id": number;
+    "repository": string;
+    "kind": string;
+    "wake": boolean;
+    "message": string;
+    "reply": string;
+    "error": string;
+}
+
+/**
+ * FirstmateLogEvent is one text or tool event of a turn in the log. The
+ * window shows them only in the conversation view.
+ */
+export interface FirstmateLogEvent {
+    "kind": string;
+    "text": string;
+    "tool": string;
+}
+
+/**
+ * FirstmateTurn is one turn of bfc firstmate log --json.
+ */
+export interface FirstmateTurn {
+    "at": string;
+    "message": string;
+    "reply": string;
+    "events": FirstmateLogEvent[] | null;
+    "error": string;
+}
+
+/**
  * GateResult is the plan after a Gate of the Desktop app, as bfc approve
  * --json and bfc submit --json print it.
  */
