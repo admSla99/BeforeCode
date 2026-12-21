@@ -149,8 +149,8 @@ func TestReadyListsPausedTasksAfterOpenOnes(t *testing.T) {
 	if len(got) != 2 || got[0].Task != "T-2" || got[0].State != "open" || got[1].Task != "T-1" || got[1].State != "paused" || got[1].Handoff == "" {
 		t.Errorf("ready --json = %+v", got)
 	}
-	// Without a Task, bfc claim takes the open one first.
-	if out := mustBfc(t, dir, "claim", short); !strings.Contains(out, "claimed  T-2") {
+	// ADR 0038: T-2 waits for T-1, so the automatic Claim resumes T-1.
+	if out := mustBfc(t, dir, "claim", short); !strings.Contains(out, "claimed  T-1") {
 		t.Errorf("claim:\n%s", out)
 	}
 }

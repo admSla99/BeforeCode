@@ -400,7 +400,7 @@ func TestWriteRejectsFileAndDirectoryClashes(t *testing.T) {
 }
 
 // Serial: it puts a git script first on PATH, which belongs to the process.
-func TestWriteFailsWithoutLosingACommitWhenAnotherWriterMovesTheRef(t *testing.T) {
+func TestWriteRetriesWithoutLosingACommitWhenAnotherWriterMovesTheRef(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("wrapper git script needs a POSIX shell")
 	}
@@ -424,17 +424,20 @@ func TestWriteFailsWithoutLosingACommitWhenAnotherWriterMovesTheRef(t *testing.T
 	}
 	bin := t.TempDir()
 	script := "#!/bin/sh\n" +
-		"case \" $* \" in *\" commit-tree \"*) \"" + realGit + "\" update-ref " + store.Ref + " " + theirs + " ;; esac\n" +
+		"case \" $* \" in *\" commit-tree \"*) if [ ! -e '" + filepath.Join(bin, "moved") + "' ]; then touch '" + filepath.Join(bin, "moved") + "'; \"" + realGit + "\" update-ref " + store.Ref + " " + theirs + "; fi ;; esac\n" +
 		"exec \"" + realGit + "\" \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if _, err := s.Write(ctx, "ours", map[string][]byte{"b": []byte("ours")}); err == nil {
-		t.Fatal("Write succeeded although the ref moved underneath it")
+	if _, err := s.Write(ctx, "ours", map[string][]byte{"b": []byte("ours")}); err != nil {
+		t.Fatal(err)
 	}
-	if got := git(t, dir, "rev-parse", store.Ref); got != theirs {
-		t.Errorf("ref = %s, want the other writer's commit %s", got, theirs)
+	if got := git(t, dir, "rev-parse", store.Ref+"^"); got != theirs {
+		t.Errorf("parent = %s, want %s", got, theirs)
+	}
+	if got := git(t, dir, "show", store.Ref+":b"); got != "ours" {
+		t.Errorf("b = %q", got)
 	}
 }

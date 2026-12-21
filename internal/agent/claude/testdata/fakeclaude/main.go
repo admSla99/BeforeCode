@@ -16,8 +16,10 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,6 +60,19 @@ func main() {
 		}
 		fmt.Fprintf(f, "start\ndir=%s\n%s\n", wd, strings.Join(os.Args[1:], "\n"))
 		_ = f.Close()
+	}
+	// Runner concurrency tests synchronize real child sessions without timing sleeps.
+	if url := os.Getenv("FAKECLAUDE_WAIT_URL"); url != "" {
+		wd, _ := os.Getwd()
+		if strings.Contains(filepath.ToSlash(wd), "/worktrees/") && !strings.HasPrefix(os.Args[len(os.Args)-1], "You review the change") {
+			client := http.Client{Timeout: 15 * time.Second}
+			res, err := client.Get(url + "/" + filepath.Base(wd))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			_ = res.Body.Close()
+		}
 	}
 	if script := os.Getenv("FAKECLAUDE_EXEC"); script != "" {
 		c := exec.Command("sh", "-c", script)

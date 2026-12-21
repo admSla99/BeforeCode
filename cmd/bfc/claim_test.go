@@ -73,6 +73,7 @@ func TestClaimTakesTheNextTaskOfTheCurrentPlan(t *testing.T) {
 	dir := newLocalRepo(t)
 	short, id := approvedTwoTasks(t, dir, "Payments")
 	mustBfc(t, dir, "claim", short, "T-1")
+	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "fixture has no code", "-m", "Completed prerequisite")
 	mustBfc(t, dir, "use", short)
 
 	var got struct {
@@ -91,7 +92,7 @@ func TestClaimTakesTheNextTaskOfTheCurrentPlan(t *testing.T) {
 		got.Holder.Email != adaP.Email || got.State != "in-progress" || len(got.Event) != 26 {
 		t.Errorf("claim --json = %+v", got)
 	}
-	if out, err := bfcIn(t, dir, "claim"); err == nil || !strings.Contains(out, "no open Task") {
+	if out, err := bfcIn(t, dir, "claim"); err == nil || !strings.Contains(out, "no open or Paused Task whose after: Tasks are completed") {
 		t.Errorf("all Tasks claimed: %v\n%s", err, out)
 	}
 }
