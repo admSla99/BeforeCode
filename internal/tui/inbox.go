@@ -156,8 +156,12 @@ func (m Inbox) sections() []inboxSection {
 		ready = append(ready, l)
 	}
 	for _, q := range w.Questions {
+		blocks := ""
+		if len(q.Blocks) > 0 {
+			blocks = " (blocks " + strings.Join(q.Blocks, ", ") + ")"
+		}
 		ready = append(ready, item("question "+q.Message.ID.String(), q.ShortID, "",
-			fmt.Sprintf("Question  %s  from %s: %s", m.th.short.Render(q.ShortID), q.Message.Author.Email, firstLine(q.Message.Body))))
+			fmt.Sprintf("Question  %s  from %s%s: %s", m.th.short.Render(q.ShortID), q.Message.Author.Email, blocks, firstLine(q.Message.Body))))
 	}
 
 	var yours []inboxLine

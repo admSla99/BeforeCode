@@ -25,6 +25,9 @@ type implementView struct {
 	Task string
 	// Handoffs are the plan's Handoffs that have their Event, oldest first.
 	Handoffs []core.Handoff
+	// Messages are the plan's Messages, for the Questions the Task's
+	// Handoffs name (issue #224); nil when they cannot be read.
+	Messages []core.Message
 	// Unread says why the Handoffs cannot be read.
 	Unread string
 	// AutoCheck is check.run: auto in the repository's config: once every
@@ -76,6 +79,7 @@ func runPrimeImplement(cmd *cobra.Command, args []string) error {
 			v.Handoffs = append(v.Handoffs, h)
 		}
 	}
+	v.Messages, _ = readMessages(ctx, s, v.Plan.ID)
 	return renderImplementTopic(cmd.OutOrStdout(), v)
 }
 
@@ -269,6 +273,23 @@ func taskHandoffs(v implementView, task string) string {
 	}
 	if n == 0 {
 		b.WriteString("None yet: the Task starts from plan.md.\n")
+	}
+	var own []core.Handoff
+	for _, h := range v.Handoffs {
+		if h.Task == task {
+			own = append(own, h)
+		}
+	}
+	if qs := core.TaskQuestions(task, own, v.Messages); len(qs) > 0 {
+		fmt.Fprintf(&b, "### Questions of %s\n\nThe Handoffs name these Questions to the plan author. Follow an answer; do not ask the same Question again.\n\n", task)
+		for _, q := range qs {
+			fmt.Fprintf(&b, "- Question %s: %s\n", q.Question.ID, strings.ReplaceAll(strings.TrimSpace(q.Question.Body), "\n", "\n  "))
+			if q.Answered {
+				fmt.Fprintf(&b, "  Answer from %s: %s\n", orDash(q.Answer.Author.Email), strings.ReplaceAll(strings.TrimSpace(q.Answer.Body), "\n", "\n  "))
+			} else {
+				b.WriteString("  Not answered yet: the Task is Blocked until the author answers.\n")
+			}
+		}
 	}
 	return b.String()
 }

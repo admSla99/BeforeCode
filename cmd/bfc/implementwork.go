@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -87,14 +89,20 @@ func (w *implementWork) stop(state, format string, a ...any) {
 func (w *implementWork) run() error {
 	w.stateMu = &sync.Mutex{}
 	type outcome struct {
-		end, message string
-		err          error
+		task, end, message string
+		err                error
 	}
 	done := make(chan outcome, w.su.parallel)
 	attempted := map[string]bool{}
+	// asked are the Tasks this run left Blocked: once their Questions are
+	// answered they are claimed again, which attempted would forbid.
+	asked := map[string]bool{}
+	said := map[string]bool{}
 	active := 0
 	var errs []error
 	var last outcome
+	poll := time.NewTicker(stopPoll)
+	defer poll.Stop()
 	for {
 		w.stateMu.Lock()
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
@@ -113,6 +121,17 @@ func (w *implementWork) run() error {
 			}
 			w.stop(runIdle, "%s is %s: nothing to run.", v.ShortID, v.Status.State)
 			return errors.Join(errs...)
+		}
+		blocked, err := w.blocked(v)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for id := range asked {
+			if len(blocked[id]) == 0 {
+				delete(asked, id)
+				delete(attempted, id)
+				delete(said, id)
+			}
 		}
 		// Recover completed branches before considering their dependents.
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
@@ -139,6 +158,14 @@ func (w *implementWork) run() error {
 				break
 			}
 			if attempted[t.ID] || t.State == core.TaskCompleted || !core.DependenciesCompleted(v.Status, t.Task) {
+				continue
+			}
+			// A Blocked Task waits for its answer; the Tasks around it go on.
+			if len(blocked[t.ID]) > 0 {
+				if !said[t.ID] {
+					said[t.ID] = true
+					w.say("%s is Blocked: %s", t.ID, awaitsAnswer(blocked[t.ID]))
+				}
 				continue
 			}
 			ready := true
@@ -169,24 +196,57 @@ func (w *implementWork) run() error {
 				_, e := child.runTask(v, t, resume)
 				child.closeLog()
 				child.stateMu.Unlock()
-				done <- outcome{end: child.end, message: child.endMsg, err: e}
+				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e}
 			}(v, t, ours)
 		}
 		w.stateMu.Unlock()
 		if active == 0 {
+			if len(blocked) > 0 && last.end != runFailed {
+				w.stop(runAsking, "%s", blockedSummary(w.su.plan.ShortID, blocked))
+				return errors.Join(errs...)
+			}
 			if last.end != "" {
 				w.end, w.endMsg = last.end, last.message
 				return errors.Join(errs...)
 			}
 			return errors.Join(append(errs, w.finish())...)
 		}
-		res := <-done
-		active--
-		errs = append(errs, res.err)
-		if res.end != "" {
-			last = res
+		for waiting := true; waiting; {
+			select {
+			case res := <-done:
+				active--
+				errs = append(errs, res.err)
+				if res.end != "" {
+					last = res
+				}
+				if res.end == runAsking {
+					asked[res.task] = true
+				}
+				waiting = false
+			case <-poll.C:
+				// A reply hands the plan to the runner that works it. Only a
+				// Blocked Task cares: a hand-over otherwise is the person
+				// pressing run again, and runRunner drops it when the plan ends.
+				if len(blocked) > 0 && slices.Contains(w.dir.queued(), w.su.plan.ShortID) {
+					w.dir.unqueue(w.su.plan.ShortID)
+					waiting = false
+				}
+			}
 		}
 	}
+}
+
+// blocked returns the Blocked Tasks of v with their open Questions.
+func (w *implementWork) blocked(v index.Plan) (map[string][]core.Message, error) {
+	hs, err := pausedHandoffs(w.ctx, w.s, v)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := readMessages(w.ctx, w.s, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	return core.BlockedTasks(v.Status, hs, msgs), nil
 }
 
 // interrupted ends the work when the context ended while a Task was claimed
@@ -337,6 +397,14 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	switch state := after.Status.Tasks[task].State; state {
 	case core.TaskPaused:
 		w.dir.dropRecord(v.ShortID, task)
+		blocked, err := w.blocked(after)
+		if err != nil {
+			return true, err
+		}
+		if qs := blocked[task]; len(qs) > 0 {
+			w.stop(runAsking, "%s is Blocked: %s Its worktree %s stays.", task, awaitsAnswer(qs), osPath(wt.Path))
+			return true, nil
+		}
 		w.stop(runStopped, "%s is Paused: its session handed it off without --done. Its worktree %s stays; bfc show %s has the Handoff.", task, osPath(wt.Path), v.ShortID)
 		return true, nil
 	case core.TaskClaimed:
@@ -346,6 +414,27 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	default:
 		return true, fmt.Errorf("%s of %s is %s after its session", task, v.ShortID, state)
 	}
+}
+
+// awaitsAnswer says which open Questions a Blocked Task waits for.
+func awaitsAnswer(qs []core.Message) string {
+	var ids []string
+	for _, q := range qs {
+		ids = append(ids, q.ID.String())
+	}
+	return "its session asked the plan author and waits for the answer to " + plural(len(qs), "Question") + " " + strings.Join(ids, ", ") + "; bfc reply answers it and the runner takes the Task up again."
+}
+
+// blockedSummary is the line of a plan whose Tasks all wait: the Blocked
+// Tasks and the Questions they wait for.
+func blockedSummary(short string, blocked map[string][]core.Message) string {
+	tasks := slices.Collect(maps.Keys(blocked))
+	slices.SortFunc(tasks, core.CompareTaskIDs)
+	var lines []string
+	for _, t := range tasks {
+		lines = append(lines, t+" "+awaitsAnswer(blocked[t]))
+	}
+	return short + " waits for the plan author: " + strings.Join(lines, " ")
 }
 
 // resumePrompt is what a resumed session is told: it kept its conversation,
@@ -358,22 +447,43 @@ func resumePrompt(shortID, task string) string {
 
 // retryPrompt adds to the prompt of a new session the Handoffs the Task
 // already has, so that a session that starts again knows what an earlier one
-// did and why it stopped.
+// did and why it stopped, and the Questions those Handoffs name with the
+// answers the plan author gave (issue #224).
 func (w *implementWork) retryPrompt(prompt, task string) string {
 	hs, err := readHandoffs(w.ctx, w.s, w.su.plan.ID)
 	if err != nil {
 		return prompt
 	}
+	var own []core.Handoff
 	var notes []string
 	for _, h := range hs {
 		if h.Task == task {
+			own = append(own, h)
 			notes = append(notes, "- "+strings.ReplaceAll(strings.TrimSpace(h.Note), "\n", "\n  "))
 		}
 	}
 	if len(notes) == 0 {
 		return prompt
 	}
-	return prompt + "\n\nEarlier sessions on " + task + " left these Handoffs, oldest first; the conversation that wrote them is gone, and the worktree holds what they did:\n" + strings.Join(notes, "\n")
+	prompt += "\n\nEarlier sessions on " + task + " left these Handoffs, oldest first; the conversation that wrote them is gone, and the worktree holds what they did:\n" + strings.Join(notes, "\n")
+	msgs, err := readMessages(w.ctx, w.s, w.su.plan.ID)
+	if err != nil {
+		return prompt
+	}
+	var asked []string
+	for _, q := range core.TaskQuestions(task, own, msgs) {
+		line := "- Question " + q.Question.ID.String() + ": " + strings.ReplaceAll(strings.TrimSpace(q.Question.Body), "\n", "\n  ")
+		if q.Answered {
+			line += "\n  Answer from " + q.Answer.Author.Email + ": " + strings.ReplaceAll(strings.TrimSpace(q.Answer.Body), "\n", "\n  ")
+		} else {
+			line += "\n  Not answered yet."
+		}
+		asked = append(asked, line)
+	}
+	if len(asked) > 0 {
+		prompt += "\n\nThose Handoffs name these Questions to the plan author. Follow the answers; do not ask the same Question again:\n" + strings.Join(asked, "\n")
+	}
+	return prompt
 }
 
 // session runs one agent Task and returns its final answer, writing every

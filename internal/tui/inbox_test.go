@@ -409,3 +409,24 @@ func TestAppSyncsAfterAnAcknowledgement(t *testing.T) {
 	waitSync(t, f, before)
 	screen(t, tm)
 }
+
+// Issue #224 AC-2: a Question an agent asked when it released a Task shows
+// in Ready for you with the Task it blocks; one that blocks nothing shows as
+// before.
+func TestInboxQuestionNamesTheTaskItBlocks(t *testing.T) {
+	w := waitingOnAda()
+	w.Questions[0].Blocks = []string{"T-2", "T-10"}
+	w.Questions = append(w.Questions, core.WaitingQuestion{PlanRef: w.Questions[0].PlanRef, Message: core.Message{
+		ID: ulid.MustParseStrict("01JD3K8Q2W5V7X9Y0Z1A2B3C4F"), Author: core.Person{Email: "ben@example.com"},
+		To: []string{"ada@example.com"}, Body: "Is the plan clear?",
+	}})
+
+	out := runInbox(t, &fakePlans{waiting: w}, 100, 24, "5 things need you.")
+
+	if !strings.Contains(out, "Question  bfc-5v7x  from ben@example.com (blocks T-2, T-10): Which cards fail?") {
+		t.Errorf("the Question does not name the Tasks it blocks:\n%s", out)
+	}
+	if !strings.Contains(out, "Question  bfc-5v7x  from ben@example.com: Is the plan clear?") {
+		t.Errorf("a Question that blocks nothing changed:\n%s", out)
+	}
+}

@@ -60,11 +60,22 @@ func taskPrompt(shortID, task, taskBranch, planBranch string) string {
 		"Do not run `bfc start`, `bfc claim` or `bfc handoff " + shortID + " " + task + " --done`: bfc hands " + task + " off as completed once it has merged your commits into " + planBranch + ".\n\n" +
 		"Commit your work on " + taskBranch + " with `git add` and `git commit`; do not push, switch branches or change files outside this directory. " +
 		"When a Handoff of " + task + " names merge conflicts, run `git merge " + planBranch + "` here, resolve them and commit.\n\n" +
-		"When the work must depart from plan.md or a decision is missing, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
-		"When a check fails or a decision is missing, hand the Task off without `--done`, so that it is Paused: `bfc handoff " + shortID + " " + task + " -m <note>`, then `bfc push`, and stop there.\n\n" +
+		"When the work must depart from plan.md, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
+		"When only a person can decide (a choice plan.md leaves open, access, a sign-in), ask the plan author once with `bfc ask " + shortID + "`, " + blockedEnd(shortID, task) + "\n" +
+		"When a check fails and you cannot fix it, hand the Task off without `--done`, so that it is Paused: `bfc handoff " + shortID + " " + task + " -m <note>`, then `bfc push`, and stop there.\n\n" +
 		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. " +
 		"Do not open a pull request: bfc does that after the last Task. " +
 		"End your answer with a short summary of what you did and what you checked: it becomes the Handoff's note."
+}
+
+// blockedEnd is how both prompts end the Task of an agent that cannot go on
+// without a person (issue #224): the Question, then a Handoff that names it,
+// which makes the Task Blocked until the author answers. The runner takes
+// it up again after the answer; the agent never waits for it.
+func blockedEnd(shortID, task string) string {
+	return "then hand the Task off without `--done` with a note that names the Question's ULID under `## Questions`: " +
+		"`bfc handoff " + shortID + " " + task + " -m <note>`. The Task is then Blocked: it waits for the author's answer and is taken up again with your Handoff and the answer. " +
+		"Run `bfc push` and stop there; do not wait for the answer or guess one."
 }
 
 // pullRequestPrompt is the prompt of the last session of a run: bfc has
@@ -108,8 +119,9 @@ func promptBody(shortID string) string {
 		"run its checks with `bfc evidence run -- <command>` (a new test once more with `--rejects` against code it should reject), " +
 		"hand it off with `bfc handoff " + shortID + " <T-n> --done` and run `bfc push`, then take the next Task with `bfc prime implement " + shortID + "`. " +
 		"Do not ask the person whether to go on between Tasks.\n\n" +
-		"When the work must depart from plan.md or a decision is missing, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
-		"When a check fails or a decision is missing, hand the Task off without `--done`, so that it is Paused, run `bfc push` and stop there.\n\n" +
+		"When the work must depart from plan.md, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
+		"When only a person can decide (a choice plan.md leaves open, access, a sign-in), ask the plan author once with `bfc ask " + shortID + "`, " + blockedEnd(shortID, "<T-n>") + "\n" +
+		"When a check fails and you cannot fix it, hand the Task off without `--done`, so that it is Paused, run `bfc push` and stop there.\n\n" +
 		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. "
 }
 

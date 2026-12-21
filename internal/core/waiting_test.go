@@ -58,3 +58,39 @@ func TestWaitingOn(t *testing.T) {
 		t.Errorf("nothing waits: the lists are empty, not nil")
 	}
 }
+
+// Issue #224 AC-2: a Question an agent asked when it released a Task shows
+// in the author's Inbox with the Task it blocks; a Question no Handoff names
+// blocks nothing.
+func TestWaitingOnNamesTheTaskAQuestionBlocks(t *testing.T) {
+	t.Parallel()
+	asked := msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C40")
+	plain := msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C41")
+	handoff := msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C50")
+	second := msgID("01JD3K8Q2W5V7X9Y0Z1A2B3C51")
+	pl := PlanWork{ShortID: "bfc-aaaa", Title: "Payments",
+		Status: Status{State: StateInProgress, Author: ada, Tasks: map[string]TaskStatus{
+			"T-2":  {State: TaskPaused, Handoff: handoff.String()},
+			"T-10": {State: TaskPaused, Handoff: second.String()},
+		}},
+		Handoffs: []Handoff{
+			{ID: handoff, Task: "T-2", Note: "Stopped.\n\n## Questions\n" + asked.String()},
+			{ID: second, Task: "T-10", Note: "Same decision: " + asked.String()},
+		},
+		Messages: []Message{
+			{ID: asked, Author: ben, To: []string{"ada@example.com"}, Body: "Which format?"},
+			{ID: plain, Author: ben, To: []string{"ada@example.com"}, Body: "Unrelated"},
+		}}
+
+	w := WaitingOn(ada, []PlanWork{pl})
+
+	if len(w.Questions) != 2 {
+		t.Fatalf("questions = %+v, want both", w.Questions)
+	}
+	if got := w.Questions[0].Blocks; len(got) != 2 || got[0] != "T-2" || got[1] != "T-10" {
+		t.Errorf("the Question the Handoff names blocks %v, want T-2 then T-10", got)
+	}
+	if got := w.Questions[1].Blocks; len(got) != 0 {
+		t.Errorf("a Question no Handoff names blocks %v, want nothing", got)
+	}
+}
