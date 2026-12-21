@@ -16,7 +16,7 @@ You turn a plan's Intent and the answers from its Grill into `plan.md`: the docu
    - **Approach**: how the change is made, and why this way.
    - **Affected areas**: the packages, files, APIs or data that change.
    - **Out of scope**: from the Intent and the Grill, stated plainly.
-   - **Tasks**: one item each, `- T-1: <text>`, `- T-2: <text>`, … in the order of the work. Each is a unit one agent can claim and finish on its own, then hand off; there are no dependencies, so the list order is the plan.
+   - **Tasks**: one item each, `- T-1: <text>`, `- T-2: <text>`, … in the order of the work. Each is a unit one agent can claim and finish on its own, then hand off; each Task without an `after:` line waits for the Task above it. Add an indented continuation line `after: T-1, T-3` naming only Tasks above it, or `after: none` when it needs none. Give Tasks touching separate files only the `after:` Tasks they need; let Tasks touching the same file wait for each other.
    - **Acceptance criteria**: one item each, `- AC-1: <text>`, `- AC-2: <text>`, … Each is a single observable result that a test or a person can check: an input and the expected outcome, a number, a state. Together they cover the Intent's "how we know it worked" and every decision from the Grill that changes behaviour.
 4. **Check it** with `bfc edit <id> --stdin --check`, the document on stdin:
 

@@ -114,7 +114,7 @@ bfc show                        # without an ID: the Current plan, the one named
 
 ## Tasks
 
-The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
+The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. A Task without an `after:` continuation line waits for the Task above it. Use `after: none` for independent work or `after: T-1, T-3` for the Tasks it needs, all above it. The runner waits for those Tasks to complete and merge, and runs at most `run.parallel` sessions at once (default 2; an optional positive integer in config version 10). Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
 
 ```
 bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note

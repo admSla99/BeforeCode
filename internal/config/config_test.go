@@ -34,7 +34,7 @@ func TestParseRejectsInvalidFilesNamingTheProblem(t *testing.T) {
 			"approvers",
 		},
 		"newer version": {
-			"version: 10\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
+			"version: 11\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n",
 			"run bfc update",
 		},
 		"missing version": {
@@ -211,8 +211,8 @@ func TestParseReadsSelfApprovalInVersionFour(t *testing.T) {
 	if got.RequiredApprovals != 0 {
 		t.Errorf("RequiredApprovals = %d, want 0", got.RequiredApprovals)
 	}
-	if data := config.Render(got); !strings.Contains(string(data), "version: 9\n") {
-		t.Errorf("Render does not write version 9:\n%s", data)
+	if data := config.Render(got); !strings.Contains(string(data), "version: 10\n") {
+		t.Errorf("Render does not write version 10:\n%s", data)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestTheSyncIntervalDefaultsTo15Seconds(t *testing.T) {
 
 func TestRenderWritesTheCurrentVersion(t *testing.T) {
 	data := string(config.Render(config.Config{RequiredApprovals: 1, SyncEnabled: true, Remote: "origin", SyncInterval: 15 * time.Second}))
-	for _, want := range []string{"version: 9\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
+	for _, want := range []string{"version: 10\n", "interval: 15\n", "claude:\n", "  command: claude\n", "  enforce: true\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("rendered file has no %q:\n%s", want, data)
 		}

@@ -1,6 +1,9 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // TaskState is the state of a Task (ADR 0013 section 4): open, claimed,
 // Paused (released with a Handoff; anyone may claim it again) or completed.
@@ -41,16 +44,33 @@ func TaskViews(st Status, plan []byte) []TaskView {
 	return out
 }
 
-// NextTask returns the Task to take next: the first open Task of plan.md,
-// else the first Paused one. Tasks have no dependencies, so the order of the
-// list is the order of the work.
+// Prerequisites returns the Task IDs named by after:, with none waiting for nothing.
+func (t Task) Prerequisites() []string {
+	if t.After == "" || t.After == "none" {
+		return nil
+	}
+	var out []string
+	for _, id := range strings.Split(t.After, ",") {
+		out = append(out, strings.TrimSpace(id))
+	}
+	return out
+}
+
+// DependenciesCompleted reports whether every prerequisite has a completing Handoff.
+func DependenciesCompleted(st Status, task Task) bool {
+	for _, id := range task.Prerequisites() {
+		if st.Tasks[id].State != TaskCompleted {
+			return false
+		}
+	}
+	return true
+}
+
+// NextTask returns the first free Task whose prerequisites are completed (ADR 0038).
 func NextTask(st Status, plan []byte) (TaskView, bool) {
-	views := TaskViews(st, plan)
-	for _, want := range []TaskState{TaskOpen, TaskPaused} {
-		for _, v := range views {
-			if v.State == want {
-				return v, true
-			}
+	for _, v := range TaskViews(st, plan) {
+		if v.State.Free() && DependenciesCompleted(st, v.Task) {
+			return v, true
 		}
 	}
 	return TaskView{}, false

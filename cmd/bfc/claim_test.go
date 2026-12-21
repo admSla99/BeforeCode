@@ -73,6 +73,7 @@ func TestClaimTakesTheNextTaskOfTheCurrentPlan(t *testing.T) {
 	dir := newLocalRepo(t)
 	short, id := approvedTwoTasks(t, dir, "Payments")
 	mustBfc(t, dir, "claim", short, "T-1")
+	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "fixture has no code", "-m", "Completed prerequisite")
 	mustBfc(t, dir, "use", short)
 
 	var got struct {

@@ -17,7 +17,11 @@ func CheckImplement(st Status, plan []byte, insideAgent bool) error {
 	if !HasWork(st.State) {
 		return stateError(st, "only an approved or in-progress plan is implemented")
 	}
-	if _, ok := NextTask(st, plan); !ok {
+	free := false
+	for _, t := range TaskViews(st, plan) {
+		free = free || t.State.Free()
+	}
+	if !free {
 		return fmt.Errorf("%s has no open or Paused Task", st.ShortID)
 	}
 	return nil
