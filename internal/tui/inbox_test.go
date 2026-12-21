@@ -468,3 +468,20 @@ func TestInboxBlockedTasksComeInRunningTasksStayOut(t *testing.T) {
 	}
 	golden(t, out)
 }
+
+// Issue #265 AC-2: a draft of Ada's that waits only for her to submit it is
+// a Submit line in Ready for you and counted in the summary, the same item
+// as in bfc inbox and Prime.
+func TestInboxListsADraftToSubmit(t *testing.T) {
+	w := waitingOnAda()
+	w.Submits = []core.PlanRef{{ShortID: "bfc-ab12", Title: "Rate limits per user"}}
+
+	out := runInbox(t, &fakePlans{waiting: w}, 100, 24, "5 things need you.")
+
+	if !strings.Contains(out, "Submit    bfc-ab12  Rate limits per user") {
+		t.Errorf("no Submit line:\n%s", out)
+	}
+	if !strings.Contains(out, "2 Findings, 1 review, 1 submit, 1 Question") {
+		t.Errorf("the summary does not count the submit:\n%s", out)
+	}
+}

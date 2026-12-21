@@ -87,7 +87,7 @@ func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
 	inbox.Work = toInboxWorkJSON(gatherWork(cmd.Context(), s, me, views))
 	// The JSON objects are stable identities plus their displayed content,
 	// so a changed item is new information, not just a changed list position.
-	for _, list := range []any{inbox.Findings, inbox.Reviews, inbox.Questions, inbox.Merges, inbox.Work.Yours, inbox.Work.Ready, inbox.Work.Paused} {
+	for _, list := range []any{inbox.Findings, inbox.Reviews, inbox.Submits, inbox.Questions, inbox.Merges, inbox.Work.Yours, inbox.Work.Ready, inbox.Work.Paused} {
 		data, err := json.Marshal(list)
 		if err != nil {
 			return out, err

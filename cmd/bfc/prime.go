@@ -295,6 +295,9 @@ func writeWaiting(b *strings.Builder, v primeView) {
 	writeList(b, w.Reviews, func(r core.PlanRef) string {
 		return fmt.Sprintf("- Review %s %s: tell the user to open `bfc`, select it and press `a` to approve.", r.ShortID, r.Title)
 	}, "`bfc list --state in-review --json`")
+	writeList(b, w.Submits, func(r core.PlanRef) string {
+		return fmt.Sprintf("- Submit %s %s: the Grill is finished and plan.md is valid: tell the user to open `bfc`, select it and press `s` to submit.", r.ShortID, r.Title)
+	}, "`bfc inbox --json`")
 	writeList(b, w.Merges, func(m core.WaitingMerge) string {
 		return fmt.Sprintf("- Merge %s %s: every Task is completed, the Change review passed and pull request #%d is open: tell the user to open `bfc`, select it to read the summary, then merge it on GitHub.", m.ShortID, m.Title, m.PR)
 	}, "`bfc inbox --json`")

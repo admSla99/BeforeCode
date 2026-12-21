@@ -73,12 +73,18 @@ export interface GateResult {
 }
 
 /**
- * InboxData is the read-only Inbox reported by bfc inbox --json.
+ * InboxData is the Inbox reported by bfc inbox --json.
  */
 export interface InboxData {
     "identity": Person;
     "findings": InboxFinding[] | null;
     "reviews": InboxPlan[] | null;
+
+    /**
+     * Submits are the drafts that wait only for the developer to submit
+     * them (#265).
+     */
+    "submits": InboxPlan[] | null;
     "merges": InboxMerge[] | null;
     "questions": InboxQuestion[] | null;
     "work": InboxWork;
@@ -125,6 +131,14 @@ export interface InboxQuestion {
     "to": string[] | null;
     "ref": string;
     "body": string;
+
+    /**
+     * Options are the likely answers and Recommended the one the asker
+     * recommends, "" when none; Grill says it may be skipped (#265).
+     */
+    "options": string[] | null;
+    "recommended": string;
+    "grill": boolean;
 }
 
 export interface InboxTask {

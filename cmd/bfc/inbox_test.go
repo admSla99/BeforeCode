@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -88,12 +89,15 @@ func TestInboxEmptiesWhenFindingsAreSettled(t *testing.T) {
 	recordResult(t, dir, mine, "8", `{"criteria": {"AC-1": "met"}, "summary": "Clean."}`)
 	mustBfc(t, dir, "reply", question, "-m", "Visa.")
 	mustBfc(t, dir, "close", theirs)
+	// Answered, Ada's draft waits for her to submit it (#265); in review it
+	// waits on another person's Approval, not on her.
+	mustBfc(t, dir, "submit", mine)
 
 	if out := mustBfc(t, dir, "inbox"); out != "Nothing waits on you.\n" {
 		t.Errorf("bfc inbox:\n%s", out)
 	}
 	js := mustBfc(t, dir, "inbox", "--json")
-	for _, want := range []string{`"findings": []`, `"reviews": []`, `"questions": []`} {
+	for _, want := range []string{`"findings": []`, `"reviews": []`, `"submits": []`, `"questions": []`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("missing %s in\n%s", want, js)
 		}
@@ -121,5 +125,84 @@ func TestPrimeListsFindingsWaitingOnMe(t *testing.T) {
 		if !strings.Contains(out, tui) {
 			t.Errorf("prime lacks %q:\n%s", tui, out)
 		}
+	}
+}
+
+// Issue #265 AC-2: a draft of mine whose Grill is finished and whose
+// plan.md is written and valid waits for me to submit it, in bfc inbox, its
+// JSON and Prime alike; an open Question to me, or a plan.md that is still
+// the repository's template, keeps it out.
+func TestInboxListsADraftReadyToSubmit(t *testing.T) {
+	t.Parallel()
+	dir, mine, _ := draftWithPlan(t)
+	// A repository's template may itself be a valid plan.md; a plan.md
+	// that is still that template was not written, so it is not ready.
+	template := validPlan + "\n<!-- Replace this example with the plan. -->\n"
+	writeFile(t, filepath.Join(dir, ".beforecode", "templates", "plan.md"), template)
+	tplShort, tplID := newPlan(t, dir, "Template only")
+	writeRef(t, dir, "plan", map[string][]byte{core.PlanDir(tplID) + "/plan.md": []byte(template)})
+
+	if out := mustBfc(t, dir, "inbox"); !strings.Contains(out, "Submits (1)\n  "+mine+"  Payments\n") || strings.Contains(out, tplShort) {
+		t.Errorf("bfc inbox:\n%s", out)
+	}
+	var got struct {
+		Submits []struct {
+			Plan    string `json:"plan"`
+			ShortID string `json:"short_id"`
+			Title   string `json:"title"`
+		} `json:"submits"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "inbox", "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Submits) != 1 || got.Submits[0].ShortID != mine || got.Submits[0].Title != "Payments" || len(got.Submits[0].Plan) != 26 {
+		t.Errorf("submits = %+v", got.Submits)
+	}
+	want := "- Submit " + mine + " Payments: the Grill is finished and plan.md is valid: tell the user to open `bfc`, select it and press `s` to submit."
+	if out := mustBfc(t, dir, "prime"); !strings.Contains(out, want) {
+		t.Errorf("prime lacks %q:\n%s", want, out)
+	}
+
+	as(t, dir, benP)
+	mustBfc(t, dir, "ask", mine, "--to", "ada@example.com", "-m", "Which cards fail?")
+	as(t, dir, adaP)
+	if js := mustBfc(t, dir, "inbox", "--json"); !strings.Contains(js, `"submits": []`) {
+		t.Errorf("a draft with an open Question to its author is not ready:\n%s", js)
+	}
+}
+
+// Issue #265 AC-1: a Question in bfc inbox --json carries the options and
+// the recommended one it was asked with, and says whether it is a Grill
+// Question, the only kind bfc reply --skip takes.
+func TestInboxQuestionsCarryOptionsAndGrill(t *testing.T) {
+	t.Parallel()
+	dir, mine, _ := draftWithPlan(t)
+	setEnv(t, agentEnv, "1")
+	grill := strings.TrimSpace(mustBfc(t, dir, "ask", mine, "--to", "ada@example.com", "--option", "Per user", "--option", "Per repository", "--recommend", "Per user", "-m", "Count the limit per user or per repository?"))
+	setEnv(t, agentEnv, "")
+	as(t, dir, benP)
+	plain := strings.TrimSpace(mustBfc(t, dir, "ask", mine, "--to", "ada@example.com", "-m", "Refunds too?"))
+	as(t, dir, adaP)
+
+	var got struct {
+		Questions []struct {
+			ID          string   `json:"id"`
+			Options     []string `json:"options"`
+			Recommended *string  `json:"recommended"`
+			Grill       bool     `json:"grill"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "inbox", "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Questions) != 2 {
+		t.Fatalf("questions = %+v", got.Questions)
+	}
+	g, p := got.Questions[0], got.Questions[1]
+	if g.ID != grill || len(g.Options) != 2 || g.Options[0] != "Per user" || g.Options[1] != "Per repository" || g.Recommended == nil || *g.Recommended != "Per user" || !g.Grill {
+		t.Errorf("Grill Question = %+v", g)
+	}
+	if p.ID != plain || p.Options == nil || len(p.Options) != 0 || p.Recommended != nil || p.Grill {
+		t.Errorf("a person's Question without options = %+v", p)
 	}
 }

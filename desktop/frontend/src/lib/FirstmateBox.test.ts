@@ -9,7 +9,7 @@ import type { FirstmateEvent } from "./api";
 afterEach(cleanup);
 const ev = (kind: string, id: number, over: Partial<FirstmateEvent> = {}): FirstmateEvent => ({ id, repository: "repo", kind, wake: false, message: "", reply: "", error: "", ...over });
 const ok = async () => {};
-const emptyInbox = () => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], merges: [], questions: [], work: { yours: [], ready: [], paused: [], alone: true } });
+const emptyInbox = () => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], submits: [], merges: [], questions: [], work: { yours: [], ready: [], paused: [], alone: true } });
 
 describe("applyFirstmate (#264 AC-2)", () => {
   it("follows a message from queued to its reply", () => {

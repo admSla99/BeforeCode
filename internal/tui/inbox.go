@@ -150,6 +150,9 @@ func (m Inbox) sections() []inboxSection {
 	for _, r := range w.Reviews {
 		ready = append(ready, item("review "+r.ShortID, r.ShortID, "", "Review    "+m.th.short.Render(r.ShortID)+"  "+r.Title))
 	}
+	for _, r := range w.Submits {
+		ready = append(ready, item("submit "+r.ShortID, r.ShortID, "", "Submit    "+m.th.short.Render(r.ShortID)+"  "+r.Title))
+	}
 	for _, mg := range w.Merges {
 		l := item(fmt.Sprintf("merge %s %d", mg.ShortID, mg.PR), mg.ShortID, "",
 			fmt.Sprintf("Merge     %s  PR #%d  %s", m.th.short.Render(mg.ShortID), mg.PR, mg.Title))
@@ -537,7 +540,7 @@ func (m Inbox) header() string {
 func (m Inbox) summary() string {
 	w := m.data.Waiting
 	text := m.th.title.Render("You're clear.") + "  " + m.th.dim.Render("Nothing needs you right now.")
-	if n := len(w.Findings) + len(w.Reviews) + len(w.Merges) + len(w.Blocked) + len(w.Questions); n > 0 {
+	if n := len(w.Findings) + len(w.Reviews) + len(w.Submits) + len(w.Merges) + len(w.Blocked) + len(w.Questions); n > 0 {
 		head := fmt.Sprintf("%d things need you.", n)
 		if n == 1 {
 			head = "1 thing needs you."
@@ -546,7 +549,7 @@ func (m Inbox) summary() string {
 		for _, k := range []struct {
 			n    int
 			noun string
-		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Merges), "merge"}, {len(w.Blocked), "Blocked Task"}, {len(w.Questions), "Question"}} {
+		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Submits), "submit"}, {len(w.Merges), "merge"}, {len(w.Blocked), "Blocked Task"}, {len(w.Questions), "Question"}} {
 			if k.n > 0 {
 				kinds = append(kinds, plural(k.n, k.noun))
 			}
