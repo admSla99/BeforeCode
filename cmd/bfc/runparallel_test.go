@@ -46,9 +46,7 @@ func TestRunParallelTasks(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	// Issue #223 checks ordering, not elapsed time. The package test deadline
-	// bounds completion; a separate short deadline cancels valid Windows git work.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := parallelRunContext(t)
 	defer cancel()
 	finished := false
 	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=`+filepath.ToSlash(claudeFixture("review-pass.jsonl"))+`"; exit 0;; esac; n=$(basename "$PWD"); if [ "$n" = T-3 ]; then test -f T-1.txt && test -f T-2.txt || exit 1; fi; `+sessionScript(record))
@@ -219,7 +217,7 @@ func TestRunParallelLimit(t *testing.T) {
 				mu.Unlock()
 			}))
 			defer server.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := parallelRunContext(t)
 			defer cancel()
 			setEnv(t, "FAKECLAUDE_WAIT_URL", server.URL)
 			setEnv(t, "FAKECLAUDE_EXEC", sessionScript(record))
@@ -276,7 +274,7 @@ func TestRunParallelSessionHandoffs(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := parallelRunContext(t)
 	defer cancel()
 	setEnv(t, "FAKECLAUDE_WAIT_URL", server.URL)
 	setEnv(t, "FAKECLAUDE_EXEC", `n=$(basename "$PWD"); `+sessionScript(record)+`; '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+short+` "$n" --done --no-checks 'scripted implementation' -m 'Completed in parallel'`)
@@ -305,4 +303,15 @@ func TestRunParallelSessionHandoffs(t *testing.T) {
 		}
 	}
 	t.Log("Two child bfc handoffs completed; both branch files merged")
+}
+
+// Issue #223 checks ordering rather than execution speed. Leave time to
+// cancel sessions and report a failure before the package timeout panics.
+func parallelRunContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Minute)
+	if packageDeadline, ok := t.Deadline(); ok {
+		deadline = packageDeadline.Add(-30 * time.Second)
+	}
+	return context.WithDeadline(context.Background(), deadline)
 }
