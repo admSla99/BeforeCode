@@ -3,7 +3,9 @@
   // A Question to the developer, decided in the Inbox (#265): each option
   // is one click that records it, the recommended one marked and none
   // picked beforehand; a field takes an answer of their own. Skip shows
-  // only on a Grill Question, the only kind bfc reply --skip takes.
+  // only on a Grill Question, the only kind bfc reply --skip takes. A Grill
+  // Question says Grill, not its author: the agent asked it as the
+  // developer, so its author is the developer themself.
   let { question, onopen, onanswer, onskip }: { question: InboxQuestion; onopen: (id: string) => void; onanswer: (id: string, body: string) => Promise<void>; onskip: (id: string) => Promise<void> } = $props();
   let text = $state("");
   let error = $state("");
@@ -29,7 +31,7 @@
 </script>
 
 <div class="item" role="group" aria-label={`Question in ${question.short_id}`}>
-  <button class="line" onclick={() => onopen(question.short_id)}><span class="kind">Question</span><span class="mono">{question.short_id}</span><span>{question.title} · from {question.author.name || question.author.email}</span></button>
+  <button class="line" onclick={() => onopen(question.short_id)}><span class="kind">Question</span><span class="mono">{question.short_id}</span><span>{question.title} · {question.grill ? "Grill" : `from ${question.author.name || question.author.email}`}</span></button>
   <p class="body">{question.body}</p>
   {#if question.options?.length}
     <div class="choices" role="group" aria-label="Choices">

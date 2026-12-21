@@ -49,6 +49,7 @@ describe("issue #265 deciding in the Inbox", () => {
     expect(choices.map(b => b.textContent?.trim())).toEqual(["Per userrecommended", "Per repository"]);
     for (const b of choices) expect(b.getAttribute("aria-pressed")).toBeNull();
     expect(screen.getByText("Count the limit per user or per repository?")).toBeTruthy();
+    expect(screen.getByText("Desktop Inbox · Grill")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Per repository" }));
     const field = screen.getByRole("textbox", { name: "Your own answer" });
     expect((screen.getByRole("button", { name: "Answer" }) as HTMLButtonElement).disabled).toBe(true);
@@ -60,11 +61,12 @@ describe("issue #265 deciding in the Inbox", () => {
   // Question without options has only the field.
   it("offers Skip only on a Grill Question", async () => {
     const { calls, decide } = decider();
-    const plain = { ...question, id: "01P", options: [], recommended: "", grill: false, body: "Refunds too?" };
+    const plain = { ...question, author: { name: "Ben", email: "ben@example.com" }, id: "01P", options: [], recommended: "", grill: false, body: "Refunds too?" };
     render(Inbox, { inbox: { ...emptyInbox(), questions: [question, plain] }, onopen: () => {}, decide });
     const [grill, other] = screen.getAllByRole("group", { name: "Question in bfc-pn69" });
     expect(within(other).queryByRole("button", { name: "Skip" })).toBeNull();
     expect(within(other).queryByRole("group", { name: "Choices" })).toBeNull();
+    expect(within(other).getByText("Desktop Inbox · from Ben")).toBeTruthy();
     await fireEvent.click(within(grill).getByRole("button", { name: "Skip" }));
     expect(calls).toEqual(["skip 01Q"]);
   });
