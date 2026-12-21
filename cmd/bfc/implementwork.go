@@ -540,10 +540,7 @@ func (w *implementWork) finish() error {
 		return fmt.Errorf("pushing %s: %w", plan, err)
 	}
 	w.say("pushed %s to %s", plan, w.su.remote)
-	result, _, err := w.session(agent.Task{
-		Prompt: pullRequestPrompt(v.ShortID, plan), AllowedTools: pullRequestTools,
-		Model: w.su.model, Dir: w.su.root, Env: []string{runMark(v.ShortID, "pull-request")},
-	}, "")
+	result, _, err := w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
 	if w.ctx.Err() != nil {
 		return w.interrupted("")
 	}
@@ -647,3 +644,7 @@ func (w *implementWork) autoCheck() {
 
 // osPath returns a path with forward slashes as the system spells it.
 func osPath(p string) string { return strings.ReplaceAll(p, "/", string(os.PathSeparator)) }
+
+func pullRequestTask(short, branch, model, dir string) agent.Task {
+	return agent.Task{Prompt: pullRequestPrompt(short, branch), AllowedTools: pullRequestTools, Model: model, Dir: dir, Env: []string{runMark(short, "pull-request")}}
+}
