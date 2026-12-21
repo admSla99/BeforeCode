@@ -68,6 +68,7 @@ func (s *Service) OpenRepository(dir string) {
 	interval := l.interval
 	l.mu.Unlock()
 	go func() {
+		s.wakeAuto(dir)
 		s.SyncNow(dir)
 		t := time.NewTicker(interval)
 		defer t.Stop()
@@ -106,7 +107,20 @@ func (s *Service) SyncNow(dir string) SyncResult {
 	if emit != nil {
 		emit(r)
 	}
+	if r.OK && r.Changed {
+		s.wakeAuto(dir)
+	}
 	return r
+}
+
+// syncAndWake syncs after one of the app's own writes, so that others see
+// it, and wakes the First mate: a sync after an own write reports no
+// change, yet an Approval or an answer is what the First mate waits on.
+func (s *Service) syncAndWake(dir string) {
+	r := s.SyncNow(dir)
+	if !r.OK || !r.Changed { // a changed sync has woken it already
+		s.wakeAuto(dir)
+	}
 }
 
 // runSync runs bfc sync in dir.

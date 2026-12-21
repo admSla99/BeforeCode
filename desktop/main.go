@@ -21,6 +21,8 @@ func init() {
 	application.RegisterEvent[service.SyncResult]("sync")
 	// It reports the progress of each Claude turn as this one.
 	application.RegisterEvent[service.TurnEvent]("turn")
+	// And each message, wake and reply of the First mate as this one.
+	application.RegisterEvent[service.FirstmateEvent]("firstmate")
 }
 
 func main() {
@@ -50,7 +52,8 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
-		// Closing the window stops a running Claude turn first.
+		// Closing the window stops a running Claude turn and First mate turn
+		// first; a runner the First mate started keeps going (ADR 0037).
 		OnShutdown: svc.StopAll,
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -58,6 +61,7 @@ func main() {
 	})
 	service.SetSyncEmitter(svc, func(r service.SyncResult) { app.Event.Emit("sync", r) })
 	service.SetTurnEmitter(svc, func(e service.TurnEvent) { app.Event.Emit("turn", e) })
+	service.SetFirstmateEmitter(svc, func(e service.FirstmateEvent) { app.Event.Emit("firstmate", e) })
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "BeforeCode",
 		Width:  1100,

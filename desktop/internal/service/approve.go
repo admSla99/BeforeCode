@@ -19,7 +19,7 @@ type GateResult struct {
 // Approve approves the plan id with bfc approve, a Gate of the Desktop
 // app (ADR 0027); a note that is not empty goes with -m. bfc
 // decides whether the viewer may; its refusal is the error. A sync
-// follows, so others see the Approval.
+// follows, so others see the Approval, and a wake of the First mate.
 func (s *Service) Approve(dir, id, note string) (GateResult, error) {
 	args := []string{"approve", id}
 	if note != "" {
@@ -29,6 +29,6 @@ func (s *Service) Approve(dir, id, note string) (GateResult, error) {
 	if err != nil {
 		return GateResult{}, err
 	}
-	go s.SyncNow(dir)
+	go s.syncAndWake(dir)
 	return a, nil
 }

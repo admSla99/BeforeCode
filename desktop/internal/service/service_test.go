@@ -53,7 +53,11 @@ func TestMain(m *testing.M) {
 
 func newService(t *testing.T, r *bfccli.Runner, chosen string) *Service {
 	t.Helper()
-	return New(r, filepath.Join(t.TempDir(), "BeforeCode", "settings.json"), func() (string, error) { return chosen, nil })
+	s := New(r, filepath.Join(t.TempDir(), "BeforeCode", "settings.json"), func() (string, error) { return chosen, nil })
+	// A test with the real bfc must not start a First mate turn, which would
+	// run Claude Code; the tests of firstmate.go turn this on with a fake bfc.
+	s.firstmate.auto = false
+	return s
 }
 
 // AC-2: the version of bfc, or that it was not found and where to get it.

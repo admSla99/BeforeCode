@@ -12,6 +12,7 @@ import type * as service$0 from "../../../../admSla99/BeforeCode/desktop/interna
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "firstmate": service$0.FirstmateEvent;
             "sync": service$0.SyncResult;
             "turn": service$0.TurnEvent;
         }

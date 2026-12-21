@@ -21,6 +21,10 @@ import (
 // DefaultTimeout bounds one call to bfc.
 const DefaultTimeout = 30 * time.Second
 
+// interruptGrace is how long a cancelled Stream lets bfc end after the
+// interrupt before it kills it.
+const interruptGrace = 10 * time.Second
+
 // ErrNotFound is returned when there is no bfc command to run.
 var ErrNotFound = errors.New("bfc was not found next to the app or on PATH")
 
@@ -173,6 +177,16 @@ func (r *Runner) Stream(ctx context.Context, dir string, line func(string), args
 		return nil, r.notFound()
 	}
 	cmd := command(ctx, r.Path, dir, args...)
+	// Cancelling interrupts bfc first: a turn of the First mate or the Grill
+	// then stops the Claude Code it started, which a kill would leave
+	// running. Windows has no interrupt to send; bfc is killed there.
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			return cmd.Process.Kill()
+		}
+		time.AfterFunc(interruptGrace, func() { _ = cmd.Process.Kill() })
+		return nil
+	}
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	pipe, err := cmd.StderrPipe()

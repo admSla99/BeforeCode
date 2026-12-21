@@ -15,6 +15,6 @@ func (s *Service) Submit(dir, id string) (GateResult, error) {
 	if err != nil {
 		return GateResult{}, err
 	}
-	go s.SyncNow(dir)
+	go s.syncAndWake(dir)
 	return g, nil
 }

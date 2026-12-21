@@ -9,6 +9,9 @@ export {
 export type {
     Action,
     BfcStatus,
+    FirstmateEvent,
+    FirstmateLogEvent,
+    FirstmateTurn,
     GateResult,
     InboxData,
     InboxFinding,

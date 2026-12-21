@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult, type InboxData } from "./lib/api";
+  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult, type InboxData, type FirstmateEvent, type FirstmateTurn } from "./lib/api";
+  import { applyFirstmate, type Exchange } from "./lib/firstmate";
+  import Conversation from "./lib/Conversation.svelte";
   import { syncText } from "./lib/sync";
   import { applyTurn, type ClaudeActions, type Turn } from "./lib/claude";
   import type { TurnEvent } from "./lib/api";
@@ -15,7 +17,9 @@
   let repository = $state("");
   let plans: Plan[] | null = $state(null);
   let inbox: InboxData | null = $state(null);
-  let tab: "inbox" | "plans" = $state("inbox");
+  let tab: "inbox" | "plans" | "conversation" = $state("inbox");
+  let exchanges: Exchange[] = $state([]);
+  let conversation: FirstmateTurn[] = $state([]);
   let error = $state("");
   let loading = $state(false);
   let current: PlanDetail | null = $state(null);
@@ -48,6 +52,25 @@
     await Service.Reply(repository, id, to, body);
     await reload();
   }
+
+  async function loadConversation() {
+    try {
+      conversation = (await Service.FirstmateLog(repository)) ?? [];
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function showConversation() {
+    tab = "conversation";
+    await loadConversation();
+  }
+
+  const firstmate = {
+    get exchanges() { return exchanges; },
+    onsend: async (text: string) => { await Service.SendToFirstmate(repository, text); },
+    onstop: async () => { await Service.StopFirstmate(); },
+  };
 
   let turn: Turn | null = $state(null);
   const claude: ClaudeActions = $derived({
@@ -115,6 +138,8 @@
     current = null;
     plans = null;
     inbox = null;
+    exchanges = [];
+    conversation = [];
     tab = "inbox";
     error = "";
     loading = true;
@@ -150,6 +175,16 @@
       turn = applyTurn(turn, e);
       if (e.kind === "answered" || e.kind === "stopped") void reload();
     });
+    Events.On("firstmate", (ev: { data: FirstmateEvent }) => {
+      const e = ev.data;
+      if (e.repository !== repository) return;
+      exchanges = applyFirstmate(exchanges, e);
+      // A turn may have written plans, and its turn is in the log.
+      if (e.kind === "answered" || e.kind === "failed" || e.kind === "stopped") {
+        void reload();
+        if (tab === "conversation") void loadConversation();
+      }
+    });
     window.addEventListener("focus", () => void Service.SetFocused(true));
     window.addEventListener("blur", () => void Service.SetFocused(false));
     setInterval(() => (now = new Date()), 5000);
@@ -169,6 +204,7 @@
     <nav aria-label="Repository views">
       <button class:active={tab === "inbox"} aria-current={tab === "inbox" ? "page" : undefined} onclick={() => tab = "inbox"}>Inbox</button>
       <button class:active={tab === "plans"} aria-current={tab === "plans" ? "page" : undefined} onclick={() => tab = "plans"}>Plans</button>
+      <button class:active={tab === "conversation"} aria-current={tab === "conversation" ? "page" : undefined} onclick={showConversation}>Conversation</button>
     </nav>
   {/if}
   <span class="spacer"></span>
@@ -187,7 +223,9 @@
     <p class="muted">Loading repository…</p>
   {:else if plans}
     {#if tab === "inbox" && inbox}
-      <Inbox {inbox} onopen={openPlan} />
+      <Inbox {inbox} onopen={openPlan} {firstmate} />
+    {:else if tab === "conversation"}
+      <Conversation turns={conversation} />
     {:else}
       <PlanList {plans} onopen={openPlan} />
     {/if}
