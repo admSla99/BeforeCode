@@ -104,7 +104,7 @@ func claimTask(ctx context.Context, cmd *cobra.Command, query, task string) (ind
 		}
 		switch {
 		case !ok:
-			return fail(fmt.Errorf("%s has no open Task; bfc ready lists the open Tasks of the approved plans", v.ShortID))
+			return fail(fmt.Errorf("%s has no open or Paused Task whose after: Tasks are completed; bfc ready lists the open Tasks of the approved plans", v.ShortID))
 		}
 		task = next.ID
 	}

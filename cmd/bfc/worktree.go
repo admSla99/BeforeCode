@@ -159,7 +159,7 @@ func worktreeTask(v index.Plan, task string) (string, error) {
 	if task == "" {
 		next, ok := core.NextTask(v.Status, v.Plan)
 		if !ok {
-			return "", fmt.Errorf("%s has no open Task; bfc ready lists the open Tasks of the approved plans", v.ShortID)
+			return "", fmt.Errorf("%s has no open or Paused Task whose after: Tasks are completed; bfc ready lists the open Tasks of the approved plans", v.ShortID)
 		}
 		return next.ID, nil
 	}
