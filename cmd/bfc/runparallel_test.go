@@ -46,7 +46,9 @@ func TestRunParallelTasks(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// Issue #223 checks ordering, not elapsed time. The package test deadline
+	// bounds completion; a separate short deadline cancels valid Windows git work.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	finished := false
 	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=`+filepath.ToSlash(claudeFixture("review-pass.jsonl"))+`"; exit 0;; esac; n=$(basename "$PWD"); if [ "$n" = T-3 ]; then test -f T-1.txt && test -f T-2.txt || exit 1; fi; `+sessionScript(record))
