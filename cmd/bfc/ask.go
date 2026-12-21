@@ -122,9 +122,11 @@ bfc ask --to: an email address or ai. It stays open until one of them
 answers it, as a Question from bfc ask does.
 
 When the reply answers a Question that blocks a Task (a Paused Task whose
-Handoff names it), a person running it also hands the plan to the runner of
-this clone or starts one in the background, so that the Task goes on; the
-line that says so goes to stderr. Inside an agent it only writes the reply.
+Handoff names it), a person running it in the clone that ran the plan also
+hands the plan to the runner of this clone or starts one in the background, so
+that the Task goes on; the line that says so goes to stderr. In another clone,
+and inside an agent, it only writes the reply; in another clone the line says
+that bfc run <id> in the clone that ran the plan takes the Task up.
 
 --skip skips an open Grill Question addressed to you instead of answering
 it, so that it no longer blocks approval (ADR 0019). -m gives a reason;
