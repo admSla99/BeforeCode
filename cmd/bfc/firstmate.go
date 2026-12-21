@@ -129,9 +129,6 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 	if err := readFirstmateJSON(filepath.Join(dir, "snapshot.json"), &previous); err != nil {
 		// A disposable snapshot may be lost or corrupted independently of
 		// the session. Rebuild context instead of guessing a delta.
-		if err := os.Remove(filepath.Join(dir, "session")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
 		previous = firstmateSnapshot{}
 	}
 	if previous.Plans == nil {

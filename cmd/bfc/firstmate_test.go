@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/spf13/cobra"
 )
 
@@ -361,4 +362,39 @@ func TestFirstmateLostSnapshotStartsFresh(t *testing.T) {
 	if strings.Contains(a, "--resume\n") || !strings.Contains(a, "## Your developer") {
 		t.Fatal(a)
 	}
+}
+
+// #262 and ADR 0044 decision 4: starting the runner leaves the First mate
+// turn and its environment behind, so a real Task session can run.
+func TestFirstmateStartsDetachedTaskSession(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _, _ := implementedRepo(t)
+	envFile := filepath.Join(t.TempDir(), "session-env")
+	setEnv(t, agentEnv, "1")
+	setEnv(t, runEnv, firstmateMark)
+	setEnv(t, "FAKECLAUDE_EXEC", `printf '%s\n%s\n' "${CLAUDECODE-unset}" "$BFC_RUN" > '`+filepath.ToSlash(envFile)+`'`)
+	setEnv(t, "FAKECLAUDE_HANG", "1")
+	t.Cleanup(func() { setEnv(t, agentEnv, ""); setEnv(t, runEnv, ""); _, _ = bfcIn(t, dir, "run", "stop", short) })
+	cmd := binaryIn(t, dir)
+	if _, err := newImplementSetup(cmd.Context(), cmd, short, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startRunner(cmd, runDirIn(t, dir), short); err != nil {
+		t.Fatal(err)
+	}
+	waitSession(t, dir, short, "T-1")
+	if got := readFile(t, envFile); got != "unset\n"+short+"/T-1\n" {
+		t.Fatalf("Task session inherited First mate environment: %q", got)
+	}
+	for _, e := range claimEvents(t, dir, id) {
+		if e.Type == core.Claimed && e.Agent != "" {
+			t.Fatalf("runner Claim authored as agent: %q", e.Agent)
+		}
+	}
+	if out, err := bfcIn(t, dir, "run", short); err == nil || !strings.Contains(out, "--background") {
+		t.Fatal(err, out)
+	}
+	setEnv(t, agentEnv, "")
+	setEnv(t, runEnv, "")
+	mustBfc(t, dir, "run", "stop", short)
 }
