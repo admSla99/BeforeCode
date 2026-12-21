@@ -199,8 +199,8 @@ func (r *changeReviewRun) tell(format string, a ...any) {
 	}
 }
 
-// reviewWorktree is the worktree of the review beneath the clone's git
-// directory (ADR 0040).
+// reviewWorktree is the worktree of the review, beside the worktrees of the
+// plan's Tasks (ADR 0040, ADR 0048).
 func (r *changeReviewRun) reviewWorktree() (store.TaskWorktree, error) {
 	p, err := r.setup.s.TaskWorktreePath(r.ctx, r.setup.plan.ShortID, store.ReviewWorktree)
 	if err != nil {
@@ -215,6 +215,9 @@ func (r *changeReviewRun) reviewWorktree() (store.TaskWorktree, error) {
 // lost, and the call stops (stopped is why).
 func (r *changeReviewRun) freshWorktree() (wt store.TaskWorktree, stopped string, err error) {
 	s := r.setup.s
+	if _, err := s.MoveLegacyTaskWorktree(r.ctx, r.setup.plan.ShortID, store.ReviewWorktree); err != nil {
+		return wt, "", err
+	}
 	wt, err = r.reviewWorktree()
 	if err != nil {
 		return wt, "", err
@@ -570,7 +573,7 @@ plan, and shares it.
 
 A review without blocking Review findings passes, and the command ends
 successfully. With blocking findings, a fix session on the first model works in
-.git/beforecode/worktrees/<Short ID>/review on the branch <plan branch>--review;
+~/.beforecode/worktrees/<clone>/<Short ID>/review on the branch <plan branch>--review;
 bfc merges its commits into the plan branch and reviews again, which reads what
 changed since the previous round. After 3 fix rounds the plan is Blocked and the
 command fails with the last round's findings. --no-fix reviews once and leaves the

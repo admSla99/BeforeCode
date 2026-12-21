@@ -190,7 +190,7 @@ func TestRunReviewsTheChangeAfterTheLastTask(t *testing.T) {
 	if slices.Contains(rev.opts, "--permission-mode") {
 		t.Errorf("the reviewer got a permission mode: %q", rev.opts)
 	}
-	if !strings.HasSuffix(filepath.ToSlash(rev.dir), "/worktrees/"+short+"/review") {
+	if !strings.HasSuffix(filepath.ToSlash(rev.dir), worktreeSuffix(short, "review")) {
 		t.Errorf("the reviewer ran in %s, want the review worktree of %s", rev.dir, short)
 	}
 	for _, w := range []string{"`bfc show " + short + "`", "git diff ", "acceptance criteria"} {
@@ -240,7 +240,7 @@ func TestBlockingFindingsStartAFixSessionAndAnotherRound(t *testing.T) {
 	if got := modelOf(fix.opts); got != "sonnet" {
 		t.Errorf("the fix session ran on %q, want the first model, sonnet", got)
 	}
-	if !strings.HasSuffix(filepath.ToSlash(fix.dir), "/worktrees/"+short+"/review") {
+	if !strings.HasSuffix(filepath.ToSlash(fix.dir), worktreeSuffix(short, "review")) {
 		t.Errorf("the fix session ran in %s, want the review worktree", fix.dir)
 	}
 	if !slices.Contains(fix.tools(), "Bash(git commit:*)") || !strings.Contains(fix.prompt, "T-2.txt:1: The invalid card still returns 200.") || strings.Contains(fix.prompt, "table test") {

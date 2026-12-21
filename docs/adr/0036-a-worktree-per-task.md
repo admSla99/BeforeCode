@@ -1,6 +1,6 @@
 # ADR 0036: Each Task that bfc runs gets a worktree of its own
 
-Date: the day it merges. Status: accepted. Decided by the maintainer after a Grill of the questions in #215. Amends [ADR 0025](0025-agent-starts-the-plan.md) for the runs that `bfc` starts; ADR 0025 still holds for the pasted Implementation prompt.
+Date: the day it merges. Status: accepted; where a worktree lies is amended by [ADR 0048](0048-worktrees-outside-the-git-directory.md), because Claude Code refuses writes beneath `.git`. Decided by the maintainer after a Grill of the questions in #215. Amends [ADR 0025](0025-agent-starts-the-plan.md) for the runs that `bfc` starts; ADR 0025 still holds for the pasted Implementation prompt.
 
 ## Context
 

@@ -100,7 +100,7 @@ func TestStrongerRetryWithQuestion(t *testing.T) {
 	if err != nil || detail.Tasks[0].RetryModel != "opus" {
 		t.Fatalf("Tasks = %+v, %v", detail.Tasks, err)
 	}
-	wt := filepath.Join(gitIn(t, dir, "rev-parse", "--absolute-git-dir"), "beforecode", "worktrees", short, "T-1")
+	wt := filepath.Join(worktreesRootOf(t, dir), short, "T-1")
 	writeFile(t, filepath.Join(wt, "earlier.txt"), "work from first session")
 	commit(t, wt)
 	if _, err := requestTaskRetry(adapter.cmd, short, "T-1"); err != nil {

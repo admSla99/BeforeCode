@@ -129,7 +129,7 @@ bfc export bfc-5v7x -o stripe.md   # one Markdown document of the plan, for a re
 A Task can have a worktree of its own, so that its work stays out of your checkout:
 
 ```
-bfc worktree add bfc-5v7x T-2      # prints .git/beforecode/worktrees/bfc-5v7x/T-2, on the branch <plan branch>--T-2
+bfc worktree add bfc-5v7x T-2      # prints ~/.beforecode/worktrees/<clone>/bfc-5v7x/T-2, on the branch <plan branch>--T-2
 bfc worktree list                  # the worktrees bfc made, with plan, Task and branch
 bfc worktree remove bfc-5v7x T-2   # the worktree and its branch; refuses uncommitted changes
 bfc worktree prune                 # those of done and closed plans

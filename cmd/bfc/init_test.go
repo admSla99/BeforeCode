@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 const plansRef = "refs/beforecode/plans"
@@ -36,7 +37,10 @@ func TestMain(m *testing.M) {
 	// merged pull requests of every in-progress plan (plan bfc-1qqj), so a
 	// test that wants gh sets the fake with useFakeGh.
 	noGh := filepath.Join(dir, "no-gh-here")
-	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1", ghEnv: noGh} {
+	// The worktrees of Tasks go beneath the test's directory, not the
+	// developer's home; each clone gets its own directory there.
+	worktrees := filepath.Join(dir, "worktrees")
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1", ghEnv: noGh, store.WorktreesEnv: worktrees} {
 		if err := os.Setenv(k, v); err != nil {
 			panic(err)
 		}

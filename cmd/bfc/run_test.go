@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -134,6 +135,36 @@ func TestRunRefusesADraftAPlanInReviewAndAnAgent(t *testing.T) {
 	}
 	if _, err := os.Stat(runDirIn(t, dir).lock()); !os.IsNotExist(err) {
 		t.Errorf("a refused run left the lock: %v", err)
+	}
+}
+
+// ADR 0048: a Paused Task whose worktree an older bfc made beneath .git,
+// where Claude Code refuses every write, runs in a worktree moved out of it
+// and completes.
+func TestRunMovesALegacyWorktreeOutOfTheGitDirectory(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _, record := implementedRepo(t)
+	legacy := legacyWorktree(t, dir, short, "T-1")
+
+	out, err := bfcIn(t, dir, "run", short)
+
+	if err != nil {
+		t.Fatalf("bfc run: %v\n%s", err, out)
+	}
+	// The base name of the root, not the whole path: the session reports
+	// its directory with links resolved.
+	want := path.Base(worktreesRootOf(t, dir)) + "/" + short + "/T-1"
+	if dirs := sessionDirs(t, record); len(dirs) == 0 || !strings.HasSuffix(filepath.ToSlash(dirs[0]), want) {
+		t.Errorf("sessions ran in %q, want T-1 first in %s", dirs, want)
+	}
+	if got := taskStates(t, dir, id); got["T-1"] != core.TaskCompleted {
+		t.Errorf("Task states = %v, want T-1 completed", got)
+	}
+	if !strings.Contains(out, "moved the worktree of T-1 out of the git directory") {
+		t.Errorf("the run does not say it moved the worktree:\n%s", out)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("the old worktree %s is still there: %v", legacy, err)
 	}
 }
 
