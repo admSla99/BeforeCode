@@ -196,7 +196,22 @@ All of these read from the index (section 4), which brings itself up to date wit
 }
 ```
 
-A Finding has `criterion` (the acceptance criterion that is not met) or `out_of_scope` (the change). The lists are `[]` when empty, never `null`.
+A Finding has `criterion` (the acceptance criterion that is not met) or `out_of_scope` (the change). The lists are `[]` when empty, never `null`. `work` adds the TUI's work part, computed by `gatherWork` and `core.WorkOf` for the same git author:
+
+```json
+{
+"work": {
+  "yours": [{"plan": "01JD3K8Q2W5V7X9Y0Z1A2B3C4D", "short_id": "bfc-5v7x", "title": "Payments via Stripe", "labels": ["payments"], "state": "in-progress", "done": [], "now": [{"id": "T-1", "text": "Add the client.", "state": "claimed", "holder": {"name": "Jana Nováková", "email": "jana@example.com"}, "agent": "claude-code"}], "next": []}],
+  "ready": [{"plan": "01JD3K8Q2W5V7X9Y0Z1A2B3C4D", "short_id": "bfc-5v7x", "title": "Payments via Stripe", "task": {"id": "T-2", "text": "Wire the flag.", "state": "open"}}],
+  "paused": [{"plan": "01JD3K8Q2W5V7X9Y0Z1A2B3C4D", "short_id": "bfc-5v7x", "title": "Payments via Stripe", "task": {"id": "T-3", "text": "Add retries.", "state": "paused", "holder": {"name": "Jana Nováková", "email": "jana@example.com"}}, "note": "Client ready."}],
+  "alone": true
+}
+}
+```
+
+`yours` holds plans where the viewer holds a Claim, with Tasks grouped as Done, Now and Next. `ready` holds open Tasks of approved and in-progress plans; `paused` adds the first line of the latest Handoff note. Tasks have the same shape as `bfc show --json`. Every work list, including `labels`, `done`, `now` and `next`, is `[]` when empty. `alone` says no active plan has another author or Claim holder. The text output of `bfc inbox` is unchanged.
+
+The Desktop app opens a repository on the Inbox, with Ready for you, Your work, Ready for an agent and Paused in that order. It reads every item through `bfc inbox --json`, shows Working alone from `work.alone`, and offers only opening a plan, never claim or acknowledge. Inbox and Plans tabs switch between it and the existing plan list; returning from a plan restores its originating tab. Both lists reload after changed syncs and the app's own writes. First mate chat and decisions remain later work (ADR 0044, #264 and #265).
 
 ### Editing plans
 
@@ -429,7 +444,7 @@ flowchart TB
     agents -.->|"reads (plan check on request)"| pr["Pull request"]
 ```
 
-Everything inside the `bfc` box runs locally for each team member; team members meet only through the GitHub remote. The Desktop app (ADR 0027) is a separate binary that reviews plans by running `bfc … --json`, like an agent; in the decided design (ADR 0044) it is also where the developer talks to the First mate; a sync server can be added later without changing the core.
+Everything inside the `bfc` box runs locally for each team member; team members meet only through the GitHub remote. The Desktop app (ADR 0027) is a separate binary that opens on the Inbox and reviews plans by running `bfc … --json`, like an agent; in the decided design (ADR 0044) it is also where the developer talks to the First mate; a sync server can be added later without changing the core.
 
 ### Main flows
 

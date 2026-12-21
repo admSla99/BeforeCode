@@ -13,6 +13,7 @@
   let {
     plan,
     onback,
+    backLabel = "Plans",
     openURL,
     onsend = async () => {},
     onreply = async () => {},
@@ -25,6 +26,7 @@
   }: {
     plan: PlanDetail;
     onback: () => void;
+    backLabel?: string;
     openURL: (url: string) => void;
     onsend?: (ref: string, body: string, to: string[]) => Promise<void>;
     onreply?: (id: string, body: string, to: string[]) => Promise<void>;
@@ -163,7 +165,7 @@
 
 <div class="view">
   <header>
-    <button onclick={onback} aria-label="Back to the plans">← Plans</button>
+    <button onclick={onback} aria-label={backLabel === "Plans" ? "Back to the plans" : "Back to the Inbox"}>← {backLabel}</button>
     <div class="title">
       <h2>{plan.title}</h2>
       <div class="meta">

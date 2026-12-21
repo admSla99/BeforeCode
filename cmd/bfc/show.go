@@ -204,14 +204,18 @@ type taskJSON struct {
 func toTasksJSON(v index.Plan) []taskJSON {
 	out := []taskJSON{}
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		j := taskJSON{ID: t.ID, Text: t.Text, State: t.State, Agent: t.Agent}
-		if t.State != core.TaskOpen {
-			holder := t.Holder
-			j.Holder = &holder
-		}
-		out = append(out, j)
+		out = append(out, toTaskJSON(t))
 	}
 	return out
+}
+
+func toTaskJSON(t core.TaskView) taskJSON {
+	j := taskJSON{ID: t.ID, Text: t.Text, State: t.State, Agent: t.Agent}
+	if t.State != core.TaskOpen {
+		holder := t.Holder
+		j.Holder = &holder
+	}
+	return j
 }
 
 // postJSON is a Message in the messages of bfc show --json: the shape of
