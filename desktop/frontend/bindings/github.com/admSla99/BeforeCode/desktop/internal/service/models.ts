@@ -34,6 +34,94 @@ export interface GateResult {
 }
 
 /**
+ * InboxData is the read-only Inbox reported by bfc inbox --json.
+ */
+export interface InboxData {
+    "identity": Person;
+    "findings": InboxFinding[] | null;
+    "reviews": InboxPlan[] | null;
+    "merges": InboxMerge[] | null;
+    "questions": InboxQuestion[] | null;
+    "work": InboxWork;
+}
+
+export interface InboxFinding {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "pr": number;
+    "check": string;
+    "criterion": string;
+    "out_of_scope": string;
+}
+
+export interface InboxMerge {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "pr": number;
+}
+
+export interface InboxPausedTask {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "task": InboxTask;
+    "note": string;
+}
+
+export interface InboxPlan {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+}
+
+export interface InboxQuestion {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "id": string;
+    "author": Person;
+    "at": string;
+    "to": string[] | null;
+    "ref": string;
+    "body": string;
+}
+
+export interface InboxTask {
+    "id": string;
+    "text": string;
+    "state": string;
+    "holder": Person | null;
+    "agent": string;
+}
+
+export interface InboxWork {
+    "yours": InboxYourPlan[] | null;
+    "ready": InboxWorkTask[] | null;
+    "paused": InboxPausedTask[] | null;
+    "alone": boolean;
+}
+
+export interface InboxWorkTask {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "task": InboxTask;
+}
+
+export interface InboxYourPlan {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "labels": string[] | null;
+    "state": string;
+    "done": InboxTask[] | null;
+    "now": InboxTask[] | null;
+    "next": InboxTask[] | null;
+}
+
+/**
  * Message is a Message of the Discussion as bfc show --json prints it
  * under messages, and as bfc comment, bfc ask and bfc reply print the one
  * they wrote.

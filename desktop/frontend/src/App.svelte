@@ -1,18 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult } from "./lib/api";
+  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult, type InboxData } from "./lib/api";
   import { syncText } from "./lib/sync";
   import { applyTurn, type ClaudeActions, type Turn } from "./lib/claude";
   import type { TurnEvent } from "./lib/api";
   import PlanView from "./lib/PlanView.svelte";
   import BfcVersion from "./lib/BfcVersion.svelte";
+  import Inbox from "./lib/Inbox.svelte";
   import PlanList from "./lib/PlanList.svelte";
   import ErrorMessage from "./lib/ErrorMessage.svelte";
 
   let status: BfcStatus | null = $state(null);
   let repository = $state("");
   let plans: Plan[] | null = $state(null);
+  let inbox: InboxData | null = $state(null);
+  let tab: "inbox" | "plans" = $state("inbox");
   let error = $state("");
   let loading = $state(false);
   let current: PlanDetail | null = $state(null);
@@ -25,7 +28,9 @@
   async function reload() {
     if (!repository) return;
     try {
-      plans = (await Service.Plans(repository)) ?? [];
+      const [nextPlans, nextInbox] = await Promise.all([Service.Plans(repository), Service.Inbox(repository)]);
+      plans = nextPlans ?? [];
+      inbox = nextInbox;
       if (current) current = await Service.Plan(repository, current.short_id);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -109,10 +114,12 @@
     repository = dir;
     current = null;
     plans = null;
+    inbox = null;
+    tab = "inbox";
     error = "";
     loading = true;
     try {
-      plans = (await Service.Plans(dir)) ?? [];
+      await reload();
       void Service.OpenRepository(dir);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -153,11 +160,17 @@
 </script>
 
 {#if current}
-  <PlanView plan={current} onback={back} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} {onsubmit} />
+  <PlanView plan={current} onback={back} backLabel={tab === "inbox" ? "Inbox" : "Plans"} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} {onsubmit} />
 {:else}
 <header>
   <h1>BeforeCode</h1>
   <BfcVersion {status} />
+  {#if repository}
+    <nav aria-label="Repository views">
+      <button class:active={tab === "inbox"} aria-current={tab === "inbox" ? "page" : undefined} onclick={() => tab = "inbox"}>Inbox</button>
+      <button class:active={tab === "plans"} aria-current={tab === "plans" ? "page" : undefined} onclick={() => tab = "plans"}>Plans</button>
+    </nav>
+  {/if}
   <span class="spacer"></span>
   {#if repository}<span class="muted" role="status">{syncStatus}</span>
     <button onclick={refresh} aria-label="Sync now">⟳</button>{/if}
@@ -171,9 +184,13 @@
   {#if error}
     <ErrorMessage message={error} />
   {:else if loading}
-    <p class="muted">Loading plans…</p>
+    <p class="muted">Loading repository…</p>
   {:else if plans}
-    <PlanList {plans} onopen={openPlan} />
+    {#if tab === "inbox" && inbox}
+      <Inbox {inbox} onopen={openPlan} />
+    {:else}
+      <PlanList {plans} onopen={openPlan} />
+    {/if}
   {:else if status?.found}
     <p class="muted">Open a clone of a repository to see its plans.</p>
   {/if}
@@ -189,6 +206,9 @@
     border-bottom: 1px solid var(--border);
     background: var(--panel);
   }
+  nav { display: flex; gap: 4px; }
+  nav button { border: 0; background: transparent; }
+  nav button.active { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 0; }
   h1 { font-size: 16px; margin: 0; }
   .spacer { flex: 1; }
   main { padding: 16px 20px; }
