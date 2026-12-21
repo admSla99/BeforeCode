@@ -51,7 +51,9 @@ func BlockedItems(p Person, ref PlanRef, pl PlanWork, blocked map[string][]Messa
 		// A Handoff that names a Question is the Question's, open or
 		// answered: once answered, the Task is free for the runner, not stopped.
 		failed := ok && h.Agent != "" && !slices.ContainsFunc(pl.Messages, func(m Message) bool { return m.IsQuestion() && handoffNames(h, m) })
-		if !ok || len(qs) == 0 && !failed || !samePerson(p, pl.Status.Author) && !(failed && samePerson(p, h.Author)) {
+		waits := len(qs) > 0 || failed
+		mine := samePerson(p, pl.Status.Author) || failed && samePerson(p, h.Author)
+		if !ok || !waits || !mine {
 			continue
 		}
 		if text == nil {
