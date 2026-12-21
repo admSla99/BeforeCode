@@ -1,0 +1,355 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/admSla99/BeforeCode/internal/agent"
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
+	"github.com/admSla99/BeforeCode/internal/shellgate"
+	"github.com/spf13/cobra"
+)
+
+const firstmateMark = "firstmate"
+
+var firstmateCommands = []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}
+
+func firstmateAllows(line shellgate.Line) bool {
+	if line.Dynamic || line.Redirect || len(line.Parts) == 0 {
+		return false
+	}
+	for _, part := range line.Parts {
+		words := part.Words
+		if len(words) < 2 || words[0] != "bfc" || !slices.Contains(firstmateCommands, words[1]) {
+			return false
+		}
+	}
+	return true
+}
+
+func newFirstmateCmd() *cobra.Command {
+	var message string
+	var asJSON bool
+	cmd := &cobra.Command{Use: "firstmate", Short: "Talk to the First mate in this clone's kept session", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if !cmd.Flags().Changed("message") {
+			data, err := io.ReadAll(cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			message = string(data)
+		}
+		if strings.TrimSpace(message) == "" {
+			return errors.New("give the First mate a message with -m or stdin")
+		}
+		return runFirstmate(cmd, message, false, asJSON)
+	}}
+	cmd.Flags().StringVarP(&message, "message", "m", "", "message to the First mate (otherwise read stdin)")
+	cmd.PersistentFlags().BoolVar(&asJSON, "json", false, "print event lines and the final reply as JSON")
+	cmd.AddCommand(&cobra.Command{Use: "wake", Short: "Run a turn only when the developer's plans need it", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return runFirstmate(cmd, "", true, asJSON) }}, &cobra.Command{Use: "log", Short: "Read this clone's local First mate conversation", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return printFirstmateLog(cmd, asJSON) }})
+	return cmd
+}
+
+// dontAsk keeps a denied command from becoming a permission prompt outside
+// this one-turn command; the preset grants only ADR 0044's commands.
+func firstmateTask(prompt, session, model, root string) agent.Task {
+	allowed := []string{"Read", "Grep", "Glob"}
+	for _, name := range firstmateCommands {
+		allowed = append(allowed, "Bash(bfc "+name+":*)")
+	}
+	return agent.Task{Prompt: prompt, Session: session, Model: model, Dir: root, Tools: []string{"Bash", "Read", "Grep", "Glob"}, AllowedTools: allowed, PermissionMode: "dontAsk", Env: []string{runEnv + "=" + firstmateMark}}
+}
+
+type firstmateEvent struct {
+	Kind    string          `json:"kind"`
+	Text    string          `json:"text,omitempty"`
+	Tool    string          `json:"tool,omitempty"`
+	ToolID  string          `json:"tool_id,omitempty"`
+	Input   json.RawMessage `json:"input,omitempty"`
+	Session string          `json:"session,omitempty"`
+}
+
+type firstmateTurn struct {
+	At      time.Time        `json:"at"`
+	Message string           `json:"message"`
+	Reply   string           `json:"reply"`
+	Events  []firstmateEvent `json:"events"`
+	Error   string           `json:"error,omitempty"`
+}
+
+func firstmateDir(cmd *cobra.Command) (string, error) {
+	s, err := openStore(cmd)
+	if err != nil {
+		return "", err
+	}
+	common, err := s.CommonDir(cmd.Context())
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(common, "beforecode/firstmate"), nil
+}
+
+func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
+	s, err := openStore(cmd)
+	if err != nil {
+		return err
+	}
+	dir, err := firstmateDir(cmd)
+	if err != nil {
+		return err
+	}
+	lock, _, err := runDir(dir).acquire(os.Getpid(), staleAfter)
+	if err != nil {
+		return err
+	}
+	if lock == nil {
+		return errors.New("a First mate turn is running in this clone")
+	}
+	defer lock.release()
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	lock.keepAlive(ctx, heartbeat, cancel)
+	cmd.SetContext(ctx)
+	current, err := gatherFirstmateSnapshot(cmd)
+	if err != nil {
+		return err
+	}
+	var previous firstmateSnapshot
+	if err := readFirstmateJSON(filepath.Join(dir, "snapshot.json"), &previous); err != nil {
+		// A disposable snapshot may be lost or corrupted independently of
+		// the session. Rebuild context instead of guessing a delta.
+		previous = firstmateSnapshot{}
+	}
+	if previous.Plans == nil {
+		if err := os.Remove(filepath.Join(dir, "session")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	changes, shouldWake := firstmateChanges(previous, current)
+	if wake && !shouldWake {
+		// Establish a baseline on first open, but never consume a change since
+		// a real turn: a later message still needs the full delta.
+		if previous.Tip == "" && len(previous.Plans) == 0 {
+			if err := saveFirstmateJSON(filepath.Join(dir, "snapshot.json"), current); err != nil {
+				return err
+			}
+		}
+		if asJSON {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
+				Woke bool `json:"woke"`
+			}{false})
+		}
+		return nil
+	}
+	if wake {
+		message = "Continue from the changes in my plans; answer only what needs my attention."
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "session"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	session := strings.TrimSpace(string(data))
+	command, model, err := claudeSettings(s)
+	if err != nil {
+		return err
+	}
+	a := claude.New(claude.Options{Command: command, Env: extraEnv(cmd)})
+	fresh := func() (string, error) {
+		var b bytes.Buffer
+		if err := renderFirstmate(&b, gatherFirstmate(cmd)); err != nil {
+			return "", err
+		}
+		return b.String() + "\n## Developer's message\n\n" + message, nil
+	}
+	prompt := changes + "\n\n## Developer's message\n\n" + message
+	if session == "" {
+		prompt, err = fresh()
+		if err != nil {
+			return err
+		}
+	}
+	turn := firstmateTurn{At: time.Now().UTC(), Message: message, Events: []firstmateEvent{}}
+	for attempt := 0; attempt < 2; attempt++ {
+		task := firstmateTask(prompt, session, model, s.Root())
+		events, startErr := a.Run(ctx, task)
+		acted, result := false, false
+		var failure error
+		var pending []firstmateEvent
+		if startErr != nil {
+			failure = startErr
+		} else {
+			for e := range events {
+				event := firstmateEvent{Kind: string(e.Kind), Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input, Session: e.Session}
+				turn.Events = append(turn.Events, event)
+				if e.Session != "" {
+					if err := os.WriteFile(filepath.Join(dir, "session"), []byte(e.Session+"\n"), 0o600); err != nil && failure == nil {
+						failure = err
+					}
+				}
+				switch e.Kind {
+				case agent.Text, agent.ToolUse:
+					acted = true
+					if asJSON {
+						if err := json.NewEncoder(cmd.OutOrStdout()).Encode(event); err != nil && failure == nil {
+							failure = err
+						}
+					}
+				case agent.Result:
+					result = true
+					turn.Reply = e.Text
+				case agent.Error:
+					if failure == nil {
+						failure = errors.New(e.Text)
+					}
+					pending = append(pending, event)
+				}
+			}
+		}
+		if failure != nil && session != "" && !acted && ctx.Err() == nil && attempt == 0 {
+			session = ""
+			turn.Reply = ""
+			prompt, err = fresh()
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if failure == nil && !result {
+			failure = errors.New("first mate turn ended without a result")
+		}
+		if ctx.Err() != nil {
+			failure = ctx.Err()
+		}
+		if !lock.owns() {
+			failure = errors.New("another First mate turn took over the lock")
+		}
+		if failure != nil {
+			turn.Error = failure.Error()
+			if len(pending) == 0 {
+				pending = append(pending, firstmateEvent{Kind: "error", Text: failure.Error()})
+			}
+			if asJSON {
+				for _, e := range pending {
+					if err := json.NewEncoder(cmd.OutOrStdout()).Encode(e); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if err := appendFirstmateTurn(dir, turn); err != nil {
+			return err
+		}
+		if failure != nil {
+			return failure
+		}
+		// The snapshot is captured before the agent starts. Writes made during
+		// this turn must still appear in the next turn's delta and wake checks.
+		if err := saveFirstmateJSON(filepath.Join(dir, "snapshot.json"), current); err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(firstmateEvent{Kind: "reply", Text: turn.Reply})
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), turn.Reply)
+		return err
+	}
+	return errors.New("first mate could not start a session")
+}
+
+func appendFirstmateTurn(dir string, turn firstmateTurn) error {
+	f, err := os.OpenFile(filepath.Join(dir, "log.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	err = json.NewEncoder(f).Encode(turn)
+	cerr := f.Close()
+	if err != nil {
+		return err
+	}
+	return cerr
+}
+
+func printFirstmateLog(cmd *cobra.Command, asJSON bool) (retErr error) {
+	dir, err := firstmateDir(cmd)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(filepath.Join(dir, "log.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		if asJSON {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode([]firstmateTurn{})
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, f.Close()) }()
+	turns := []firstmateTurn{}
+	dec := json.NewDecoder(f)
+	for {
+		var turn firstmateTurn
+		err := dec.Decode(&turn)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		turns = append(turns, turn)
+	}
+	if asJSON {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(turns)
+	}
+	for _, t := range turns {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "You: %s\nFirst mate: %s\n", t.Message, t.Reply); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readFirstmateJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, v)
+}
+func saveFirstmateJSON(path string, v any) (retErr error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".snapshot-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer func() {
+		if err := os.Remove(name); !errors.Is(err, os.ErrNotExist) {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
+	if _, err = f.Write(data); err != nil {
+		return errors.Join(err, f.Close())
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
+}

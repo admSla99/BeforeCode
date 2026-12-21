@@ -105,7 +105,7 @@ func (d runDir) readLock(stale time.Duration) (rec lockRecord, alive bool, err e
 // acquire takes the lock, taking over a stale one. When a live runner holds
 // it, acquire returns that runner's record and a nil lock.
 func (d runDir) acquire(pid int, stale time.Duration) (*runLock, lockRecord, error) {
-	if err := os.MkdirAll(d.queue(), 0o755); err != nil {
+	if err := os.MkdirAll(string(d), 0o755); err != nil {
 		return nil, lockRecord{}, err
 	}
 	token := ulid.Make().String()

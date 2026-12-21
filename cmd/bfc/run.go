@@ -55,6 +55,9 @@ detached from the terminal. Each Task's output goes to
 }
 
 func runRun(cmd *cobra.Command, query string, background bool) error {
+	if mark, _ := lookupEnv(cmd, runEnv); mark == firstmateMark && !background {
+		return errors.New("the First mate starts the runner with --background so its turn can end")
+	}
 	su, err := newImplementSetup(cmd.Context(), cmd, query, true)
 	if err != nil {
 		return err
@@ -127,7 +130,12 @@ func spawnRunner(cmd *cobra.Command, d runDir, short string) error {
 	defer func() { _ = logf.Close() }()
 	c := exec.Command(exe, "run", short)
 	c.Dir = wd
-	c.Env = append(os.Environ(), extraEnv(cmd)...)
+	// The detached runner owns its sessions and writes its own Claims and
+	// Handoffs; it is not a command inside the session that launched it.
+	c.Env = slices.DeleteFunc(append(os.Environ(), extraEnv(cmd)...), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return strings.EqualFold(name, agentEnv) || strings.EqualFold(name, runEnv)
+	})
 	c.Stdout, c.Stderr = logf, logf
 	detach(c)
 	if err := c.Start(); err != nil {
