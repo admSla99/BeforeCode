@@ -236,7 +236,11 @@ func TestInboxBlockDropsSubmitItems(t *testing.T) {
 	if !in.dropLast() || len(in.Submits) != 1 || in.Submits[0].ShortID != "bfc-0001" || len(in.Reviews) != 1 {
 		t.Fatalf("after one drop: submits %+v, reviews %+v", in.Submits, in.Reviews)
 	}
-	if !in.dropLast() || !in.dropLast() || in.dropLast() || len(in.Submits)+len(in.Reviews) != 0 {
-		t.Errorf("every item drops, then nothing: submits %+v, reviews %+v", in.Submits, in.Reviews)
+	second, third := in.dropLast(), in.dropLast()
+	if !second || !third || len(in.Submits)+len(in.Reviews) != 0 {
+		t.Fatalf("every item drops: submits %+v, reviews %+v", in.Submits, in.Reviews)
+	}
+	if in.dropLast() {
+		t.Error("an empty Inbox reported a drop")
 	}
 }
