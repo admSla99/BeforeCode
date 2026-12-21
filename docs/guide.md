@@ -218,6 +218,30 @@ A departure you accept on purpose is acknowledged (`K` in the Inbox or on the ch
 
 ## With Claude Code
 
+### Talk to the First mate from the terminal
+
+`bfc firstmate` runs one Claude Code turn in the repository root, on the first
+model in `claude.models` when configured. It resumes the clone's kept session:
+
+```
+bfc firstmate -m "What waits on my plans?"
+printf '%s' "Explain the Payments plan" | bfc firstmate --json
+bfc firstmate log --json
+bfc firstmate wake --json
+```
+
+With `--json`, text and tool events are JSON lines followed by the final `reply`.
+The conversation and session stay in the clone's git common directory under
+`beforecode/firstmate/`, never in the Plans ref. A second concurrent turn is
+refused. A failed resume starts fresh only before any text or tool call.
+
+`wake` starts a turn only for a new answer, finished Grill round or Approval on
+a plan you author; otherwise it prints `{"woke":false}`. Its first idle call
+establishes a baseline. The First mate reads code but runs only its permitted
+`bfc` commands. It may start the runner on an approved plan; Gates and answers
+to Questions addressed to you remain yours.
+
+
 `bfc setup claude` writes `.claude/settings.json` (a hook that blocks edits unless the Current plan is approved or in progress, and permissions that let Claude Code run `bfc` but not the Gates, nor `bfc evidence run`, which runs any command: Claude Code asks before each new wrapped check, and you may allow the ones you trust, such as `Bash(bfc evidence run -- go test:*)`) and the `beforecode` skill, which sends Claude Code to `bfc prime` whenever you talk about plans. Commit `.claude` through a pull request so it reaches the whole team. Then:
 
 ```
