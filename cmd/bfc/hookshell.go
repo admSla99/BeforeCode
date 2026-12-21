@@ -81,6 +81,13 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 	if in.ToolName != "Bash" || strings.TrimSpace(command) == "" {
 		return nil
 	}
+	if mark == firstmateMark {
+		line := shellgate.Parse(command)
+		if !firstmateAllows(line) {
+			return deny(cmd, "The First mate runs only the bfc commands of ADR 0044; use Read, Grep and Glob to read code.")
+		}
+		return nil
+	}
 	g := &shellGate{cmd: cmd, mark: mark, command: command, cwd: in.Cwd}
 	verdict := g.judge()
 	g.log(verdict)
