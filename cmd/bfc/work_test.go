@@ -401,7 +401,9 @@ func TestWorkFollowsTheRunnerThroughItsSteps(t *testing.T) {
 		open("pr")
 		cancel()
 		if !ended {
-			_ = <-done
+			if err := <-done; err != nil {
+				t.Logf("the run ended: %v", err)
+			}
 		}
 	}()
 
