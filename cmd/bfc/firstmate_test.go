@@ -293,7 +293,7 @@ func TestFirstmateRefusalSaysWhatPasses(t *testing.T) {
 	for _, c := range []struct{ command, names string }{
 		{"git status", "`git status`"},
 		{"bfc list && touch changed", "`touch changed`"},
-		{"bfc approve bfc-7k2m", "`bfc approve`"},
+		{"bfc acknowledge x", "`bfc acknowledge`"},
 		{"cat <<'EOF' | bfc edit bfc-7k2m --intent --stdin\ntext\nEOF", "`cat"},
 		{"bfc list > changed", "output to a file"},
 		{"bfc show $ID", "a variable"},
@@ -303,7 +303,7 @@ func TestFirstmateRefusalSaysWhatPasses(t *testing.T) {
 		if decision != "deny" {
 			t.Errorf("%q: decision = %q", c.command, decision)
 		}
-		for _, want := range []string{c.names, "prime, show, list, inbox, new, edit, ask, comment, grill, run, sync", "bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF", "Read, Grep and Glob"} {
+		for _, want := range []string{c.names, "prime, show, list, inbox, new, edit, ask, comment, grill, run, sync, submit, approve, request-changes, withdraw, close, done", "bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF", "Read, Grep and Glob"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("%q: the refusal lacks %q: %s", c.command, want, reason)
 			}
@@ -324,7 +324,10 @@ func TestFirstmateShellPreset(t *testing.T) {
 		{"bfc show bfc-7k2m --json", true},
 		{"bfc list --json && bfc inbox --json", true},
 		{"bfc ask bfc-7k2m --to ai -m 'Should we use EUR?'", true},
-		{"bfc approve bfc-7k2m", false},
+		// The Gates pass the hook since ADR 0049; bfc itself refuses one
+		// without the developer's words.
+		{"bfc approve bfc-7k2m --words 'Approve it.'", true},
+		{"bfc acknowledge 01JA0000000000000000000000 -m ok", false},
 		{"bfc reply message -m EUR", false},
 		{"bfc start bfc-7k2m", false},
 		{"git status", false},
@@ -335,7 +338,7 @@ func TestFirstmateShellPreset(t *testing.T) {
 		// bfc-4m57 AC-1: a text on stdin, whatever it holds.
 		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF", true},
 		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\nbfc grill bfc-7k2m", true},
-		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\nbfc approve bfc-7k2m", false},
+		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\nbfc acknowledge x", false},
 		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\ntouch changed", false},
 		{"bfc list <<'EOF' | sh\ntouch changed\nEOF", false},
 		{"bash <<'EOF'\nbfc list\nEOF", false},

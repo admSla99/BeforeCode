@@ -119,7 +119,7 @@ func TestPrimeListsFindingsWaitingOnMe(t *testing.T) {
 		t.Errorf("prime tells the user to run bfc acknowledge:\n%s", out)
 	}
 	for _, tui := range []string{
-		"so does `acknowledge`. When a plan needs one, tell the user to open `bfc` and take it there: for `acknowledge`, they select the Finding in the Inbox, or the check on the plan's `checks` tab, and press `K`.",
+		"`acknowledge` is for them alone: they open `bfc`, select the Finding in the Inbox, or the check on the plan's `checks` tab, and press `K`.",
 		"accept it on purpose in `bfc`: they select the Finding in the Inbox, or the check on the plan's `checks` tab, press `K` and give the reason.",
 	} {
 		if !strings.Contains(out, tui) {
@@ -161,7 +161,7 @@ func TestInboxListsADraftReadyToSubmit(t *testing.T) {
 	if js := mustBfc(t, dir, "inbox", "--json"); !strings.Contains(js, `"approve": false`) {
 		t.Errorf("one step is offered without self-approval:\n%s", js)
 	}
-	want := "- Submit " + mine + " Payments: the Grill is finished and plan.md is valid: tell the user to open `bfc`, select it and press `s` to submit."
+	want := "- Submit " + mine + " Payments: the Grill is finished and plan.md is valid: it waits for the user to submit it: they press `s` on it in `bfc`, or tell you to."
 	if out := mustBfc(t, dir, "prime"); !strings.Contains(out, want) {
 		t.Errorf("prime lacks %q:\n%s", want, out)
 	}

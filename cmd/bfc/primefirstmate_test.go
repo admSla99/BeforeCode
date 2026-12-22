@@ -209,6 +209,7 @@ func TestFirstmateSkillHoldsTheRulesOfADR0044(t *testing.T) {
 		"`bfc ask <id>", "--option", "--recommend",
 		"`bfc new --no-edit", "`bfc edit <id> --intent --stdin`", "word for word", "`## The ask`",
 		"`bfc grill <id>`",
+		"`bfc approve <id> --words", "ask which one", "the ID, the title and the goal",
 		"`Read`, `Grep` and `Glob`",
 		"`bfc run <id> --background`", "as soon as a plan the developer authors is `approved`", "Never on a `draft` or a plan `in-review`",
 	} {
@@ -216,7 +217,7 @@ func TestFirstmateSkillHoldsTheRulesOfADR0044(t *testing.T) {
 			t.Errorf("What you do lacks %q", want)
 		}
 	}
-	for _, want := range []string{"Take a Gate", "`bfc start`", "`bfc claim`", "`bfc handoff`", "Reply to a Question addressed to your developer"} {
+	for _, want := range []string{"Take a Gate that no message of your developer asks for", "\"OK\" or \"looks good\"", "`acknowledge`", "`bfc start`", "`bfc claim`", "`bfc handoff`", "Reply to a Question addressed to your developer"} {
 		if !strings.Contains(never, want) {
 			t.Errorf("What you never do lacks %q", want)
 		}

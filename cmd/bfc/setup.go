@@ -44,12 +44,20 @@ var agentCommands = []string{"prime", "show", "list", "ask", "reply", "edit", "s
 
 // claudeRules are what bfc setup claude puts into .claude/settings.json.
 func claudeRules() claude.Rules {
-	r := claude.Rules{Command: "bfc " + claude.HookArgs, Shell: "bfc " + claude.ShellHookArgs}
+	r := claude.Rules{Command: "bfc " + claude.HookArgs, Shell: "bfc " + claude.ShellHookArgs, Prompt: "bfc " + claude.PromptHookArgs}
 	for _, c := range agentCommands {
-		r.Allow = append(r.Allow, "Bash(bfc "+c+":*)")
+		r.Allow = append(r.Allow, claude.BashRule(c))
 	}
 	for _, c := range gateCommands {
-		r.Deny = append(r.Deny, "Bash(bfc "+c+":*)")
+		rule := claude.BashRule(c)
+		if _, ok := gateEvents[c]; ok {
+			// bfc itself refuses a Gate without the developer's words. An
+			// earlier bfc denied it here (ADR 0049).
+			r.Allow = append(r.Allow, rule)
+			r.Drop = append(r.Drop, rule)
+		} else {
+			r.Deny = append(r.Deny, rule)
+		}
 	}
 	return r
 }

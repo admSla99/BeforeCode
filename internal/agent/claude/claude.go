@@ -34,10 +34,17 @@ type Options struct {
 	Unset []string
 }
 
-// environ is the environment of the process: bfc's own with Env added,
-// without the variables named in Unset.
+// StartedEnv marks every session this adapter starts, so that bfc can tell
+// it from a session a developer opened, also when it runs inside another
+// one: only what a developer types counts as their words (ADR 0049). A Task
+// may give it another value in its Env.
+const StartedEnv = "BFC_SESSION"
+
+// environ is the environment of the process: bfc's own with Env and
+// StartedEnv added, without the variables named in Unset.
 func (a Agent) environ() []string {
 	env := append(os.Environ(), a.opts.Env...)
+	env = append(env, StartedEnv+"=1")
 	if len(a.opts.Unset) == 0 {
 		return env
 	}

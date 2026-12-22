@@ -13,6 +13,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/core"
 )
 
@@ -188,7 +189,12 @@ func TestUnattendedSessionsTakeNoGateInWords(t *testing.T) {
 			refused(t, dir, args, "for a person")
 		}
 	}
-	// The hook records nothing there either.
+	// The hook records nothing there either, nor in a session without a plan
+	// of its own, such as a Grill.
+	prompt(t, dir, "unattended", "Approve the plan.")
+	setEnv(t, runEnv, "")
+	setEnv(t, claude.StartedEnv, "1")
+	refused(t, dir, []string{"approve", short, "--words", "Approve the plan."}, "works unattended")
 	prompt(t, dir, "unattended", "Approve the plan.")
 	if files, _ := os.ReadDir(filepath.Join(dir, ".git", "beforecode", "words")); len(files) != 1 {
 		t.Errorf("%d sessions recorded, want 1", len(files))
@@ -202,16 +208,32 @@ func TestTheFirstMateTakesAGateOnTheMessageOfItsTurn(t *testing.T) {
 	dir, short, _, _ := grillRepo(t)
 	mustBfc(t, dir, "firstmate", "-m", "Close the plan on payments. Not needed.")
 	inSession(t, "whatever")
-	setEnv(t, runEnv, firstmateMark)
+	asFirstmate(t, true)
 	refused(t, dir, []string{"close", short, "--words", "Close the plan on payments."}, "Close "+short, "--confirm")
 	mustAdd(t, dir, wordsEntry{Wake: true})
 	refused(t, dir, []string{"close", short, "--words", "Close the plan on payments."}, "no message of the developer started this turn")
-	setEnv(t, agentEnv, "")
-	setEnv(t, runEnv, "")
+	asFirstmate(t, false)
 	mustBfc(t, dir, "firstmate", "-m", "Yes, close it.")
-	setEnv(t, agentEnv, "1")
-	setEnv(t, runEnv, firstmateMark)
+	asFirstmate(t, true)
+	// A session started inside the First mate's, such as a Grill, inherits
+	// BFC_RUN but not the developer's words.
+	setEnv(t, claude.StartedEnv, "1")
+	refused(t, dir, []string{"close", short, "--words", "Close the plan on payments.", "--confirm", "Yes, close it."}, "works unattended")
+	setEnv(t, claude.StartedEnv, firstmateMark)
 	mustBfc(t, dir, "close", short, "--words", "Close the plan on payments.", "--confirm", "Yes, close it.")
+}
+
+// asFirstmate makes the next commands those of a turn of the First mate, or
+// of a person again.
+func asFirstmate(t *testing.T, on bool) {
+	t.Helper()
+	agent, mark := "", ""
+	if on {
+		agent, mark = "1", firstmateMark
+	}
+	setEnv(t, agentEnv, agent)
+	setEnv(t, runEnv, mark)
+	setEnv(t, claude.StartedEnv, mark)
 }
 
 // mustAdd adds an entry to the First mate's record.
@@ -353,5 +375,58 @@ func TestQuotesTakesWholeSentences(t *testing.T) {
 		if got := quotes(message, words); got != want {
 			t.Errorf("quotes(%q) = %t, want %t", words, got, want)
 		}
+	}
+}
+
+// bfc-vxzt AC-4: the adapter marks every session, and only the First mate's
+// as its own.
+func TestEverySessionBfcStartsIsMarked(t *testing.T) {
+	t.Parallel()
+	dir, short, _, _ := grillRepo(t)
+	f := filepath.Join(t.TempDir(), "marks")
+	setEnv(t, "FAKECLAUDE_EXEC", `echo "$BFC_SESSION" >> '`+filepath.ToSlash(f)+`'`)
+	mustBfc(t, dir, "firstmate", "-m", "Hi")
+	setEnv(t, runEnv, firstmateMark)
+	setEnv(t, claude.StartedEnv, firstmateMark)
+	_, _ = bfcIn(t, dir, "grill", short)
+	if got := strings.Fields(readFile(t, f)); len(got) < 2 || got[0] != firstmateMark || slices.ContainsFunc(got[1:], func(m string) bool { return m != "1" }) {
+		t.Errorf("BFC_SESSION of the First mate and of the Grill it starts = %q", got)
+	}
+}
+
+// bfc-vxzt, ADR 0049: an Approval the First mate carried out in its turn does
+// not wake it; one the developer gave elsewhere does.
+func TestTheFirstMatesOwnApprovalDoesNotWakeIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		words string
+		wakes bool
+	}{"its own": {"Approve the payments plan.", false}, "one of another session": {"Approve it there.", true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, short, id, _ := grillRepo(t)
+			writeRef(t, dir, "plan", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(validPlan)})
+			cfg := filepath.Join(dir, ".beforecode", "config.yaml")
+			writeFile(t, cfg, "version: 8\napproval:\n  required_approvals: 0\nsync:\n  enabled: false\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
+			mustBfc(t, dir, "firstmate", "-m", "Watch")
+			// The Approval arrives while the turn runs: the ref moves to it.
+			before := gitIn(t, dir, "rev-parse", plansRef)
+			prompt(t, dir, wordsSession, c.words)
+			inSession(t, wordsSession)
+			mustBfc(t, dir, "approve", short, "--words", c.words)
+			setEnv(t, agentEnv, "")
+			after := gitIn(t, dir, "rev-parse", plansRef)
+			gitIn(t, dir, "update-ref", plansRef, before)
+			setEnv(t, "FAKECLAUDE_EXEC", "git update-ref "+plansRef+" "+after)
+			mustBfc(t, dir, "firstmate", "-m", "Approve the payments plan.")
+			setEnv(t, "FAKECLAUDE_EXEC", "true")
+			if got := stateOf(t, dir, short); got != "approved" {
+				t.Fatalf("state = %s", got)
+			}
+			out := mustBfc(t, dir, "firstmate", "wake", "--json")
+			if woke := !strings.Contains(out, `"woke":false`); woke != c.wakes {
+				t.Errorf("woke = %t: %s", woke, out)
+			}
+		})
 	}
 }

@@ -16,13 +16,16 @@ import (
 
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
+	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/shellgate"
 	"github.com/spf13/cobra"
 )
 
 const firstmateMark = "firstmate"
 
-var firstmateCommands = []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}
+// firstmateCommands are the bfc commands of ADR 0044, and the Gates, which
+// bfc takes only on the developer's words (ADR 0049).
+var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, core.Gates...)
 
 // firstmateRefusal says why the First mate may not run line and what it may,
 // so that one corrected call passes. It is "" for a line of its preset.
@@ -85,7 +88,7 @@ func firstmateTask(prompt, session, model, root string) agent.Task {
 	for _, name := range firstmateCommands {
 		allowed = append(allowed, "Bash(bfc "+name+":*)")
 	}
-	return agent.Task{Prompt: prompt, Session: session, Model: model, Dir: root, Tools: []string{"Bash", "Read", "Grep", "Glob"}, AllowedTools: allowed, PermissionMode: "dontAsk", Env: []string{runEnv + "=" + firstmateMark}}
+	return agent.Task{Prompt: prompt, Session: session, Model: model, Dir: root, Tools: []string{"Bash", "Read", "Grep", "Glob"}, AllowedTools: allowed, PermissionMode: "dontAsk", Env: []string{runEnv + "=" + firstmateMark, claude.StartedEnv + "=" + firstmateMark}}
 }
 
 type firstmateEvent struct {
@@ -283,7 +286,12 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 			return failure
 		}
 		// The snapshot is captured before the agent starts. Writes made during
-		// this turn must still appear in the next turn's delta and wake checks.
+		// this turn must still appear in the next turn's delta and wake checks,
+		// except an Approval it carried out itself: it needs no wake to learn
+		// of that (ADR 0049).
+		if err := addOwnApprovals(ctx, s, &current, message); err != nil {
+			return err
+		}
 		if err := saveFirstmateJSON(filepath.Join(dir, "snapshot.json"), current); err != nil {
 			return err
 		}

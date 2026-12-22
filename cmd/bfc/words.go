@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
@@ -183,7 +184,7 @@ It prints nothing and never fails, so it cannot hold up a prompt. It records
 nothing in the sessions that bfc starts.`,
 		Args: cobra.NoArgs,
 		Run: func(cmd *cobra.Command, _ []string) {
-			if mark, _ := lookupEnv(cmd, runEnv); mark != "" {
+			if by, unattended := sessionKind(cmd); by != "" || unattended {
 				return
 			}
 			var in struct {
@@ -261,6 +262,23 @@ func quotes(message, words string) bool {
 	return false
 }
 
+// sessionKind tells a session a developer talks to from the others. by is
+// firstmateMark in a turn of the First mate and "" in a session that bfc did
+// not start; unattended is set in every other session bfc started. Both
+// marks count, because a session started inside the First mate's, such as a
+// Grill, inherits BFC_RUN.
+func sessionKind(cmd *cobra.Command) (by string, unattended bool) {
+	mark, _ := lookupEnv(cmd, runEnv)
+	started, _ := lookupEnv(cmd, claude.StartedEnv)
+	switch {
+	case mark == "" && started == "":
+		return "", false
+	case mark == firstmateMark && started == firstmateMark:
+		return firstmateMark, false
+	}
+	return "", true
+}
+
 // spoken is what a Gate that an agent carries out writes into its Event.
 type spoken struct{ agent, words string }
 
@@ -316,14 +334,12 @@ func checkWords(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	session, _ := lookupEnv(cmd, sessionEnv)
-	mark, _ := lookupEnv(cmd, runEnv)
-	switch mark {
-	case "":
-	case firstmateMark:
-		session = firstmateMark
-	default:
+	session, unattended := sessionKind(cmd)
+	if unattended {
 		return fmt.Errorf("%w; this session works unattended, so nobody can have asked for it here", core.ErrGateForPeople)
+	}
+	if session == "" {
+		session, _ = lookupEnv(cmd, sessionEnv)
 	}
 	ctx := cmd.Context()
 	s, err := openPlans(cmd, forWriting)

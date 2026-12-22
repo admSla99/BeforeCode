@@ -22,6 +22,7 @@ import (
 	beforecode "github.com/admSla99/BeforeCode"
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
@@ -92,6 +93,7 @@ var checks = []check{
 	{name: "gh", run: checkGh},
 	{name: "claude hook", run: checkClaudeHook},
 	{name: "claude shell hook", run: checkClaudeShellHook},
+	{name: "claude Gates", run: checkClaudeGates},
 	{name: "claude skill", run: checkClaudeSkill},
 	{name: "old plan check workflow", run: checkOldWorkflow},
 	{name: "Desktop app's bfc", run: func(ctx context.Context, e *env) Result { return checkDesktop(ctx, e.self) }},
@@ -471,6 +473,41 @@ func checkClaudeShellHook(_ context.Context, e *env) Result {
 	default:
 		return warn("%s runs %s, but %s is not found, so Claude Code cannot run the hook and the commands of the sessions bfc starts go unchecked", claude.SettingsPath, h.Command, bin)
 	}
+}
+
+// checkClaudeGates reports whether an agent can take a Gate that the
+// developer asks for in words (ADR 0049): the settings run bfc hook prompt,
+// which keeps the words, and no rule of an earlier bfc denies a Gate.
+func checkClaudeGates(_ context.Context, e *env) Result {
+	if e.s == nil {
+		return skip("needs a git repository")
+	}
+	data, err := os.ReadFile(filepath.Join(e.s.Root(), filepath.FromSlash(claude.SettingsPath)))
+	if errors.Is(err, os.ErrNotExist) {
+		return skip("no " + claude.SettingsPath + "; bfc setup claude sets up Claude Code")
+	}
+	if err != nil {
+		return warn("cannot read %s: %v", claude.SettingsPath, err)
+	}
+	_, ok, err := claude.FindPromptHook(data)
+	if err != nil {
+		return warn("%s is not valid JSON: %v", claude.SettingsPath, err)
+	}
+	if !ok {
+		return warn("%s does not run bfc %s, so an agent cannot take a Gate you ask for in words; run bfc setup claude", claude.SettingsPath, claude.PromptHookArgs)
+	}
+	rules := make([]string, len(core.Gates))
+	for i, g := range core.Gates {
+		rules[i] = claude.BashRule(g)
+	}
+	denied, err := claude.Denied(data, rules)
+	if err != nil {
+		return warn("%s is not valid JSON: %v", claude.SettingsPath, err)
+	}
+	if len(denied) > 0 {
+		return warn("%s denies %s, so an agent cannot take a Gate you ask for in words; run bfc setup claude", claude.SettingsPath, strings.Join(denied, ", "))
+	}
+	return pass("an agent can take a Gate that you ask for in words")
 }
 
 // checkClaudeSkill reports whether the beforecode skill is this bfc's

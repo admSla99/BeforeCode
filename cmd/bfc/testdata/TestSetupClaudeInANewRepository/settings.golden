@@ -19,6 +19,16 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bfc hook prompt"
+          }
+        ]
+      }
     ]
   },
   "permissions": {
@@ -37,15 +47,15 @@
       "Bash(bfc pull:*)",
       "Bash(bfc wait:*)",
       "Bash(bfc check:*)",
-      "Bash(bfc review:*)"
-    ],
-    "deny": [
+      "Bash(bfc review:*)",
       "Bash(bfc submit:*)",
       "Bash(bfc approve:*)",
       "Bash(bfc request-changes:*)",
       "Bash(bfc withdraw:*)",
       "Bash(bfc close:*)",
-      "Bash(bfc done:*)",
+      "Bash(bfc done:*)"
+    ],
+    "deny": [
       "Bash(bfc acknowledge:*)"
     ]
   }

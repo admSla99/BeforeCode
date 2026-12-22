@@ -150,6 +150,10 @@ func CheckDone(st Status) error {
 	return nil
 }
 
+// Gates are the commands of the Gates (CONTEXT.md). acknowledge is for
+// people too, but is no Gate.
+var Gates = []string{"submit", "approve", "request-changes", "withdraw", "close", "done"}
+
 // ErrGateForPeople is the refusal of a Gate run by an agent (ADR 0011).
 var ErrGateForPeople = errors.New("this action is for a person, not an agent; ask the person to run it")
 

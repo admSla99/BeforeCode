@@ -1,6 +1,7 @@
 updated  .claude/settings.json
 added    hooks.PreToolUse bfc hook pre-tool-use for Edit|Write|MultiEdit|NotebookEdit
 added    hooks.PreToolUse bfc hook shell for Bash
+added    hooks.UserPromptSubmit bfc hook prompt
 added    permissions.allow Bash(bfc prime:*)
 added    permissions.allow Bash(bfc list:*)
 added    permissions.allow Bash(bfc ask:*)
@@ -15,12 +16,12 @@ added    permissions.allow Bash(bfc pull:*)
 added    permissions.allow Bash(bfc wait:*)
 added    permissions.allow Bash(bfc check:*)
 added    permissions.allow Bash(bfc review:*)
-added    permissions.deny Bash(bfc submit:*)
-added    permissions.deny Bash(bfc approve:*)
-added    permissions.deny Bash(bfc request-changes:*)
-added    permissions.deny Bash(bfc withdraw:*)
-added    permissions.deny Bash(bfc close:*)
-added    permissions.deny Bash(bfc done:*)
+added    permissions.allow Bash(bfc submit:*)
+added    permissions.allow Bash(bfc approve:*)
+added    permissions.allow Bash(bfc request-changes:*)
+added    permissions.allow Bash(bfc withdraw:*)
+added    permissions.allow Bash(bfc close:*)
+added    permissions.allow Bash(bfc done:*)
 added    permissions.deny Bash(bfc acknowledge:*)
 updated  .claude/skills/beforecode/SKILL.md
 
