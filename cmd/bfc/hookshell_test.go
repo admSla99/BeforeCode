@@ -392,6 +392,23 @@ func TestShellHookDeniesWhenTheReviewerIsTooSlow(t *testing.T) {
 	}
 }
 
+// Issue #295: reading the plan and the Questions counts in the 20 seconds.
+// When they run out before the reviewer starts, the denial says so and does
+// not blame the start. Not parallel, for the same reason as the test above.
+func TestShellHookSaysTheTimeRanOutBeforeTheReviewerStarted(t *testing.T) {
+	e := gateRepo(t, "")
+	answers(t, "ALLOW: ok")
+	old := gateTimeout
+	gateTimeout = time.Nanosecond
+	t.Cleanup(func() { gateTimeout = old })
+
+	decision, reason := shell(t, e.wt, "ls").decision(t)
+
+	if decision != "deny" || !strings.Contains(reason, "no answer within") || e.reviewed(t) != 0 {
+		t.Errorf("decision = %q, reason = %q after %d reviews; want a denial for the time", decision, reason, e.reviewed(t))
+	}
+}
+
 // Issue #256 AC-6: each verdict is appended to the gate.log of the plan
 // under the git directory: the command, the step that decided, the verdict
 // and its reason.

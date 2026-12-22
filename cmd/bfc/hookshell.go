@@ -325,7 +325,11 @@ func (g *shellGate) review(cfg config.Config) verdict {
 	defer cancel()
 	a := claude.New(claude.Options{Command: cfg.Command(), Env: extraEnv(g.cmd), Unset: []string{agentEnv, runEnv}})
 	events, err := a.Run(ctx, shellGateTask(g.prompt(ctx), cfg.GateReviewer(), g.root))
-	if err != nil {
+	tooSlow := verdict{false, "reviewer", fmt.Sprintf("the reviewer model gave no answer within %s", gateTimeout)}
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return tooSlow // the time ran out while the prompt was made
+	case err != nil:
 		return verdict{false, "reviewer", fmt.Sprintf("the reviewer model could not be started: %v", err)}
 	}
 	var answer string
@@ -342,7 +346,7 @@ func (g *shellGate) review(cfg config.Config) verdict {
 	}
 	switch {
 	case ctx.Err() != nil:
-		return verdict{false, "reviewer", fmt.Sprintf("the reviewer model gave no answer within %s", gateTimeout)}
+		return tooSlow
 	case failure != nil:
 		return verdict{false, "reviewer", "the reviewer model failed: " + failure.Error()}
 	}
