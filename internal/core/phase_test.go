@@ -1,0 +1,256 @@
+package core
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+)
+
+var (
+	phaseAda = Person{Name: "Ada", Email: "ada@example.com"}
+	phaseBen = Person{Name: "Ben", Email: "ben@example.com"}
+	phaseAt  = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+
+	phaseQuestion = ulid.MustParse("01JEKQ0000000000000000AAAA")
+	phaseHandoff  = ulid.MustParse("01JEKR0000000000000000CCCC")
+)
+
+const phasePlan = "## Tasks\n\n- T-1: Add the client.\n- T-2: Wire the flag.\n"
+
+// phaseBase is an in-progress plan by Ada whose Tasks have the given states,
+// each changed at phaseAt and claimed by Ben with claude-code.
+func phaseBase(states ...TaskState) PhaseInput {
+	in := PhaseInput{
+		Status: Status{State: StateInProgress, ShortID: "bfc-1234", Author: phaseAda, Tasks: map[string]TaskStatus{}},
+		Plan:   []byte(phasePlan),
+		Since:  map[string]time.Time{},
+		Runner: RunnerView{Claims: map[string]bool{}},
+	}
+	for i, st := range states {
+		if st == TaskOpen {
+			continue
+		}
+		id := []string{"T-1", "T-2"}[i]
+		ts := TaskStatus{State: st, Claim: Claim{Holder: phaseBen, Agent: "claude-code"}}
+		if st == TaskPaused {
+			ts.Handoff = phaseHandoff.String()
+			in.Handoffs = append(in.Handoffs, Handoff{ID: phaseHandoff, Author: phaseBen, Task: id, Note: "The tests fail.\n\nMore."})
+		}
+		in.Status.Tasks[id], in.Since[id] = ts, phaseAt
+	}
+	return in
+}
+
+type phaseEdit func(*PhaseInput)
+
+func phaseWith(in PhaseInput, edits ...phaseEdit) PhaseInput {
+	for _, e := range edits {
+		e(&in)
+	}
+	return in
+}
+
+// The facts the rows of the table in plan.md of bfc-2rt2 are made of.
+func asksQuestion(in *PhaseInput) {
+	in.Messages = append(in.Messages, Message{ID: phaseQuestion, Author: phaseBen, Agent: "claude-code", To: []string{phaseAda.Email}, Body: "Which format?\nJSON or YAML."})
+	in.Handoffs = []Handoff{{ID: phaseHandoff, Author: phaseBen, Agent: "claude-code", Task: "T-1", Note: "Asked " + phaseQuestion.String()}}
+}
+
+func hasFindings(in *PhaseInput) {
+	in.Checks = append(in.Checks, PullRequestCheck{Check: Check{PR: 12}, Findings: []Finding{{PR: 12, Criterion: "AC-1"}, {PR: 12, OutOfScope: "x"}}})
+}
+
+func pullRequest(n int, st PullRequestState) phaseEdit {
+	return func(in *PhaseInput) { in.PullRequests = append(in.PullRequests, PullRequest{Number: n, State: st}) }
+}
+
+func unread(in *PhaseInput) { in.PullRequestsUnread = "gh is not logged in to GitHub" }
+
+func reviewed(round int, verdict string) phaseEdit {
+	return func(in *PhaseInput) {
+		r := ChangeReview{ID: ulid.MustNew(uint64(round), nil), Round: round, Verdict: verdict}
+		if verdict == VerdictBlocking {
+			r.Findings = []ReviewFinding{{Severity: ReviewBlocking, Text: "wrong"}, {Severity: ReviewAdvice, Text: "name"}}
+		}
+		in.Reviews = append(in.Reviews, r)
+	}
+}
+
+// ran is what the runner wrote last, after the newest Event of a Task.
+func ran(state, message string) phaseEdit {
+	return func(in *PhaseInput) {
+		in.Runner.State, in.Runner.Message, in.Runner.At = state, message, phaseAt.Add(time.Minute)
+	}
+}
+
+// alive is a runner that took the lock before ran and after phaseAt.
+func alive(in *PhaseInput) {
+	in.Runner.Alive, in.Runner.Started = true, phaseAt.Add(30*time.Second)
+}
+func inQueue(in *PhaseInput) { in.Runner.Queued = true }
+func atStep(step string) phaseEdit {
+	return func(in *PhaseInput) { in.Runner.Step = step }
+}
+func runnerClaims(task string) phaseEdit {
+	return func(in *PhaseInput) { in.Runner.Claims[task] = true }
+}
+
+// taskEventAfterTheRun is a Task changed after the runner wrote its state.
+func taskEventAfterTheRun(in *PhaseInput) { in.Since["T-1"] = phaseAt.Add(time.Hour) }
+
+// AC-1, AC-3 to AC-6: the phase of each row, the order of the rows and each
+// detail of plan.md.
+func TestPhaseOf(t *testing.T) {
+	t.Parallel()
+	const run = "bfc run bfc-1234 --background"
+	open, claimed, paused, done := TaskOpen, TaskClaimed, TaskPaused, TaskCompleted
+	cases := []struct {
+		name    string
+		in      PhaseInput
+		want    PhaseName
+		command string
+		says    []string
+		not     string // what the message must not say
+	}{
+		// Every row.
+		{"asking", phaseWith(phaseBase(paused, open), asksQuestion), PhaseAsking, "", []string{"T-1", "“Which format?”"}, "YAML"},
+		{"findings", phaseWith(phaseBase(done, done), hasFindings), PhaseFindings, "", []string{"#12", "2 Findings"}, ""},
+		{"merged", phaseWith(phaseBase(done, done), pullRequest(12, PullRequestMerged)), PhaseMerged, "bfc done bfc-1234", []string{"#12"}, ""},
+		{"working: the runner", phaseWith(phaseBase(claimed, open), alive, ran(RunnerRunning, ""), runnerClaims("T-1")), PhaseWorking, "", []string{"T-1", "Ben", "claude-code"}, ""},
+		{"working: the runner between Tasks", phaseWith(phaseBase(done, open), alive, ran(RunnerRunning, "")), PhaseWorking, "", []string{"runner"}, ""},
+		{"working: someone else", phaseBase(claimed, open), PhaseWorking, "", []string{"T-1", "Ben"}, ""},
+		{"reviewing: the Change review", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepChangeReview), reviewed(1, VerdictBlocking)), PhaseReviewing, "", []string{"Round 2", "Change review"}, "pull request"},
+		{"reviewing: the pull request", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepPullRequest)), PhaseReviewing, "", []string{"pull request"}, "Change review"},
+		{"queued", phaseWith(phaseBase(open, open), alive, inQueue), PhaseQueued, "", []string{"next"}, ""},
+		{"review-blocked", phaseWith(phaseBase(done, done), reviewed(1, VerdictPass), reviewed(4, VerdictBlocking)), PhaseReviewBlocked, "bfc review bfc-1234", []string{"Round 4", "1 blocking"}, ""},
+		{"merge", phaseWith(phaseBase(done, done), pullRequest(12, PullRequestOpen)), PhaseMerge, "", []string{"#12"}, ""},
+		{"stopped: the runner stopped", phaseWith(phaseBase(open, open), ran(RunnerStopped, "bfc-1234 was stopped with bfc run stop.")), PhaseStopped, run, []string{"was stopped with bfc run stop."}, ""},
+		{"stopped: the runner failed", phaseWith(phaseBase(paused, open), ran(RunnerFailed, "T-1 failed: boom.\nIts log.")), PhaseStopped, run, []string{"T-1 failed: boom."}, "Its log"},
+		{"stopped: a Paused Task", phaseBase(paused, open), PhaseStopped, run, []string{"T-1 is Paused", "The tests fail."}, "More"},
+		{"no-pull-request", phaseBase(done, done), PhaseNoPullRequest, run, []string{"no pull request"}, ""},
+		{"ready", phaseBase(open, open), PhaseReady, run, []string{"2 of 2"}, ""},
+
+		// The order: each row wins from those below it.
+		{"asking before everything", phaseWith(phaseBase(paused, claimed), asksQuestion, hasFindings, pullRequest(12, PullRequestMerged), alive, inQueue, ran(RunnerRunning, "")), PhaseAsking, "", nil, ""},
+		{"findings before merged", phaseWith(phaseBase(done, done), hasFindings, pullRequest(12, PullRequestMerged)), PhaseFindings, "", nil, ""},
+		{"findings before merge", phaseWith(phaseBase(done, done), hasFindings, pullRequest(12, PullRequestOpen)), PhaseFindings, "", nil, ""},
+		{"merged before working", phaseWith(phaseBase(done, claimed), pullRequest(12, PullRequestMerged)), PhaseMerged, "bfc done bfc-1234", nil, ""},
+		{"merged before reviewing", phaseWith(phaseBase(done, done), pullRequest(12, PullRequestMerged), alive, ran(RunnerRunning, "")), PhaseMerged, "bfc done bfc-1234", nil, ""},
+		{"working before queued", phaseWith(phaseBase(claimed, open), alive, inQueue, ran(RunnerRunning, "")), PhaseWorking, "", nil, ""},
+		{"working before stopped", phaseWith(phaseBase(paused, claimed), ran(RunnerFailed, "T-1 failed")), PhaseWorking, "", []string{"T-2"}, "failed"},
+		{"reviewing before queued", phaseWith(phaseBase(done, done), alive, inQueue, ran(RunnerRunning, "")), PhaseReviewing, "", nil, ""},
+		{"reviewing before review-blocked", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), reviewed(1, VerdictBlocking)), PhaseReviewing, "", nil, ""},
+		{"reviewing before merge", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepPullRequest), pullRequest(12, PullRequestOpen)), PhaseReviewing, "", []string{"#12"}, ""},
+		{"queued before review-blocked", phaseWith(phaseBase(done, done), alive, inQueue, reviewed(4, VerdictBlocking)), PhaseQueued, "", nil, ""},
+		{"queued before stopped", phaseWith(phaseBase(paused, open), alive, inQueue, ran(RunnerFailed, "T-1 failed")), PhaseQueued, "", nil, ""},
+		{"review-blocked before merge", phaseWith(phaseBase(done, done), reviewed(4, VerdictBlocking), pullRequest(12, PullRequestOpen)), PhaseReviewBlocked, "bfc review bfc-1234", nil, ""},
+		{"merge before stopped", phaseWith(phaseBase(done, done), pullRequest(12, PullRequestOpen), ran(RunnerFailed, "pushing failed")), PhaseMerge, "", nil, "pushing"},
+		{"stopped before no-pull-request", phaseWith(phaseBase(done, done), ran(RunnerFailed, "pushing failed")), PhaseStopped, run, []string{"pushing failed"}, ""},
+		{"stopped before ready", phaseWith(phaseBase(paused, open)), PhaseStopped, run, nil, ""},
+
+		// The runner's own message, and the ends that never stop a plan.
+		{"an old failure, the Task completed since", phaseWith(phaseBase(done, open), ran(RunnerFailed, "T-1 failed"), taskEventAfterTheRun), PhaseReady, run, nil, "failed"},
+		{"an old failure, every Task completed since", phaseWith(phaseBase(done, done), ran(RunnerFailed, "T-1 failed"), taskEventAfterTheRun), PhaseNoPullRequest, run, nil, "failed"},
+		{"an old failure, a Task Paused since", phaseWith(phaseBase(paused, open), ran(RunnerFailed, "T-9 failed"), taskEventAfterTheRun), PhaseStopped, run, []string{"T-1 is Paused"}, "T-9"},
+		{"finished does not stop a plan", phaseWith(phaseBase(done, done), ran("finished", "opened #12")), PhaseNoPullRequest, run, nil, "opened"},
+		{"asking, answered since, does not", phaseWith(phaseBase(done, open), ran("asking", "waits for the answer")), PhaseReady, run, nil, "waits"},
+		{"blocked, passed since, does not", phaseWith(phaseBase(done, done), ran("blocked", "blocking findings"), reviewed(1, VerdictPass)), PhaseNoPullRequest, run, nil, "blocking"},
+		{"idle adds its message to ready", phaseWith(phaseBase(done, open), ran(RunnerIdle, "T-1 is completed but not merged.")), PhaseReady, run, []string{"1 of 2", "T-1 is completed but not merged."}, ""},
+		{"idle adds its message to no-pull-request", phaseWith(phaseBase(done, done), ran(RunnerIdle, "T-2 is completed but not merged.")), PhaseNoPullRequest, run, []string{"no pull request", "T-2 is completed but not merged."}, ""},
+		{"an old idle message is left out", phaseWith(phaseBase(done, open), ran(RunnerIdle, "T-1 is completed but not merged."), taskEventAfterTheRun), PhaseReady, run, nil, "merged"},
+
+		// A runner that died.
+		{"died while running", phaseWith(phaseBase(done, open), ran(RunnerRunning, "")), PhaseStopped, run, []string{"interrupted"}, ""},
+		{"died with a Claim", phaseWith(phaseBase(claimed, open), runnerClaims("T-1")), PhaseStopped, run, []string{"interrupted"}, ""},
+		{"died, and the next runner works elsewhere", phaseWith(phaseBase(claimed, open), runnerClaims("T-1"), ran(RunnerRunning, ""), alive, func(in *PhaseInput) { in.Runner.Started = in.Runner.At.Add(time.Hour) }), PhaseStopped, run, []string{"interrupted"}, ""},
+
+		// Pull requests that are not known, or do not count.
+		{"gh cannot be read", phaseWith(phaseBase(done, done), unread), PhaseMerge, "", []string{"could not be read", "not logged in"}, "no pull request"},
+		{"stopped before a gh that cannot be read", phaseWith(phaseBase(done, done), unread, ran(RunnerFailed, "pushing failed")), PhaseStopped, run, nil, ""},
+		{"gh cannot be read, Tasks left", phaseWith(phaseBase(done, open), unread), PhaseReady, run, nil, "read"},
+		{"a pull request closed without a merge", phaseWith(phaseBase(done, done), pullRequest(12, PullRequestClosed)), PhaseNoPullRequest, run, nil, ""},
+		{"one of two merged", phaseWith(phaseBase(done, done), pullRequest(12, PullRequestMerged), pullRequest(14, PullRequestOpen)), PhaseMerge, "", []string{"#14"}, ""},
+		{"an acknowledged Finding", phaseWith(phaseBase(done, done), hasFindings, func(in *PhaseInput) {
+			for i := range in.Checks[0].Findings {
+				in.Checks[0].Findings[i].Acknowledged = true
+			}
+		}), PhaseNoPullRequest, run, nil, ""},
+
+		{"a state without a step", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, "")), PhaseReviewing, "", []string{"Every Task is completed"}, ""},
+		{"a plan.md without Tasks", phaseWith(phaseBase(), func(in *PhaseInput) { in.Plan = []byte("## Context\n") }), PhaseReady, "", []string{"no Tasks"}, ""},
+	}
+	atWork := []PhaseName{PhaseWorking, PhaseReviewing, PhaseQueued}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := PhaseOf(c.in)
+			if !ok || got.Name != c.want {
+				t.Fatalf("phase = %+v (ok %v), want %s", got, ok, c.want)
+			}
+			if got.Command != c.command {
+				t.Errorf("command = %q, want %q", got.Command, c.command)
+			}
+			if got.Message == "" || strings.Contains(got.Message, "\n") {
+				t.Errorf("message = %q, want one line", got.Message)
+			}
+			for _, s := range c.says {
+				if !strings.Contains(got.Message, s) {
+					t.Errorf("message = %q, want %q in it", got.Message, s)
+				}
+			}
+			if c.not != "" && strings.Contains(got.Message, c.not) {
+				t.Errorf("message = %q, says %q", got.Message, c.not)
+			}
+			want := []Person{phaseAda}
+			if slices.Contains(atWork, c.want) {
+				want = nil
+			}
+			if !slices.Equal(got.WaitsOn, want) {
+				t.Errorf("waits on %v, want %v", got.WaitsOn, want)
+			}
+		})
+	}
+}
+
+// AC-1: exactly the approved and in-progress plans have a phase.
+func TestPhaseOfOnlyWherePlansHaveWork(t *testing.T) {
+	t.Parallel()
+	for st, want := range map[State]bool{
+		StateDraft: false, StateInReview: false, StateApproved: true, StateInProgress: true,
+		StateDone: false, StateClosed: false, StateInvalid: false,
+	} {
+		in := phaseBase(TaskOpen, TaskOpen)
+		in.Status.State = st
+		if p, ok := PhaseOf(in); ok != want || !want && p.Name != "" {
+			t.Errorf("%s: phase %+v, ok %v, want ok %v", st, p, ok, want)
+		}
+	}
+}
+
+// AC-2: since is the time of the valid Event that gave the Task its state.
+func TestTaskSince(t *testing.T) {
+	t.Parallel()
+	plan := ulid.MustNew(1, nil)
+	ev := func(n int, typ EventType, by Person, task string) Event {
+		return Event{ID: ulid.MustNew(uint64(n), nil), Type: typ, Plan: plan, Author: by, At: phaseAt.Add(time.Duration(n) * time.Minute), Task: task}
+	}
+	released := ev(5, Released, phaseBen, "T-1")
+	released.Handoff = phaseHandoff.String()
+	events := []Event{
+		ev(1, Created, phaseAda, ""), ev(2, Submitted, phaseAda, ""),
+		ev(3, Claimed, phaseBen, "T-1"),
+		ev(4, Claimed, phaseAda, "T-1"), // lost to Ben's
+		released,
+		ev(6, Claimed, phaseAda, "T-2"),
+	}
+	got := TaskSince(plan, events, "blob")
+	if len(got) != 2 || !got["T-1"].Equal(released.At) || !got["T-2"].Equal(events[5].At) {
+		t.Errorf("since = %v", got)
+	}
+	if got := TaskSince(plan, events[:4], "blob"); !got["T-1"].Equal(events[2].At) {
+		t.Errorf("a Claim that lost counts: %v", got)
+	}
+}
