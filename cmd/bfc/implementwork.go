@@ -102,7 +102,16 @@ func (w *implementWork) run() error {
 	said := map[string]bool{}
 	active := 0
 	var errs []error
-	var last outcome
+	// ended are the outcomes that stopped a Task, oldest first, one per Task: a
+	// Task this run takes up again leaves only what its latest session ended
+	// in, and nothing once it is completed (issue #292).
+	var ended []outcome
+	record := func(res outcome) {
+		ended = slices.DeleteFunc(ended, func(o outcome) bool { return o.task == res.task })
+		if res.end != "" {
+			ended = append(ended, res)
+		}
+	}
 	poll := time.NewTicker(stopPoll)
 	defer poll.Stop()
 	for {
@@ -150,7 +159,7 @@ func (w *implementWork) run() error {
 				stop, e := w.mergeAndHandOff(t.ID, wt, false, "")
 				if stop || e != nil {
 					attempted[t.ID] = true
-					last = outcome{end: w.end, message: w.endMsg}
+					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
 					errs = append(errs, e)
 				}
 			}
@@ -231,6 +240,10 @@ func (w *implementWork) run() error {
 		}
 		w.stateMu.Unlock()
 		if active == 0 {
+			var last outcome
+			if len(ended) > 0 {
+				last = ended[len(ended)-1]
+			}
 			if len(blocked) > 0 && last.end != runFailed {
 				w.stop(runAsking, "%s", blockedSummary(w.su.plan.ShortID, blocked))
 				return errors.Join(errs...)
@@ -246,9 +259,7 @@ func (w *implementWork) run() error {
 			case res := <-done:
 				active--
 				errs = append(errs, res.err)
-				if res.end != "" {
-					last = res
-				}
+				record(res)
 				if res.end == runAsking || res.awaitsReply {
 					asked[res.task] = true
 				}
