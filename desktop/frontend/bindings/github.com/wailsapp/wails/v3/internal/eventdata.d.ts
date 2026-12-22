@@ -15,6 +15,7 @@ declare module "@wailsio/runtime" {
             "firstmate": service$0.FirstmateEvent;
             "sync": service$0.SyncResult;
             "turn": service$0.TurnEvent;
+            "work": service$0.Work;
         }
     }
 }

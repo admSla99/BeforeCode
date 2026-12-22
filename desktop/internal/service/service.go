@@ -109,6 +109,7 @@ func New(r *bfccli.Runner, settingsPath string, choose func() (string, error)) *
 	s.sync.interval = SyncInterval
 	s.sync.focused = true
 	s.sync.run = s.runSync
+	s.work.interval, s.work.mergeInterval = WorkInterval, MergeInterval
 	s.firstmate.auto = true
 	s.firstmate.wakeAfter = wakeShownAfter
 	return s

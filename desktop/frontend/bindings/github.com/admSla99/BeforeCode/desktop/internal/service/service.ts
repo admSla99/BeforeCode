@@ -123,8 +123,8 @@ export function LastRepository(): $CancellablePromise<string> {
 
 /**
  * OpenRepository starts syncing dir: at once, then every SyncInterval
- * while the window is focused. It stops the sync of the repository opened
- * before.
+ * while the window is focused. Beside it, it looks for changes of the work
+ * in the clone (watchWork). It stops both for the repository opened before.
  */
 export function OpenRepository(dir: string): $CancellablePromise<void> {
     return $Call.ByID(680284191, dir);

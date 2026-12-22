@@ -237,6 +237,7 @@
       lastSync = r;
       if (r.changed) void reload();
     });
+    Events.On("work", (ev: { data: Work }) => showWork(ev.data));
     Events.On("turn", (ev: { data: TurnEvent }) => {
       const e = ev.data;
       if (!current || e.plan !== current.short_id) return;

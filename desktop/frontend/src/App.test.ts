@@ -181,3 +181,17 @@ it("keeps the newest work and shows a failure only in the pane", async () => {
   expect((await screen.findByRole("alert")).textContent).toContain("bfc update");
   expect(screen.getByRole("heading", { name: "Ready for you (1)" })).toBeTruthy();
 });
+
+// AC-10: a change the loop saw shows without a sync and without a click; the
+// answer of another repository does not.
+it("follows the work event", async () => {
+  mocks.work.mockResolvedValue(mergeWork());
+  render(App);
+  await screen.findByRole("button", { name: /bfc-aaaa Exports/ });
+  const on = mocks.events.get("work")!;
+  on({ data: mergeWork({ repository: "elsewhere", seq: 8, plans: [] }) });
+  on({ data: mergeWork({ seq: 2, plans: [{ short_id: "bfc-cccc", title: "Refunds", state: "approved", phase: { name: "queued", message: "Next.", waits_on: [], command: "" }, tasks: [], steps: [] }] }) });
+  await screen.findByRole("button", { name: /bfc-cccc Refunds/ });
+  expect(screen.queryByRole("button", { name: /bfc-aaaa Exports/ })).toBeNull();
+  expect(mocks.work).toHaveBeenCalledTimes(1);
+});

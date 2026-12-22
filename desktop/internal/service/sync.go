@@ -55,8 +55,8 @@ func SetTurnEmitter(s *Service, emit func(TurnEvent)) {
 }
 
 // OpenRepository starts syncing dir: at once, then every SyncInterval
-// while the window is focused. It stops the sync of the repository opened
-// before.
+// while the window is focused. Beside it, it looks for changes of the work
+// in the clone (watchWork). It stops both for the repository opened before.
 func (s *Service) OpenRepository(dir string) {
 	l := &s.sync
 	l.mu.Lock()
@@ -67,6 +67,7 @@ func (s *Service) OpenRepository(dir string) {
 	l.dir, l.stop = dir, stop
 	interval := l.interval
 	l.mu.Unlock()
+	go s.watchWork(dir, stop)
 	go func() {
 		s.wakeAuto(dir)
 		s.SyncNow(dir)
