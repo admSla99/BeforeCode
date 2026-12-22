@@ -306,21 +306,43 @@ esac; `+sessionScript(record))
 	}
 }
 
-// Issue #292 AC-1: the Blocked Task may also be completed by a person, by hand
-// in its worktree, while the runner works another Task. The runner merges its
-// branch, and the earlier stop of the Task no longer counts.
-func TestRunFinishesAfterAPersonCompletesABlockedTask(t *testing.T) {
+// Issue #292 AC-1: a person may also complete the stopped Task, by hand in its
+// worktree, while the runner works another Task. The runner merges its branch,
+// unless the person did, and the earlier stop of the Task no longer counts.
+func TestRunFinishesAfterAPersonCompletesAStoppedTask(t *testing.T) {
 	t.Parallel()
-	dir, short, id, _, argsLog, goFile := blockedRepo(t)
+	for _, c := range []struct {
+		name           string
+		paused, merged bool
+	}{
+		{name: "Blocked"},
+		{name: "Paused without a Question", paused: true},
+		{name: "Blocked, merged by the person", merged: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			personCompletesStoppedTask(t, c.paused, c.merged)
+		})
+	}
+}
+
+// personCompletesStoppedTask is one case of the test above.
+func personCompletesStoppedTask(t *testing.T, paused, merged bool) {
+	dir, short, id, record, argsLog, goFile := blockedRepo(t)
 	setEnv(t, "GOFILE", goFile)
+	stop := "T-1 is Blocked"
+	if paused {
+		stop = "T-1 is Paused"
+		setEnv(t, "FAKECLAUDE_EXEC", pausingScript(t, short, record))
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := goRunner(ctx, t, dir, short)
 	t.Cleanup(func() { _ = os.WriteFile(goFile, nil, 0o600) })
 	log := filepath.Join(runDirIn(t, dir).plan(short), "T-1.log")
-	waitFor(t, "the runner to see T-1 Blocked", func() bool {
+	waitFor(t, "the runner to say "+stop, func() bool {
 		b, _ := os.ReadFile(log)
-		return strings.Contains(string(b), "T-1 is Blocked")
+		return strings.Contains(string(b), stop)
 	})
 
 	var wt string
@@ -339,6 +361,10 @@ func TestRunFinishesAfterAPersonCompletesABlockedTask(t *testing.T) {
 	gitIn(t, wt, "add", "T-1.txt")
 	gitIn(t, wt, "commit", "-qm", "work on T-1 by hand")
 	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "fixture has no code", "-m", "Done by hand.")
+	if merged {
+		gitIn(t, dir, "branch", "-f", short+"-payments", short+"-payments--T-1")
+		mustBfc(t, dir, "worktree", "remove", short, "T-1")
+	}
 	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
 		t.Fatalf("T-2 = %q, want it still running", got)
 	}
@@ -372,18 +398,24 @@ func changeReviews(t *testing.T, argsLog string) int {
 	return strings.Count(readFile(t, argsLog), "\nYou review the change")
 }
 
+// pausingScript is the sessions of blockedRepo, but T-1 is released without a
+// Question.
+func pausingScript(t *testing.T, short, record string) string {
+	t.Helper()
+	return `case "$(basename "$PWD")" in
+T-1) CLAUDECODE=1 '` + filepath.ToSlash(bfcBinary(t)) + `' handoff ` + short + ` T-1 -m "Stopped: a check fails." || exit 1
+  exit 0;;
+T-2) while [ ! -e "$GOFILE" ]; do sleep 0.05; done;;
+esac; ` + sessionScript(record)
+}
+
 // Issue #292 AC-3: a Task that stopped and was not completed ends the run in
 // its own state, also when another Task completed after it.
 func TestRunKeepsTheStopOfATaskWhenAnotherCompletesLater(t *testing.T) {
 	t.Parallel()
 	dir, short, id, record, argsLog, goFile := blockedRepo(t)
-	bfc := "'" + filepath.ToSlash(bfcBinary(t)) + "'"
 	setEnv(t, "GOFILE", goFile)
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$(basename "$PWD")" in
-T-1) CLAUDECODE=1 `+bfc+` handoff `+short+` T-1 -m "Stopped: a check fails." || exit 1
-  exit 0;;
-T-2) while [ ! -e "$GOFILE" ]; do sleep 0.05; done;;
-esac; `+sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", pausingScript(t, short, record))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := goRunner(ctx, t, dir, short)

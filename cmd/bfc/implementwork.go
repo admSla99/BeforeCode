@@ -112,6 +112,10 @@ func (w *implementWork) run() error {
 			ended = append(ended, res)
 		}
 	}
+	// stopped are the Tasks of ended seen not completed after their stop. When
+	// one is completed later, by a person, its branch is still to be merged;
+	// a completed Task whose merge failed is not among them.
+	stopped := map[string]bool{}
 	poll := time.NewTicker(stopPoll)
 	defer poll.Stop()
 	for {
@@ -146,9 +150,14 @@ func (w *implementWork) run() error {
 		}
 		// Recover completed branches before considering their dependents.
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
-			if t.State != core.TaskCompleted || attempted[t.ID] {
+			if t.State != core.TaskCompleted {
+				stopped[t.ID] = slices.ContainsFunc(ended, func(o outcome) bool { return o.task == t.ID })
 				continue
 			}
+			if attempted[t.ID] && !stopped[t.ID] {
+				continue
+			}
+			delete(stopped, t.ID)
 			wt, have, e := w.worktreeOf(t.ID)
 			if e != nil {
 				errs = append(errs, e)
@@ -161,10 +170,10 @@ func (w *implementWork) run() error {
 					attempted[t.ID] = true
 					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
 					errs = append(errs, e)
-				} else {
-					record(outcome{task: t.ID})
+					continue
 				}
 			}
+			record(outcome{task: t.ID})
 		}
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
 			if active >= w.su.parallel {
@@ -205,6 +214,8 @@ func (w *implementWork) run() error {
 				continue
 			}
 			attempted[t.ID] = true
+			record(outcome{task: t.ID})
+			delete(stopped, t.ID)
 			active++
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
