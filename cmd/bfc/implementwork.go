@@ -102,7 +102,20 @@ func (w *implementWork) run() error {
 	said := map[string]bool{}
 	active := 0
 	var errs []error
-	var last outcome
+	// ended are the outcomes that stopped a Task, oldest first, one per Task: a
+	// Task this run takes up again leaves only what its latest session ended
+	// in, and nothing once it is completed (issue #292).
+	var ended []outcome
+	record := func(res outcome) {
+		ended = slices.DeleteFunc(ended, func(o outcome) bool { return o.task == res.task })
+		if res.end != "" {
+			ended = append(ended, res)
+		}
+	}
+	// stopped are the Tasks of ended seen not completed after their stop. When
+	// one is completed later, by a person, its branch is still to be merged;
+	// a completed Task whose merge failed is not among them.
+	stopped := map[string]bool{}
 	poll := time.NewTicker(stopPoll)
 	defer poll.Stop()
 	for {
@@ -137,9 +150,14 @@ func (w *implementWork) run() error {
 		}
 		// Recover completed branches before considering their dependents.
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
-			if t.State != core.TaskCompleted || attempted[t.ID] {
+			if t.State != core.TaskCompleted {
+				stopped[t.ID] = slices.ContainsFunc(ended, func(o outcome) bool { return o.task == t.ID })
 				continue
 			}
+			if attempted[t.ID] && !stopped[t.ID] {
+				continue
+			}
+			delete(stopped, t.ID)
 			wt, have, e := w.worktreeOf(t.ID)
 			if e != nil {
 				errs = append(errs, e)
@@ -147,13 +165,16 @@ func (w *implementWork) run() error {
 				continue
 			}
 			if have {
+				w.end, w.endMsg = "", ""
 				stop, e := w.mergeAndHandOff(t.ID, wt, false, "")
 				if stop || e != nil {
 					attempted[t.ID] = true
-					last = outcome{end: w.end, message: w.endMsg}
+					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
 					errs = append(errs, e)
+					continue
 				}
 			}
+			record(outcome{task: t.ID})
 		}
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
 			if active >= w.su.parallel {
@@ -194,6 +215,8 @@ func (w *implementWork) run() error {
 				continue
 			}
 			attempted[t.ID] = true
+			record(outcome{task: t.ID})
+			delete(stopped, t.ID)
 			active++
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
@@ -231,6 +254,10 @@ func (w *implementWork) run() error {
 		}
 		w.stateMu.Unlock()
 		if active == 0 {
+			var last outcome
+			if len(ended) > 0 {
+				last = ended[len(ended)-1]
+			}
 			if len(blocked) > 0 && last.end != runFailed {
 				w.stop(runAsking, "%s", blockedSummary(w.su.plan.ShortID, blocked))
 				return errors.Join(errs...)
@@ -246,9 +273,7 @@ func (w *implementWork) run() error {
 			case res := <-done:
 				active--
 				errs = append(errs, res.err)
-				if res.end != "" {
-					last = res
-				}
+				record(res)
 				if res.end == runAsking || res.awaitsReply {
 					asked[res.task] = true
 				}
@@ -731,6 +756,22 @@ func (w *implementWork) finish() error {
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
 		if t.State != core.TaskCompleted {
 			w.stop(runIdle, "%s is %s, so no pull request is opened.", t.ID, t.State)
+			return nil
+		}
+		// git may have failed to merge a completed Task; the pull request must
+		// not lack its work. A merged Task whose worktree is still there, such
+		// as one a terminal keeps open, is fine.
+		wt, have, err := w.worktreeOf(t.ID)
+		if err != nil {
+			return err
+		}
+		if !have {
+			continue
+		}
+		if merged, err := w.s.IsAncestor(w.ctx, "refs/heads/"+wt.Branch, "refs/heads/"+w.su.branch.name); err != nil {
+			return err
+		} else if !merged {
+			w.stop(runFailed, "%s is completed but not merged into %s, so no pull request is opened; its worktree %s stays.", t.ID, w.su.branch.name, osPath(wt.Path))
 			return nil
 		}
 	}

@@ -263,6 +263,215 @@ func TestReplyWakesALiveRunnerThatStillWorksOtherTasks(t *testing.T) {
 	if got := taskStates(t, dir, id); got["T-1"] != core.TaskCompleted || got["T-2"] != core.TaskCompleted {
 		t.Errorf("Task states = %v, want both completed", got)
 	}
+	if st, _ := runDirIn(t, dir).readState(short); st.State != runFinished {
+		t.Errorf("run state = %+v, want finished: T-1 is no longer Blocked", st)
+	}
+}
+
+// Issue #292 AC-1: a session may release its Task naming a Question that is
+// answered by then (here the session plays the author too). The same run takes
+// the Task up again, and once it is completed the run goes on to the Change
+// review: the earlier stop of the Task no longer counts.
+func TestRunFinishesAfterAStoppedTaskIsCompletedInTheSameRun(t *testing.T) {
+	t.Parallel()
+	dir, short, id, record, argsLog, _ := blockedRepo(t)
+	bfc := "'" + filepath.ToSlash(bfcBinary(t)) + "'"
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$(basename "$PWD")" in
+T-1) case "$FAKECLAUDE_PROMPT" in *"Answer from"*) ;; *)
+  q=$(CLAUDECODE=1 `+bfc+` ask `+short+` --to ada@example.com --ref plan.md -m "Which format does the export use?") || exit 1
+  CLAUDECODE= `+bfc+` reply "$q" --verbatim -m "Use JSON." || exit 1
+  CLAUDECODE=1 `+bfc+` handoff `+short+` T-1 -m "Stopped: the commit was denied.
+
+## Questions
+$q" || exit 1
+  exit 0;; esac;;
+esac; `+sessionScript(record))
+
+	out, err := bfcIn(t, dir, "run", short)
+
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	if got := claimsOf(t, dir, id)["T-1"]; got != 2 {
+		t.Fatalf("T-1 was claimed %d times, want twice\n%s", got, out)
+	}
+	if got := taskStates(t, dir, id); got["T-1"] != core.TaskCompleted || got["T-2"] != core.TaskCompleted {
+		t.Fatalf("Task states = %v, want both completed\n%s", got, out)
+	}
+	if st, _ := runDirIn(t, dir).readState(short); st.State != runFinished {
+		t.Errorf("run state = %+v, want finished", st)
+	}
+	if got := changeReviews(t, argsLog); got != 1 {
+		t.Errorf("the run started %d Change reviews, want one\n%s", got, out)
+	}
+}
+
+// Issue #292 AC-1: a person may also complete the stopped Task, by hand in its
+// worktree, while the runner works another Task. The runner merges its branch,
+// unless the person did, and the earlier stop of the Task no longer counts.
+func TestRunFinishesAfterAPersonCompletesAStoppedTask(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name                           string
+		paused, merged, broken, locked bool
+	}{
+		{name: "Blocked"},
+		{name: "Paused without a Question", paused: true},
+		{name: "Blocked, merged by the person", merged: true},
+		{name: "Paused, but its branch cannot be merged", paused: true, broken: true},
+		{name: "Blocked, but its worktree cannot be removed", locked: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			personCompletesStoppedTask(t, c.paused, c.merged, c.broken, c.locked)
+		})
+	}
+}
+
+// personCompletesStoppedTask is one case of the test above. In a broken one
+// git fails in the worktree of T-1, and the run must fail instead of going on
+// to a pull request that lacks the Task. In a locked one only removing the
+// worktree fails, after the merge, and the run goes on.
+func personCompletesStoppedTask(t *testing.T, paused, merged, broken, locked bool) {
+	dir, short, id, record, argsLog, goFile := blockedRepo(t)
+	setEnv(t, "GOFILE", goFile)
+	stop := "T-1 is Blocked"
+	if paused {
+		stop = "T-1 is Paused"
+		setEnv(t, "FAKECLAUDE_EXEC", pausingScript(t, short, record))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := goRunner(ctx, t, dir, short)
+	t.Cleanup(func() { _ = os.WriteFile(goFile, nil, 0o600) })
+	log := filepath.Join(runDirIn(t, dir).plan(short), "T-1.log")
+	waitFor(t, "the runner to say "+stop, func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), stop)
+	})
+
+	var wt string
+	for _, line := range strings.Split(gitIn(t, dir, "worktree", "list", "--porcelain"), "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok && strings.HasSuffix(p, worktreeSuffix(short, "T-1")) {
+			wt = p
+		}
+	}
+	if wt == "" {
+		t.Fatal("the worktree of T-1 is gone")
+	}
+	mustBfc(t, dir, "claim", short, "T-1")
+	if err := os.WriteFile(filepath.Join(wt, "T-1.txt"), []byte("by hand\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "T-1.txt")
+	gitIn(t, wt, "commit", "-qm", "work on T-1 by hand")
+	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "fixture has no code", "-m", "Done by hand.")
+	if merged {
+		gitIn(t, dir, "branch", "-f", short+"-payments", short+"-payments--T-1")
+		mustBfc(t, dir, "worktree", "remove", short, "T-1")
+	}
+	if locked {
+		gitIn(t, dir, "worktree", "lock", wt)
+	}
+	if broken {
+		if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("broken\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
+		t.Fatalf("T-2 = %q, want it still running", got)
+	}
+	if err := os.WriteFile(goFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-done:
+		if (err != nil) != (broken || locked) {
+			t.Errorf("the runner ended with %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the runner did not end after T-2")
+	}
+	if broken {
+		if st, _ := runDirIn(t, dir).readState(short); st.State != runFailed || !strings.Contains(st.Message, "T-1 is completed but not merged") {
+			t.Errorf("run state = %+v, want failed, naming T-1", st)
+		}
+		if got := changeReviews(t, argsLog); got != 0 {
+			t.Errorf("the run started %d Change reviews without the work of T-1, want none", got)
+		}
+		return
+	}
+	if len(planFilesNamed(t, dir, short+"-payments", "T-1.txt")) != 1 {
+		t.Error("the branch of T-1 is not merged into the plan branch")
+	}
+	if st, _ := runDirIn(t, dir).readState(short); st.State != runFinished {
+		t.Errorf("run state = %+v, want finished", st)
+	}
+	if got := changeReviews(t, argsLog); got != 1 {
+		t.Errorf("the run started %d Change reviews, want one", got)
+	}
+}
+
+// changeReviews counts the sessions that reviewed the change, which
+// invocations leaves out.
+func changeReviews(t *testing.T, argsLog string) int {
+	t.Helper()
+	return strings.Count(readFile(t, argsLog), "\nYou review the change")
+}
+
+// pausingScript is the sessions of blockedRepo, but T-1 is released without a
+// Question.
+func pausingScript(t *testing.T, short, record string) string {
+	t.Helper()
+	return `case "$(basename "$PWD")" in
+T-1) CLAUDECODE=1 '` + filepath.ToSlash(bfcBinary(t)) + `' handoff ` + short + ` T-1 -m "Stopped: a check fails." || exit 1
+  exit 0;;
+T-2) while [ ! -e "$GOFILE" ]; do sleep 0.05; done;;
+esac; ` + sessionScript(record)
+}
+
+// Issue #292 AC-3: a Task that stopped and was not completed ends the run in
+// its own state, also when another Task completed after it.
+func TestRunKeepsTheStopOfATaskWhenAnotherCompletesLater(t *testing.T) {
+	t.Parallel()
+	dir, short, id, record, argsLog, goFile := blockedRepo(t)
+	setEnv(t, "GOFILE", goFile)
+	setEnv(t, "FAKECLAUDE_EXEC", pausingScript(t, short, record))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := goRunner(ctx, t, dir, short)
+	t.Cleanup(func() { _ = os.WriteFile(goFile, nil, 0o600) })
+	log := filepath.Join(runDirIn(t, dir).plan(short), "T-1.log")
+	waitFor(t, "the runner to see T-1 Paused", func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), "T-1 is Paused")
+	})
+	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
+		t.Fatalf("T-2 = %q, want it still running", got)
+	}
+
+	if err := os.WriteFile(goFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the runner ended with %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the runner did not end after T-2")
+	}
+	if got := taskStates(t, dir, id); got["T-1"] != core.TaskPaused || got["T-2"] != core.TaskCompleted {
+		t.Errorf("Task states = %v, want T-1 Paused and T-2 completed", got)
+	}
+	if st, _ := runDirIn(t, dir).readState(short); st.State != runStopped || !strings.Contains(st.Message, "T-1 is Paused") {
+		t.Errorf("run state = %+v, want stopped, naming T-1", st)
+	}
+	if got := changeReviews(t, argsLog); got != 0 {
+		t.Errorf("the run started %d Change reviews with T-1 Paused, want none", got)
+	}
 }
 
 // waitFor polls until cond holds.
