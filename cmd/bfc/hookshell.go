@@ -50,7 +50,8 @@ Each command passes three steps, in order:
      Gate, and a path outside the session's worktree.
   2. gate.allow of .beforecode/config.yaml: a command runs at once when every
      part of it, split at ; & && || | and newlines, starts with a listed prefix
-     and it has no $(), backticks or output redirection.
+     and it has no $(), backticks or output redirection. The text of a heredoc
+     is no part of the command when every part is a bfc command.
   3. Any other command is judged by claude -p on gate.model. An error, no
      answer within 20 seconds or an answer that is not allow or deny denies it.
 
@@ -86,9 +87,8 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	if mark == firstmateMark {
-		line := shellgate.Parse(command)
-		if !firstmateAllows(line) {
-			return deny(cmd, "The First mate runs only the bfc commands of ADR 0044; use Read, Grep and Glob to read code.")
+		if refusal := firstmateRefusal(shellgate.Parse(command)); refusal != "" {
+			return deny(cmd, refusal)
 		}
 		return nil
 	}

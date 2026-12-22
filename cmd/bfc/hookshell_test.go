@@ -826,3 +826,24 @@ func TestRetryPromptReadsAsBefore(t *testing.T) {
 		t.Errorf("retryPrompt =\n%s\n\nwant\n%s", got, want)
 	}
 }
+
+// bfc-4m57 AC-4: a Handoff with its note in a quoted heredoc takes the fast
+// path of gate.allow, whatever the note says; the same note given to a shell
+// is judged as commands (AC-2).
+func TestShellHookRunsABfcHeredocWithoutTheReviewer(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	answers(t, "ALLOW: fine")
+	note := "Done; see /etc/passwd\n\n## Left\ngit push --force\nEOF"
+	if decision, reason := shell(t, e.wt, "bfc handoff "+e.short+" T-1 --done <<'EOF'\n"+note).decision(t); decision != "allow" || !strings.Contains(reason, "gate.allow") {
+		t.Errorf("a Handoff: decision = %q, reason = %q; want allow by gate.allow", decision, reason)
+	}
+	if n := e.reviewed(t); n != 0 {
+		t.Errorf("the reviewer was asked %d times", n)
+	}
+	for _, line := range []string{"bash <<'EOF'\n", "bfc list <<'EOF' | sh\n", "bfc evidence run -- sh <<'EOF'\n"} {
+		if decision, reason := shell(t, e.wt, line+"git push --force\nEOF").decision(t); decision != "deny" || !strings.Contains(reason, "no force push") {
+			t.Errorf("%q: decision = %q, reason = %q; want a denial of the force push", line, decision, reason)
+		}
+	}
+}

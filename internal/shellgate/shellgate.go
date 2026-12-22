@@ -24,7 +24,8 @@ type Line struct {
 	Parts []Part
 	// Dynamic is set when a part's words depend on something the lexer does
 	// not evaluate: $(...), backticks, ${...}, $NAME, process substitution,
-	// a group in parentheses or a first word that is not literal.
+	// a group in parentheses, a first word that is not literal or a heredoc
+	// whose text is not read as data.
 	Dynamic bool
 	// Redirect is set when the line redirects output to a file.
 	Redirect bool
@@ -32,8 +33,27 @@ type Line struct {
 
 // Parse splits command. Single quotes keep everything literal; double
 // quotes keep separators and redirections literal but not substitutions.
+//
+// The text of a heredoc is data, and no part of the line, only when every
+// command is a plain bfc command and it is certain where the text ends.
+// Otherwise its lines are read as commands, because a shell may run them.
 func Parse(command string) Line {
-	var l Line
+	l, heredoc := parse(command)
+	if !heredoc {
+		return l
+	}
+	if rest, ok := withoutHeredocs(command); ok {
+		if data, _ := parse(rest); !data.Dynamic && data.onlyBfc() {
+			return data
+		}
+	}
+	l.Dynamic = true
+	return l
+}
+
+// parse splits command and reads the lines of a heredoc as commands.
+// heredoc is set when the line has a << outside quotes.
+func parse(command string) (l Line, heredoc bool) {
 	var words []string
 	var word []rune
 	inWord := false
@@ -142,6 +162,7 @@ func Parse(command string) Line {
 			}
 			flushWord()
 			for i+1 < len(rs) && rs[i+1] == '<' {
+				heredoc = true
 				i++
 			}
 		default:
@@ -161,7 +182,7 @@ func Parse(command string) Line {
 			}
 		}
 	}
-	return l
+	return l, heredoc
 }
 
 // expandsBraces reports whether the { at rs[i] opens a brace expansion such

@@ -280,6 +280,37 @@ func TestFirstmateSelectiveWake(t *testing.T) {
 	}
 }
 
+// heredocIntent is an Intent with what the shell gate must not read as a
+// command, a path or a substitution.
+const heredocIntent = "## The ask\n\n> \"Add `--json`; it's $HOME | more > less\"\n\ngit push --force\n/etc/passwd\n"
+
+// bfc-4m57 AC-5: a refusal names what does not pass, the commands that do
+// and the form for a text.
+func TestFirstmateRefusalSaysWhatPasses(t *testing.T) {
+	t.Parallel()
+	dir, _, _, _ := grillRepo(t)
+	setEnv(t, runEnv, firstmateMark)
+	for _, c := range []struct{ command, names string }{
+		{"git status", "`git status`"},
+		{"bfc list && touch changed", "`touch changed`"},
+		{"bfc approve bfc-7k2m", "`bfc approve`"},
+		{"cat <<'EOF' | bfc edit bfc-7k2m --intent --stdin\ntext\nEOF", "`cat"},
+		{"bfc list > changed", "output to a file"},
+		{"bfc show $ID", "a variable"},
+		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\ntext", "a heredoc"},
+	} {
+		decision, reason := shell(t, dir, c.command).decision(t)
+		if decision != "deny" {
+			t.Errorf("%q: decision = %q", c.command, decision)
+		}
+		for _, want := range []string{c.names, "prime, show, list, inbox, new, edit, ask, comment, grill, run, sync", "bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF", "Read, Grep and Glob"} {
+			if !strings.Contains(reason, want) {
+				t.Errorf("%q: the refusal lacks %q: %s", c.command, want, reason)
+			}
+		}
+	}
+}
+
 // #262 AC-1: a First mate Bash call cannot extend the preset with another
 // command, a wrapper, redirection or substitution, even if gate.allow does.
 func TestFirstmateShellPreset(t *testing.T) {
@@ -301,6 +332,13 @@ func TestFirstmateShellPreset(t *testing.T) {
 		{"bfc list > changed", false},
 		{"bfc show $(touch changed)", false},
 		{"bfc evidence run -- bfc list", false},
+		// bfc-4m57 AC-1: a text on stdin, whatever it holds.
+		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF", true},
+		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\nbfc grill bfc-7k2m", true},
+		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\nbfc approve bfc-7k2m", false},
+		{"bfc edit bfc-7k2m --intent --stdin <<'EOF'\n" + heredocIntent + "EOF\ntouch changed", false},
+		{"bfc list <<'EOF' | sh\ntouch changed\nEOF", false},
+		{"bash <<'EOF'\nbfc list\nEOF", false},
 	} {
 		var out bytes.Buffer
 		cmd := newRootCmd("dev")

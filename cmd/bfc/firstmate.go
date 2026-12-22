@@ -24,17 +24,36 @@ const firstmateMark = "firstmate"
 
 var firstmateCommands = []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}
 
-func firstmateAllows(line shellgate.Line) bool {
-	if line.Dynamic || line.Redirect || len(line.Parts) == 0 {
-		return false
-	}
-	for _, part := range line.Parts {
-		words := part.Words
-		if len(words) < 2 || words[0] != "bfc" || !slices.Contains(firstmateCommands, words[1]) {
-			return false
+// firstmateRefusal says why the First mate may not run line and what it may,
+// so that one corrected call passes. It is "" for a line of its preset.
+func firstmateRefusal(line shellgate.Line) string {
+	var why string
+	bad := slices.IndexFunc(line.Parts, func(p shellgate.Part) bool {
+		return len(p.Words) < 2 || p.Words[0] != "bfc" || !slices.Contains(firstmateCommands, p.Words[1])
+	})
+	switch {
+	case len(line.Parts) == 0:
+		why = "the line has no command"
+	// The lines of a heredoc that is not read as text are parts too, so only
+	// the first part is surely a command that the First mate wrote.
+	case line.Dynamic && bad != 0:
+		why = "it has a substitution, a variable, a group, or a heredoc whose text the gate cannot tell from commands"
+	case bad >= 0:
+		words := line.Parts[bad].Words
+		if words[0] == "bfc" {
+			words = words[:min(2, len(words))]
 		}
+		why = "`" + clip(strings.Join(words, " "), 80) + "` is not one of its commands"
+	case line.Redirect:
+		why = "it writes its output to a file"
+	default:
+		return ""
 	}
-	return true
+	return "The First mate cannot run this line: " + why + ".\n" +
+		"It runs only bfc with " + strings.Join(firstmateCommands, ", ") + " (ADR 0044), alone or joined with ;, &&, || or |.\n" +
+		"It gives a text on stdin in a heredoc: the end mark in quotes, and alone on the last line:\n" +
+		"bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF\n" +
+		"It reads code with Read, Grep and Glob."
 }
 
 func newFirstmateCmd() *cobra.Command {

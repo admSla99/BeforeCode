@@ -75,6 +75,10 @@ func TestPrimeFirstmatePrintsTheSkillAndTheDevelopersContext(t *testing.T) {
 			t.Errorf("the output has %q:\n%s", not, out)
 		}
 	}
+	// bfc-4m57 AC-6: the form that the shell gate lets pass.
+	if want := "bfc edit <id> --intent --stdin <<'EOF'"; !strings.Contains(out, want) {
+		t.Errorf("the skill does not show %q", want)
+	}
 	if len(out) > primeLimit {
 		t.Errorf("%d bytes, more than %d", len(out), primeLimit)
 	}
