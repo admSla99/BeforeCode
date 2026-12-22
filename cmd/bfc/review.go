@@ -54,6 +54,9 @@ cannot approve their own plan, unless it was submitted under self-approval
 (approval.required_approvals: 0). An Approval counts only while plan.md stays
 exactly as approved; after an edit the plan needs new Approvals.
 
+Under self-approval the author approves their own draft in one step: it is
+submitted and approved in the same commit (ADR 0049).
+
 -m adds a note, stored as a Message of the plan in the same commit and named
 by the approved Event. --json prints the plan afterwards: its state, the
 Approvals, the required Approvals and the approvers.`,
@@ -245,7 +248,20 @@ func writeEvent(ctx context.Context, s *store.Store, query string, typ core.Even
 	if v.Status.ShortID == "" {
 		v.Status.ShortID = v.ShortID
 	}
-	if err := action.check(v, actor, reason); err != nil {
+	required := 0
+	if typ == core.Submitted || typ == core.Approved {
+		if required, err = requiredApprovals(s); err != nil {
+			return index.Plan{}, err
+		}
+	}
+	// 0 is self-approval (ADR 0016), under which approving one's own draft
+	// submits it too.
+	submits := typ == core.Approved && core.ApproveSubmits(v.Status, actor, required == 0)
+	check := action.check
+	if submits {
+		check = reviewActions[core.Submitted].check
+	}
+	if err := check(v, actor, reason); err != nil {
 		return index.Plan{}, err
 	}
 	if typ == core.Approved {
@@ -260,16 +276,13 @@ func writeEvent(ctx context.Context, s *store.Store, query string, typ core.Even
 	}
 
 	now := time.Now()
-	e := core.Event{Type: typ, Plan: v.ID, Author: actor, At: now, SkipCheck: skipCheck && typ == core.Done}
+	sp := spokenOf(ctx)
+	e := core.Event{Type: typ, Plan: v.ID, Author: actor, At: now, Agent: sp.agent, Words: sp.words, SkipCheck: skipCheck && typ == core.Done}
 	if typ == core.Done {
 		e.MergedPRs = mergedPRs
 	}
 	if typ == core.Submitted {
-		if e.RequiredApprovals, err = requiredApprovals(s); err != nil {
-			return index.Plan{}, err
-		}
-		// 0 is self-approval, written as an explicit 0 (ADR 0016).
-		e.SelfApproval = e.RequiredApprovals == 0
+		e.RequiredApprovals, e.SelfApproval = required, required == 0
 	}
 	if action.planBlob {
 		e.PlanBlob, err = s.ObjectID(ctx, core.PlanDir(v.ID)+"/plan.md")
@@ -295,6 +308,11 @@ func writeEvent(ctx context.Context, s *store.Store, query string, typ core.Even
 		msg := ids.Next()
 		files[core.MessagePath(v.ID, msg)] = core.EncodeMessage(core.Message{Author: actor, At: now, Body: reason})
 		e.Message = msg.String()
+	}
+	if submits {
+		sub := e
+		sub.ID, sub.Type, sub.Message, sub.SelfApproval = ids.Next(), core.Submitted, "", true
+		files[dir+"/events/"+sub.ID.String()+".yaml"] = core.EncodeEvent(sub)
 	}
 	e.ID = ids.Next()
 	files[dir+"/events/"+e.ID.String()+".yaml"] = core.EncodeEvent(e)
@@ -325,6 +343,14 @@ func requiredApprovals(s *store.Store) (int, error) {
 		return 1, err
 	}
 	return cfg.RequiredApprovals, nil
+}
+
+// selfApproval reports whether the policy in force now is self-approval, for
+// what bfc offers. A config it cannot read offers nothing; the Gate itself
+// names the error.
+func selfApproval(s *store.Store) bool {
+	required, err := requiredApprovals(s)
+	return err == nil && required == 0
 }
 
 // readConfig reads .beforecode/config.yaml from the working tree. found is

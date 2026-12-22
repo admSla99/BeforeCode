@@ -39,6 +39,7 @@ func TestEventsParseBack(t *testing.T) {
 		{ID: eventID, Type: core.Created, Plan: planID, Author: ada, At: at, ShortID: "bfc-5v7x"},
 		{ID: eventID, Type: core.Submitted, Plan: planID, Author: ada, At: at, PlanBlob: "3b18e512dba79e4c8300dd08aeb37f8e728b8dad", RequiredApprovals: 2},
 		{ID: eventID, Type: core.Approved, Plan: planID, Author: ada, At: at, Agent: "claude-code", PlanBlob: "3b18e5"},
+		{ID: eventID, Type: core.Approved, Plan: planID, Author: ada, At: at, Agent: "claude-code", PlanBlob: "3b18e5", Words: "Schváľ plán: \"platby\"."},
 		{ID: eventID, Type: core.Submitted, Plan: planID, Author: ada, At: at, PlanBlob: "3b18e512dba79e4c8300dd08aeb37f8e728b8dad", SelfApproval: true},
 	}
 	for _, e := range cases {

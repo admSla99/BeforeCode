@@ -42,6 +42,10 @@ type Event struct {
 	Author Person
 	At     time.Time
 	Agent  string // set when an AI wrote the event through a harness
+	// Words are the sentences of the author's own message that told the agent
+	// to take this Gate (ADR 0049); empty for a Gate a person took. Older bfc
+	// ignore the field and skip the Approval or done of an agent.
+	Words string
 
 	ShortID           string // created
 	PlanBlob          string // submitted, approved, changes-requested, done
@@ -70,6 +74,7 @@ type eventFile struct {
 	Author            Person    `yaml:"author"`
 	At                time.Time `yaml:"at"`
 	Agent             string    `yaml:"agent,omitempty"`
+	Words             string    `yaml:"words,omitempty"`
 	ShortID           string    `yaml:"short_id,omitempty"`
 	PlanBlob          string    `yaml:"plan_blob,omitempty"`
 	RequiredApprovals *int      `yaml:"required_approvals,omitempty"` // nil when missing, so 0 is self-approval
@@ -79,6 +84,10 @@ type eventFile struct {
 	SkipCheck         bool      `yaml:"skip_check,omitempty"`
 	MergedPRs         []int     `yaml:"merged_prs,omitempty"`
 }
+
+// decidedByPerson reports whether a person decided the Gate of e: they took
+// it, or an agent took it on their words (ADR 0049).
+func (e Event) decidedByPerson() bool { return e.Agent == "" || e.Words != "" }
 
 // EncodeEvent returns the file content of e.
 func EncodeEvent(e Event) []byte {
@@ -98,6 +107,7 @@ func EncodeEvent(e Event) []byte {
 		Author:            e.Author,
 		At:                e.At.UTC().Truncate(time.Second),
 		Agent:             e.Agent,
+		Words:             e.Words,
 		ShortID:           e.ShortID,
 		PlanBlob:          e.PlanBlob,
 		RequiredApprovals: required,
@@ -143,7 +153,7 @@ func ParseEvent(id ulid.ULID, data []byte) (Event, error) {
 		return Event{}, fmt.Errorf("event %s: at is missing", id)
 	}
 	e := Event{
-		ID: id, Type: f.Type, Plan: plan, Author: f.Author, At: f.At.UTC(), Agent: f.Agent,
+		ID: id, Type: f.Type, Plan: plan, Author: f.Author, At: f.At.UTC(), Agent: f.Agent, Words: f.Words,
 		ShortID: f.ShortID, PlanBlob: f.PlanBlob, Message: f.Message,
 		Task: f.Task, Handoff: f.Handoff, SkipCheck: f.SkipCheck && f.Type == Done,
 		MergedPRs: doneOnly(f.Type, f.MergedPRs),

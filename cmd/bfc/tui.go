@@ -368,7 +368,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 			d.SkippableGrillQuestions++
 		}
 	}
-	actions := planActions(p.cmd, v, actor, open)
+	actions := planActions(p.cmd, v, actor, open, selfApproval(s))
 	for _, a := range []tui.ReviewAction{tui.ActionSubmit, tui.ActionApprove, tui.ActionRequestChanges, tui.ActionClose} {
 		if allowed(actions, string(a)) {
 			d.Actions = append(d.Actions, a)

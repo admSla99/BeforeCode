@@ -58,10 +58,21 @@ type PlanDetail struct {
 	Refs               []Ref     `json:"refs"`
 	Messages           []Message `json:"messages"`
 	Approvers          []string  `json:"approvers"`
+	// ApprovalsInWords are the Approvals that an agent carried out on the
+	// approver's own words (ADR 0049); empty from a bfc without it.
+	ApprovalsInWords []ApprovalInWords `json:"approvals_in_words"`
 	// Actions are what the viewer may do now, decided by bfc (bfc-e7ma).
 	Actions []Action `json:"actions"`
 	// Viewer is the current git author; empty from a bfc without it.
 	Viewer Person `json:"viewer"`
+}
+
+// ApprovalInWords is an Approval that an agent carried out: who gave it, the
+// harness, and the words that asked for it.
+type ApprovalInWords struct {
+	Email string `json:"email"`
+	Agent string `json:"agent"`
+	Words string `json:"words"`
 }
 
 // Action is an action of bfc show --json: whether the viewer may take it

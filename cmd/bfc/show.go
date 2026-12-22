@@ -64,6 +64,10 @@ Questions and every Message.`,
 			}
 			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
 			rigor := rigorOf(s, v)
+			said, err := approvalsInWords(cmd.Context(), s, v)
+			if err != nil {
+				return err
+			}
 			if asJSON {
 				viewer, err := currentUser(cmd.Context(), s)
 				if err != nil {
@@ -73,9 +77,10 @@ Questions and every Message.`,
 				if err != nil {
 					return err
 				}
-				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, reviews, merges, rigor)
+				actions := planActions(cmd, v, viewer, core.OpenQuestions(msgs), selfApproval(s))
+				return printPlanJSON(cmd, v, viewer, actions, said, created, msgs, checks, hs, hevents, reviews, merges, rigor)
 			}
-			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, reviews, merges, rigor)
+			return printPlan(cmd.OutOrStdout(), v, said, msgs, checks, hs, hevents, reviews, merges, rigor)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
@@ -87,6 +92,9 @@ Questions and every Message.`,
 type showJSON struct {
 	planJSON
 	Approvers []string `json:"approvers"`
+	// ApprovalsInWords are the Approvals among them that an agent carried
+	// out on the approver's own words (ADR 0049).
+	ApprovalsInWords []approvalInWordsJSON `json:"approvals_in_words"`
 	// Rigor is the level the plan works under, and RigorSource where it
 	// comes from: "intent.md", "config.yaml" or "default" (issue #232).
 	Rigor              string        `json:"rigor"`
@@ -227,7 +235,7 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, actions []planAction, said []core.ApprovalInWords, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
 		MergedPRs:          merges.Merged,
@@ -236,6 +244,7 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created
 		Rigor:              string(rigor.Level),
 		RigorSource:        string(rigor.Source),
 		Approvers:          append([]string{}, v.Status.Approvers...),
+		ApprovalsInWords:   []approvalInWordsJSON{},
 		Intent:             string(v.Intent),
 		AcceptanceCriteria: append([]string{}, core.AcceptanceCriteria(v.Plan)...),
 		Tasks:              toTasksJSON(v),
@@ -250,7 +259,10 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created
 		Created:            created,
 		Actions:            []actionJSON{},
 	}
-	for _, a := range planActions(cmd, v, viewer, open) {
+	for _, a := range said {
+		out.ApprovalsInWords = append(out.ApprovalsInWords, approvalInWordsJSON(a))
+	}
+	for _, a := range actions {
 		out.Actions = append(out.Actions, actionJSON(a))
 	}
 	if v.Plan != nil {
@@ -359,9 +371,34 @@ func candidates(amb *core.AmbiguousIDError, byID map[ulid.ULID]index.Plan) strin
 	return b.String()
 }
 
+type approvalInWordsJSON struct {
+	Email string `json:"email"`
+	Agent string `json:"agent"`
+	Words string `json:"words"`
+}
+
+// approvalsInWords returns the Approvals of v that an agent carried out.
+func approvalsInWords(ctx context.Context, s *store.Store, v index.Plan) ([]core.ApprovalInWords, error) {
+	if len(v.Status.Approvers) == 0 {
+		return nil, nil
+	}
+	events, err := readEvents(ctx, s, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	blob, err := s.ObjectID(ctx, core.PlanDir(v.ID)+"/plan.md")
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return core.ApprovalsInWords(events, blob, v.Status.Approvers), nil
+}
+
 // printPlan prints the header of the plan with its open Questions, then its
 // documents and the Discussion of msgs, the plan's Messages.
-func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
+func printPlan(w io.Writer, v index.Plan, said []core.ApprovalInWords, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
 	open := core.OpenQuestions(msgs)
 	approvals := "-"
 	if v.Status.RequiredApprovals > 0 {
@@ -380,6 +417,9 @@ func printPlan(w io.Writer, v index.Plan, msgs []core.Message, checks []core.Pul
 	fmt.Fprintf(&b, "State:      %s\n", v.Status.State)
 	fmt.Fprintf(&b, "Author:     %s\n", author)
 	fmt.Fprintf(&b, "Approvals:  %s\n", approvals)
+	for _, a := range said {
+		fmt.Fprintf(&b, "In words:   %s through %s: %q\n", a.Email, a.Agent, clip(a.Words, 200))
+	}
 	fmt.Fprintf(&b, "Activity:   %s\n", formatTime(v.LastActivity))
 	fmt.Fprintf(&b, "Rigor:      %s\n", rigor)
 	if reason, ok := skippedCheck(v, msgs); ok {

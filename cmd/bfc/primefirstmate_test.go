@@ -209,6 +209,7 @@ func TestFirstmateSkillHoldsTheRulesOfADR0044(t *testing.T) {
 		"`bfc ask <id>", "--option", "--recommend",
 		"`bfc new --no-edit", "`bfc edit <id> --intent --stdin`", "word for word", "`## The ask`",
 		"`bfc grill <id>`",
+		"`bfc approve <id> --words", "ask which one", "the ID, the title and the goal",
 		"`Read`, `Grep` and `Glob`",
 		"`bfc run <id> --background`", "as soon as a plan the developer authors is `approved`", "Never on a `draft` or a plan `in-review`",
 	} {
@@ -216,7 +217,7 @@ func TestFirstmateSkillHoldsTheRulesOfADR0044(t *testing.T) {
 			t.Errorf("What you do lacks %q", want)
 		}
 	}
-	for _, want := range []string{"Take a Gate", "`bfc start`", "`bfc claim`", "`bfc handoff`", "Reply to a Question addressed to your developer"} {
+	for _, want := range []string{"Take a Gate that no message of your developer asks for", "\"OK\" or \"looks good\"", "`acknowledge`", "`bfc start`", "`bfc claim`", "`bfc handoff`", "Reply to a Question addressed to your developer"} {
 		if !strings.Contains(never, want) {
 			t.Errorf("What you never do lacks %q", want)
 		}
@@ -236,7 +237,7 @@ func TestPrimeFirstmateRefusesAnArgument(t *testing.T) {
 // out like any other item; the longest list loses its last item first.
 func TestInboxBlockDropsSubmitItems(t *testing.T) {
 	t.Parallel()
-	in := inboxJSON{Submits: []inboxPlanJSON{{ShortID: "bfc-0001"}, {ShortID: "bfc-0002"}}, Reviews: []inboxPlanJSON{{ShortID: "bfc-0003"}}}
+	in := inboxJSON{Submits: []inboxSubmitJSON{{inboxPlanJSON: inboxPlanJSON{ShortID: "bfc-0001"}}, {inboxPlanJSON: inboxPlanJSON{ShortID: "bfc-0002"}}}, Reviews: []inboxPlanJSON{{ShortID: "bfc-0003"}}}
 	if !in.dropLast() || len(in.Submits) != 1 || in.Submits[0].ShortID != "bfc-0001" || len(in.Reviews) != 1 {
 		t.Fatalf("after one drop: submits %+v, reviews %+v", in.Submits, in.Reviews)
 	}

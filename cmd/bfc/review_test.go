@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/oklog/ulid/v2"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/tui"
 )
 
 // as makes dir's git (and so bfc) act as the given person.
@@ -440,5 +443,95 @@ func TestReviewCommitsAreNamedAfterTheCommand(t *testing.T) {
 		if got, want := subject(), "bfc "+step.args[0]+" "+short; got != want {
 			t.Errorf("commit message = %q, want %q", got, want)
 		}
+	}
+}
+
+// selfApproving is draftWithPlan under required_approvals: 0.
+func selfApproving(t *testing.T) (dir, short string, id ulid.ULID) {
+	t.Helper()
+	dir, short, id = draftWithPlan(t)
+	cfg := filepath.Join(dir, ".beforecode", "config.yaml")
+	writeFile(t, cfg, strings.Replace(readFile(t, cfg), "version: 3", "version: 4", 1))
+	requireApprovals(t, dir, "0")
+	return dir, short, id
+}
+
+// bfc-vxzt AC-9: under self-approval one approve submits and approves the
+// author's own draft in one commit, in the CLI, in the TUI and in words.
+func TestApproveSubmitsOnesOwnDraft(t *testing.T) {
+	t.Parallel()
+	for name, approve := range map[string]func(t *testing.T, dir, short string){
+		"CLI": func(t *testing.T, dir, short string) { mustBfc(t, dir, "approve", short, "-m", "Go.") },
+		"TUI": func(t *testing.T, dir, short string) {
+			d, err := reviewAdapter(t, dir).Detail(context.Background(), short)
+			if err != nil || !slices.Contains(d.Actions, tui.ActionApprove) || !slices.Contains(d.Actions, tui.ActionSubmit) {
+				t.Errorf("actions = %v, %v", d.Actions, err)
+			}
+			if err := reviewAdapter(t, dir).Review(context.Background(), short, tui.ActionApprove, "Go."); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"words": func(t *testing.T, dir, short string) {
+			prompt(t, dir, wordsSession, "Approve it.")
+			inSession(t, wordsSession)
+			mustBfc(t, dir, "approve", short, "--words", "Approve it.")
+			setEnv(t, agentEnv, "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, short, id := selfApproving(t)
+			if js := mustBfc(t, dir, "inbox", "--json"); !strings.Contains(js, `"approve": true`) {
+				t.Errorf("bfc inbox --json does not offer it:\n%s", js)
+			}
+			if !findAction(t, mustActions(t, dir, short), actionApprove).Allowed {
+				t.Error("bfc show --json does not offer it")
+			}
+			before := gitIn(t, dir, "rev-list", "--count", plansRef)
+			approve(t, dir, short)
+			if got := stateOf(t, dir, short); got != "approved" {
+				t.Errorf("state = %s", got)
+			}
+			if got := gitIn(t, dir, "rev-list", "--count", plansRef+"~1"); got != before {
+				t.Errorf("%s commits before the last, want %s", got, before)
+			}
+			es := events(t, dir, id)
+			sub, app := es[len(es)-2], es[len(es)-1]
+			if sub.Type != core.Submitted || !sub.SelfApproval || sub.Message != "" || app.Type != core.Approved || sub.PlanBlob != app.PlanBlob || app.PlanBlob == "" {
+				t.Errorf("events = %+v, %+v", sub, app)
+			}
+			if words := map[bool]string{true: "Approve it."}[name == "words"]; sub.Words != words || app.Words != words || (app.Message != "") != (name != "words") {
+				t.Errorf("events = %+v, %+v", sub, app)
+			}
+		})
+	}
+}
+
+// bfc-vxzt AC-9: in every other case approving a draft is refused and it
+// stays a draft.
+func TestApproveLeavesOtherDraftsAlone(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := draftWithPlan(t)
+	refused(t, dir, []string{"approve", short}, "only a plan in review")
+	if findAction(t, mustActions(t, dir, short), actionApprove).Allowed {
+		t.Error("approve is offered without self-approval")
+	}
+
+	dir, short, id := selfApproving(t)
+	as(t, dir, janaP)
+	refused(t, dir, []string{"approve", short}, "only a plan in review")
+	q := askID(t, dir, short, "ben@example.com")
+	as(t, dir, adaP)
+	refused(t, dir, []string{"approve", short}, "open Question")
+	if js := mustBfc(t, dir, "inbox", "--json"); !strings.Contains(js, `"approve": false`) {
+		t.Errorf("offered with an open Question:\n%s", js)
+	}
+	as(t, dir, benP)
+	mustBfc(t, dir, "reply", q, "-m", "EUR")
+	as(t, dir, adaP)
+	writeRef(t, dir, "plan", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte("## Context\n")})
+	refused(t, dir, []string{"approve", short}, "cannot be submitted")
+	if got := stateOf(t, dir, short); got != "draft" {
+		t.Errorf("state = %s", got)
 	}
 }

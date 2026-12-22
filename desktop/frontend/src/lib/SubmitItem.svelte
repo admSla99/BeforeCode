@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { InboxPlan } from "./api";
   // A draft the developer wrote that waits only for them to submit it
-  // (#265). Under Self-approval the same item then offers Approve: inReview
-  // says the plan is in review and the developer may approve it now.
+  // (#265). Where bfc says so (oneStep, under Self-approval) one Approve
+  // submits and approves it (ADR 0049). A draft submitted from this item
+  // offers Approve next: inReview says the plan is in review and the
+  // developer may approve it now.
   // Approve takes no note here; the plan view's box takes one. Both are
   // Gates the person takes in the app, never the First mate (ADR 0011).
-  let { plan, inReview, onopen, onsubmit, onapprove }: { plan: InboxPlan; inReview: boolean; onopen: (id: string) => void; onsubmit: (id: string) => Promise<void>; onapprove: (id: string) => Promise<void> } = $props();
+  let { plan, inReview, oneStep = false, onopen, onsubmit, onapprove }: { plan: InboxPlan; inReview: boolean; oneStep?: boolean; onopen: (id: string) => void; onsubmit: (id: string) => Promise<void>; onapprove: (id: string) => Promise<void> } = $props();
+  const approves = $derived(inReview || oneStep);
   let error = $state("");
   let busy = $state(false);
 
@@ -22,9 +25,9 @@
   }
 </script>
 
-<div class="item" role="group" aria-label={`${inReview ? "Approve" : "Submit"} ${plan.short_id}`}>
-  <button class="line" onclick={() => onopen(plan.short_id)}><span class="kind">{inReview ? "Review" : "Submit"}</span><span class="mono">{plan.short_id}</span><span>{plan.title} · {inReview ? "submitted; under Self-approval you approve it" : "Grill finished, plan.md valid"}</span></button>
-  {#if inReview}
+<div class="item" role="group" aria-label={`${approves ? "Approve" : "Submit"} ${plan.short_id}`}>
+  <button class="line" onclick={() => onopen(plan.short_id)}><span class="kind">{inReview ? "Review" : oneStep ? "Approve" : "Submit"}</span><span class="mono">{plan.short_id}</span><span>{plan.title} · {inReview ? "submitted; under Self-approval you approve it" : oneStep ? "Grill finished, plan.md valid; Approve submits it too" : "Grill finished, plan.md valid"}</span></button>
+  {#if approves}
     <button class="primary" disabled={busy} onclick={() => void run(() => onapprove(plan.short_id))}>Approve</button>
   {:else}
     <button class="primary" disabled={busy} onclick={() => void run(() => onsubmit(plan.short_id))}>Submit</button>

@@ -16,6 +16,6 @@ Before you plan, grill or implement, run `bfc prime` and follow what it prints:
 - `bfc prime implement [id] [T-n]`: implement a plan or a Task, one Task at a time.
 - `bfc prime check`: check a pull request against its plan.
 
-Gates (submit, approve, request changes, withdraw, close) are for people, never for you. When a plan needs one, tell the user to run `bfc` and take it in the TUI.
+Gates (submit, approve, request changes, withdraw, close, done) are the user's decisions. Take one only when their message asks for it, the way `bfc prime` says; otherwise tell them what waits.
 
 If `bfc` is not installed, tell the user so and stop there; the commands and rules come only from `bfc prime`.

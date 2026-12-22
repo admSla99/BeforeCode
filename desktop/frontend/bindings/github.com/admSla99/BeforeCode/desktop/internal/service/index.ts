@@ -8,6 +8,7 @@ export {
 
 export type {
     Action,
+    ApprovalInWords,
     BfcStatus,
     FirstmateEvent,
     FirstmateLogEvent,
@@ -19,6 +20,7 @@ export type {
     InboxPausedTask,
     InboxPlan,
     InboxQuestion,
+    InboxSubmit,
     InboxTask,
     InboxWork,
     InboxWorkTask,

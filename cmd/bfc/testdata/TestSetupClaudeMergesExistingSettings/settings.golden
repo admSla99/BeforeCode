@@ -17,16 +17,16 @@
       "Bash(bfc pull:*)",
       "Bash(bfc wait:*)",
       "Bash(bfc check:*)",
-      "Bash(bfc review:*)"
-    ],
-    "defaultMode": "acceptEdits",
-    "deny": [
+      "Bash(bfc review:*)",
       "Bash(bfc submit:*)",
       "Bash(bfc approve:*)",
       "Bash(bfc request-changes:*)",
       "Bash(bfc withdraw:*)",
       "Bash(bfc close:*)",
-      "Bash(bfc done:*)",
+      "Bash(bfc done:*)"
+    ],
+    "defaultMode": "acceptEdits",
+    "deny": [
       "Bash(bfc acknowledge:*)"
     ]
   },
@@ -67,6 +67,16 @@
           {
             "type": "command",
             "command": "bfc hook shell"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bfc hook prompt"
           }
         ]
       }

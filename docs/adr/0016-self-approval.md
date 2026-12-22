@@ -1,6 +1,6 @@
 # ADR 0016: Self-approval with `required_approvals: 0`
 
-Date: 2026-11-26. Status: accepted. Decided by the maintainer for issue #143. Changes the approval rule of ADR 0002 section 4 and the config range of ADR 0003.
+Date: 2026-11-26. Status: accepted. Decided by the maintainer for issue #143. Changes the approval rule of ADR 0002 section 4 and the config range of ADR 0003. Amended by [ADR 0049](0049-gates-in-the-developers-words.md) on 2026-12-22: `bfc approve` on the author's own draft submits and approves it in one step, and an agent may carry out an Approval the author gave in words.
 
 ## Context
 

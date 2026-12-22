@@ -474,7 +474,7 @@ func TestInboxBlockedTasksComeInRunningTasksStayOut(t *testing.T) {
 // as in bfc inbox and Prime.
 func TestInboxListsADraftToSubmit(t *testing.T) {
 	w := waitingOnAda()
-	w.Submits = []core.PlanRef{{ShortID: "bfc-ab12", Title: "Rate limits per user"}}
+	w.Submits = []core.WaitingSubmit{{PlanRef: core.PlanRef{ShortID: "bfc-ab12", Title: "Rate limits per user"}}}
 
 	out := runInbox(t, &fakePlans{waiting: w}, 100, 24, "5 things need you.")
 

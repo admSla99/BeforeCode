@@ -54,6 +54,7 @@ A file at the root of the ref containing the integer `1` followed by LF. `bfc in
 | `author` | map `{name, email}` | The person whose `bfc` wrote the item, from `user.name` and `user.email` in git config. People are compared by `email`, case-insensitively. |
 | `at` | string, RFC 3339 in UTC (`2026-11-16T21:30:00Z`) | Wall-clock time of writing, for display. **Ordering always uses the ULID**, never `at`. |
 | `agent` | string, optional | Present when an AI wrote the text through a harness, for example `claude-code`. `author` is still the person who ran it. |
+| `words` | string, optional | On a Gate that an agent took: the sentences of the author's own message that asked for it (added 2026-12-22, ADR 0049). |
 
 The author is stored in the file and not taken from the commit. A sync merge commit has its own author, and the CI bot writes on behalf of the workflow.
 
@@ -78,7 +79,7 @@ plan_blob: 3b18e512dba79e4c8300dd08aeb37f8e728b8dad
 | `created` | `short_id` | anyone; this person becomes the **plan author** | none → `draft` |
 | `submitted` | `plan_blob`, `required_approvals` (integer ≥ 1, from the approval policy at submit time, default 1; a missing or smaller value is read as 1; an explicit `0` is self-approval, ADR 0016) | plan author | `draft` → `in-review` |
 | `withdrawn` | none | plan author | `in-review` or `approved` → `draft` |
-| `approved` | `plan_blob`, `message` (optional, the ULID of a note; added by plan bfc-e7ma, see ADR 0013) | anyone but the plan author (the author too when the round has self-approval, ADR 0016), and not with `agent` | `in-review` → `approved` once enough valid Approvals exist |
+| `approved` | `plan_blob`, `message` (optional, the ULID of a note; added by plan bfc-e7ma, see ADR 0013) | anyone but the plan author (the author too when the round has self-approval, ADR 0016), and with `agent` only together with `words` (ADR 0049) | `in-review` → `approved` once enough valid Approvals exist |
 | `changes-requested` | `plan_blob`, `message` (ULID of the Message with the reasons) | anyone but the plan author | `in-review` or `approved` → `draft` |
 | `closed` | `message` (optional) | anyone | any state → `closed`, which is final |
 | `claimed`, `released`, `completed`, `done` | see ADR 0013 (v2); the reserved `checked` was dropped | | |

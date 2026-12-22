@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,7 +84,7 @@ func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
 		out.Plans[p.ShortID] = entry
 	}
 	waiting := gatherWaiting(cmd.Context(), s, extraEnv(cmd), &mergeCache{}, me, views)
-	inbox := newInboxJSON(me, waiting)
+	inbox := newInboxJSON(me, waiting, selfApproval(s))
 	inbox.Work = toInboxWorkJSON(gatherWork(cmd.Context(), s, me, views))
 	// The JSON objects are stable identities plus their displayed content,
 	// so a changed item is new information, not just a changed list position.
@@ -109,6 +110,39 @@ func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
 		return out, errors.New("the Plans ref changed while reading the First mate snapshot; run the turn again")
 	}
 	return out, nil
+}
+
+// addOwnApprovals adds to snap the Approvals that the First mate carried out
+// on the words of message since snap was taken.
+func addOwnApprovals(ctx context.Context, s *store.Store, snap *firstmateSnapshot, message string) error {
+	tip, err := s.Tip(ctx)
+	if errors.Is(err, store.ErrNotInitialised) || err == nil && tip == snap.Tip {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	views, err := loadPlans(ctx, s)
+	if err != nil {
+		return err
+	}
+	for _, p := range views {
+		entry, known := snap.Plans[p.ShortID]
+		if !known || !core.HasWork(p.Status.State) {
+			continue
+		}
+		events, err := readEvents(ctx, s, p.ID)
+		if err != nil {
+			return err
+		}
+		for _, e := range events {
+			if e.Type == core.Approved && e.Words != "" && !slices.Contains(entry.Approvals, e.ID.String()) && quotes(message, e.Words) {
+				entry.Approvals = append(entry.Approvals, e.ID.String())
+			}
+		}
+		snap.Plans[p.ShortID] = entry
+	}
+	return nil
 }
 
 func firstmateChanges(old, now firstmateSnapshot) (string, bool) {

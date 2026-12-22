@@ -48,7 +48,7 @@ brings what others wrote.`,
 				if err != nil {
 					return err
 				}
-				return printInboxJSON(cmd.OutOrStdout(), me, w, gatherWork(cmd.Context(), s, me, views))
+				return printInboxJSON(cmd.OutOrStdout(), me, w, selfApproval(s), gatherWork(cmd.Context(), s, me, views))
 			}
 			return printInbox(cmd.OutOrStdout(), w)
 		},
@@ -276,12 +276,20 @@ type inboxJSON struct {
 	Reviews  []inboxPlanJSON    `json:"reviews"`
 	// Submits are the drafts that wait only for their author to submit
 	// them (core.ReadyToSubmit, #265).
-	Submits   []inboxPlanJSON     `json:"submits"`
+	Submits   []inboxSubmitJSON   `json:"submits"`
 	Questions []inboxQuestionJSON `json:"questions"`
 	Merges    []inboxMergeJSON    `json:"merges"`
 	// Blocked are the Paused Tasks that wait on a person (#235).
 	Blocked []inboxBlockedJSON `json:"blocked"`
 	Work    inboxWorkJSON      `json:"work"`
+}
+
+// inboxSubmitJSON is a draft to submit. Approve says that its author may
+// approve it in the same step (ADR 0049): under self-approval, with no open
+// Question.
+type inboxSubmitJSON struct {
+	inboxPlanJSON
+	Approve bool `json:"approve"`
 }
 
 type inboxMergeJSON struct {
@@ -337,10 +345,11 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 	return inboxPlanJSON{Plan: r.ID.String(), ShortID: r.ShortID, Title: r.Title}
 }
 
-// newInboxJSON is the --json shape of what waits on me.
-func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
+// newInboxJSON is the --json shape of what waits on me. selfApproval is the
+// policy in force now.
+func newInboxJSON(me core.Person, in core.Waiting, selfApproval bool) inboxJSON {
 	out := inboxJSON{
-		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Submits: []inboxPlanJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{}, Blocked: []inboxBlockedJSON{},
+		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Submits: []inboxSubmitJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{}, Blocked: []inboxBlockedJSON{},
 	}
 	for _, f := range in.Findings {
 		out.Findings = append(out.Findings, inboxFindingJSON{
@@ -352,7 +361,7 @@ func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 		out.Reviews = append(out.Reviews, toInboxPlanJSON(r))
 	}
 	for _, r := range in.Submits {
-		out.Submits = append(out.Submits, toInboxPlanJSON(r))
+		out.Submits = append(out.Submits, inboxSubmitJSON{toInboxPlanJSON(r.PlanRef), selfApproval && r.Open == 0})
 	}
 	for _, m := range in.Merges {
 		out.Merges = append(out.Merges, inboxMergeJSON{inboxPlanJSON: toInboxPlanJSON(m.PlanRef), PR: m.PR})
@@ -371,8 +380,8 @@ func newInboxJSON(me core.Person, in core.Waiting) inboxJSON {
 	return out
 }
 
-func printInboxJSON(w io.Writer, me core.Person, in core.Waiting, work core.Work) error {
-	out := newInboxJSON(me, in)
+func printInboxJSON(w io.Writer, me core.Person, in core.Waiting, selfApproval bool, work core.Work) error {
+	out := newInboxJSON(me, in, selfApproval)
 	out.Work = toInboxWorkJSON(work)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

@@ -64,3 +64,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0046-rigor-levels.md`](adr/0046-rigor-levels.md): a plan's rigor is `quick`, `default` or `careful`; bfc knows the names, the difference is text in the skill, and `quick` skips the Change review.
 - [`adr/0047-a-blocked-task-waits-for-its-answer.md`](adr/0047-a-blocked-task-waits-for-its-answer.md): a Blocked Task is a Paused Task whose Handoff names an open Question to the author; the runner skips it and `bfc reply` restarts the work.
 - [`adr/0048-worktrees-outside-the-git-directory.md`](adr/0048-worktrees-outside-the-git-directory.md): the worktrees of Tasks live in `~/.beforecode/worktrees/<clone>`, outside `.git`, where Claude Code refuses to write.
+- [`adr/0049-gates-in-the-developers-words.md`](adr/0049-gates-in-the-developers-words.md): an agent carries out a Gate that the developer asked for in words, which `bfc` checks; one step approves one's own draft.

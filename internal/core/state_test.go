@@ -24,7 +24,10 @@ const (
 
 // ev builds a list of events in ULID order from short descriptions:
 //
-//	"<type> <who> [blob] [n|self] [T-n]" with who in {ada, jana, peter, agent:jana, agent:ada}
+//	"<type> <who> [blob] [n|self] [T-n]" with who in {ada, jana, peter, agent:jana, agent:ada, words:jana, words:ada}
+//
+// agent: marks an Event an agent wrote, words: one that an agent wrote on the
+// quoted words of the person (ADR 0049).
 //
 // blob is v1 or v2; n is required_approvals for submitted, self marks a
 // submitted with required_approvals: 0 (self-approval, ADR 0016); T-n is the
@@ -43,6 +46,9 @@ func ev(t *testing.T, specs ...string) []core.Event {
 		who := f[1]
 		if rest, ok := strings.CutPrefix(who, "agent:"); ok {
 			e.Agent, who = "claude-code", rest
+		}
+		if rest, ok := strings.CutPrefix(who, "words:"); ok {
+			e.Agent, e.Words, who = "claude-code", "Do it.", rest
 		}
 		e.Author = map[string]core.Person{"ada": ada, "jana": jana, "peter": peter, "ADA": {Name: "Ada", Email: "ADA@Example.com"}}[who]
 		for _, extra := range f[2:] {
@@ -109,6 +115,9 @@ func TestDeriveFollowsTheDataFormat(t *testing.T) {
 		{"author approves under self-approval", []string{"created ada", "submitted ada v1 self", "approved ada v1"}, blobV1, core.StateApproved, []string{"ada@example.com"}},
 		{"another person approves under self-approval", []string{"created ada", "submitted ada v1 self", "approved jana v1"}, blobV1, core.StateApproved, []string{"jana@example.com"}},
 		{"self-approval still needs an Approval", []string{"created ada", "submitted ada v1 self"}, blobV1, core.StateInReview, nil},
+		{"an agent approves on the words of a reviewer", []string{"created ada", "submitted ada v1 1", "approved words:jana v1"}, blobV1, core.StateApproved, []string{"jana@example.com"}},
+		{"words do not lift the rule on the author", []string{"created ada", "submitted ada v1 1", "approved words:ada v1"}, blobV1, core.StateInReview, nil},
+		{"an agent submits and approves on the author's words under self-approval", []string{"created ada", "submitted words:ada v1 self", "approved words:ada v1"}, blobV1, core.StateApproved, []string{"ada@example.com"}},
 		{"agent cannot approve under self-approval", []string{"created ada", "submitted ada v1 self", "approved agent:ada v1"}, blobV1, core.StateInReview, nil},
 		{"stale self-approval after plan.md changed", []string{"created ada", "submitted ada v1 self", "approved ada v1"}, blobV2, core.StateInReview, nil},
 		{"self-approval ends with its round", []string{"created ada", "submitted ada v1 self", "withdrawn ada", "submitted ada v1 1", "approved ada v1"}, blobV1, core.StateInReview, nil},
@@ -420,6 +429,7 @@ func TestDeriveDone(t *testing.T) {
 		// does not undo it: done records the plan.md it finished.
 		{"done stays done when plan.md changed after it", append(inProgress, "done peter v1"), blobV2, core.StateDone, nil},
 		{"done by an agent is skipped", append(inProgress, "done agent:jana v1"), blobV1, core.StateInProgress, []string{"done agent:jana v1"}},
+		{"done by an agent on a person's words", append(inProgress, "done words:jana v1"), blobV1, core.StateDone, nil},
 		{"done of an approved plan without Claims is skipped", []string{"created ada", "submitted ada v1 1", "approved jana v1", "done jana v1"}, blobV1, core.StateApproved, []string{"done jana v1"}},
 		{"done of a plan.md nobody approved is skipped", append(inProgress, "done jana v2"), blobV2, core.StateInReview, []string{"done jana v2"}},
 		{"done is final, closed included", append(inProgress, "done jana v1", "closed peter", "claimed peter T-2"), blobV1, core.StateDone, []string{"closed peter", "claimed peter T-2"}},

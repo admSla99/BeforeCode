@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
+	"github.com/admSla99/BeforeCode/internal/core"
 )
 
 // AC-1, AC-2, AC-4, AC-6: in a repository without .claude, bfc setup claude
@@ -200,4 +202,62 @@ func TestSetupClaudeKeepsTheSkillWithCRLF(t *testing.T) {
 	if got := readFile(t, skill); got != crlf {
 		t.Error("the skill was rewritten")
 	}
+}
+
+// bfc-vxzt AC-11: setup on the settings of an earlier bfc adds the hook that
+// keeps the developer's words, moves the Gates from deny to allow, keeps
+// acknowledge denied and leaves every other rule as it was; doctor warns
+// before it and not after.
+func TestSetupClaudeLetsAnAgentTakeAGateInWords(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	settings := filepath.Join(repo, ".claude", "settings.json")
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "skip", "claude Gates", "bfc setup claude")
+	writeFile(t, settings, `{
+  "hooks": {
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "./notify"}]}]
+  },
+  "permissions": {
+    "allow": ["Bash(bfc show:*)"],
+    "deny": ["Bash(rm:*)", "Bash(bfc submit:*)", "Bash(bfc approve:*)", "Bash(bfc request-changes:*)", "Bash(bfc withdraw:*)", "Bash(bfc close:*)", "Bash(bfc done:*)", "Bash(bfc acknowledge:*)", "Bash(bfc close bfc-1abc)"]
+  }
+}
+`)
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "claude Gates", "does not run bfc hook prompt", "bfc setup claude")
+	out := mustBfc(t, repo, "setup", "claude")
+	for _, want := range []string{"hooks.UserPromptSubmit bfc hook prompt", "removed  permissions.deny Bash(bfc approve:*)", "permissions.allow Bash(bfc approve:*)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("setup does not report %q:\n%s", want, out)
+		}
+	}
+	var got struct {
+		Hooks struct {
+			UserPromptSubmit []struct {
+				Matcher *string
+				Hooks   []struct{ Command string }
+			}
+		}
+		Permissions struct{ Allow, Deny []string }
+	}
+	data := readFile(t, settings)
+	if err := json.Unmarshal([]byte(data), &got); err != nil {
+		t.Fatal(err)
+	}
+	if h := got.Hooks.UserPromptSubmit; len(h) != 2 || h[0].Hooks[0].Command != "./notify" || h[1].Hooks[0].Command != "bfc hook prompt" || h[1].Matcher != nil {
+		t.Errorf("UserPromptSubmit = %+v", h)
+	}
+	if want := []string{"Bash(rm:*)", "Bash(bfc acknowledge:*)", "Bash(bfc close bfc-1abc)"}; !slices.Equal(got.Permissions.Deny, want) {
+		t.Errorf("deny = %q, want %q", got.Permissions.Deny, want)
+	}
+	for _, g := range core.Gates {
+		if !slices.Contains(got.Permissions.Allow, "Bash(bfc "+g+":*)") {
+			t.Errorf("allow lacks %s", g)
+		}
+	}
+	if again := mustBfc(t, repo, "setup", "claude"); readFile(t, settings) != data || !strings.Contains(again, "Nothing changed") {
+		t.Errorf("a second setup changed something:\n%s", again)
+	}
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "ok", "claude Gates", "in words")
+	writeFile(t, settings, strings.Replace(data, `"Bash(rm:*)"`, `"Bash(bfc done:*)"`, 1))
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "claude Gates", "denies Bash(bfc done:*)")
 }

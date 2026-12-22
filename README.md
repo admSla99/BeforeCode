@@ -44,7 +44,7 @@ flowchart LR
     class review,finished gate
 ```
 
-A person writes the **Intent**: the problem, who it is for and how to tell it worked. Claude Code **grills** it and writes **plan.md**, with Tasks `T-1`, `T-2`, … and acceptance criteria `AC-1`, `AC-2`, …. A teammate **reviews and approves** it; approving, like every other Gate, is for people. People and agents **implement** the Tasks: each one is claimed first and ends with a Handoff for whoever continues. The **plan check** compares the pull request with the plan, and a departure shows up as a Finding in the author's Inbox.
+A person writes the **Intent**: the problem, who it is for and how to tell it worked. Claude Code **grills** it and writes **plan.md**, with Tasks `T-1`, `T-2`, … and acceptance criteria `AC-1`, `AC-2`, …. A teammate **reviews and approves** it; approving, like every other Gate, is a person's decision, which they take themselves or tell their agent in words. People and agents **implement** the Tasks: each one is claimed first and ends with a Handoff for whoever continues. The **plan check** compares the pull request with the plan, and a departure shows up as a Finding in the author's Inbox.
 
 ## Quick start
 

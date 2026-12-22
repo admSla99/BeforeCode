@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -71,6 +72,46 @@ func CheckApprove(st Status, actor Person) error {
 	return nil
 }
 
+// ApproveSubmits reports whether an Approval by actor also submits the plan
+// with Status st: their own draft, when the policy in force now is
+// self-approval (ADR 0049).
+func ApproveSubmits(st Status, actor Person, selfApproval bool) bool {
+	return selfApproval && st.State == StateDraft && samePerson(actor, st.Author)
+}
+
+// CheckApproveNow is CheckApprove, or CheckSubmit of plan where the Approval
+// also submits (ApproveSubmits).
+func CheckApproveNow(st Status, actor Person, plan []byte, selfApproval bool) error {
+	if ApproveSubmits(st, actor, selfApproval) {
+		return CheckSubmit(st, actor, plan)
+	}
+	return CheckApprove(st, actor)
+}
+
+// ApprovalInWords is an Approval that an agent carried out on the reviewer's
+// own words (ADR 0049).
+type ApprovalInWords struct {
+	Email string
+	Agent string
+	Words string
+}
+
+// ApprovalsInWords returns those among the Approvals that count now: of the
+// last review round, of the plan.md whose blob is planBlob, by approvers.
+func ApprovalsInWords(events []Event, planBlob string, approvers []string) []ApprovalInWords {
+	var out []ApprovalInWords
+	for _, e := range events {
+		switch {
+		case e.Type == Submitted:
+			out = nil
+		case e.Type == Approved && e.Words != "" && e.PlanBlob == planBlob &&
+			slices.ContainsFunc(approvers, func(a string) bool { return strings.EqualFold(a, e.Author.Email) }):
+			out = append(out, ApprovalInWords{e.Author.Email, e.Agent, e.Words})
+		}
+	}
+	return out
+}
+
 // CheckRequestChanges reports why actor cannot request changes to the plan
 // with Status st for the given reason, or nil if they can.
 func CheckRequestChanges(st Status, actor Person, reason string) error {
@@ -133,6 +174,10 @@ func CheckDone(st Status) error {
 	}
 	return nil
 }
+
+// Gates are the commands of the Gates (CONTEXT.md). acknowledge is for
+// people too, but is no Gate.
+var Gates = []string{"submit", "approve", "request-changes", "withdraw", "close", "done"}
 
 // ErrGateForPeople is the refusal of a Gate run by an agent (ADR 0011).
 var ErrGateForPeople = errors.New("this action is for a person, not an agent; ask the person to run it")

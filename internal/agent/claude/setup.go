@@ -47,6 +47,14 @@ const ShellHookArgs = "hook shell"
 // ShellHookMatcher names the Claude Code tool that runs shell commands.
 const ShellHookMatcher = "Bash"
 
+// PromptHookArgs are the arguments of bfc that Claude Code runs as the
+// UserPromptSubmit hook, which keeps the developer's messages for the Gates
+// in their words (ADR 0049).
+const PromptHookArgs = "hook prompt"
+
+// PromptHookBinary is HookBinary for the UserPromptSubmit hook.
+func PromptHookBinary(command string) (string, bool) { return binaryOf(command, PromptHookArgs) }
+
 // HookBinary returns the bfc binary that command runs as the PreToolUse
 // hook, such as "bfc" or a quoted path to bfc.exe, and false when command
 // is not bfc's hook.
@@ -122,16 +130,50 @@ func FindHook(data []byte) (Hook, bool, error) { return findHook(data, HookBinar
 // FindShellHook is FindHook for the shell gate, bfc hook shell.
 func FindShellHook(data []byte) (Hook, bool, error) { return findHook(data, ShellHookBinary) }
 
-func findHook(data []byte, binary func(string) (string, bool)) (Hook, bool, error) {
+// FindPromptHook is FindHook for the UserPromptSubmit entry, which has no
+// matcher.
+func FindPromptHook(data []byte) (Hook, bool, error) {
+	return findHookOf(data, "UserPromptSubmit", PromptHookBinary)
+}
+
+// Denied returns the rules among rules that permissions.deny of the
+// settings in data has.
+func Denied(data []byte, rules []string) ([]string, error) {
 	var settings struct {
-		Hooks struct {
-			PreToolUse []preToolUse `json:"PreToolUse"`
-		} `json:"hooks"`
+		Permissions struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, r := range rules {
+		if slices.Contains(settings.Permissions.Deny, r) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func findHook(data []byte, binary func(string) (string, bool)) (Hook, bool, error) {
+	return findHookOf(data, "PreToolUse", binary)
+}
+
+func findHookOf(data []byte, event string, binary func(string) (string, bool)) (Hook, bool, error) {
+	var settings struct {
+		Hooks map[string]json.RawMessage `json:"hooks"`
 	}
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return Hook{}, false, err
 	}
-	for _, e := range settings.Hooks.PreToolUse {
+	var entries []preToolUse
+	if raw, ok := settings.Hooks[event]; ok {
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return Hook{}, false, err
+		}
+	}
+	for _, e := range entries {
 		if h, ok := e.hook(binary); ok {
 			return h, true, nil
 		}
@@ -139,13 +181,18 @@ func findHook(data []byte, binary func(string) (string, bool)) (Hook, bool, erro
 	return Hook{}, false, nil
 }
 
+// BashRule is the permission rule for the bfc command name.
+func BashRule(name string) string { return "Bash(bfc " + name + ":*)" }
+
 // Rules are what bfc setup claude puts into the settings besides the hook
 // for HookMatcher: the hook's command and the permissions.
 type Rules struct {
 	Command string   // the hook, such as "bfc hook pre-tool-use"
 	Shell   string   // the shell gate, such as "bfc hook shell"; empty adds none
+	Prompt  string   // the UserPromptSubmit hook, "bfc hook prompt"; empty adds none
 	Allow   []string // permissions.allow, such as "Bash(bfc prime:*)"
 	Deny    []string // permissions.deny
+	Drop    []string // rules an earlier bfc wrote into permissions.deny
 }
 
 // Change is one thing MergeSettings changed: what it did ("added",
@@ -167,17 +214,29 @@ func MergeSettings(data []byte, r Rules) ([]byte, []Change, error) {
 			return nil, nil, err
 		}
 	}
-	changes, err := mergeHook(&settings, hookKind{r.Command, HookBinary, HookMatcher, Hook.CoversEdits})
+	changes, err := mergeHook(&settings, hookKind{"PreToolUse", r.Command, HookBinary, HookMatcher, Hook.CoversEdits})
 	if err != nil {
 		return nil, nil, err
 	}
 	if r.Shell != "" {
-		more, err := mergeHook(&settings, hookKind{r.Shell, ShellHookBinary, ShellHookMatcher, Hook.CoversShell})
+		more, err := mergeHook(&settings, hookKind{"PreToolUse", r.Shell, ShellHookBinary, ShellHookMatcher, Hook.CoversShell})
 		if err != nil {
 			return nil, nil, err
 		}
 		changes = append(changes, more...)
 	}
+	if r.Prompt != "" {
+		more, err := mergeHook(&settings, hookKind{"UserPromptSubmit", r.Prompt, PromptHookBinary, "", func(Hook) bool { return true }})
+		if err != nil {
+			return nil, nil, err
+		}
+		changes = append(changes, more...)
+	}
+	dropped, err := dropDenied(&settings, r.Drop)
+	if err != nil {
+		return nil, nil, err
+	}
+	changes = append(changes, dropped...)
 	perms, err := mergePermissions(&settings, r.Allow, r.Deny)
 	if err != nil {
 		return nil, nil, err
@@ -194,24 +253,25 @@ func MergeSettings(data []byte, r Rules) ([]byte, []Change, error) {
 	return out.Bytes(), changes, nil
 }
 
-// hookKind is one of the PreToolUse hooks of bfc: the command that runs it,
-// how to recognise a command that runs it, the tools it is for and whether
-// an entry's matcher covers them.
+// hookKind is one of the hooks of bfc: the event it runs on, the command
+// that runs it, how to recognise a command that runs it, the tools it is for
+// ("" for an event without tools) and whether an entry's matcher covers them.
 type hookKind struct {
+	event   string
 	command string
 	binary  func(string) (string, bool)
 	matcher string
 	covers  func(Hook) bool
 }
 
-// mergeHook makes hooks.PreToolUse run k.command for k.matcher.
+// mergeHook makes the hooks of k.event run k.command for k.matcher.
 func mergeHook(settings *object, k hookKind) ([]Change, error) {
 	command, matcher := k.command, k.matcher
 	hooks, err := settings.object("hooks")
 	if err != nil {
 		return nil, err
 	}
-	entries, err := hooks.array("hooks", "PreToolUse")
+	entries, err := hooks.array("hooks", k.event)
 	if err != nil {
 		return nil, err
 	}
@@ -229,14 +289,17 @@ func mergeHook(settings *object, k hookKind) ([]Change, error) {
 	switch {
 	case i < 0:
 		entry, err := marshal(struct {
-			Matcher string        `json:"matcher"`
+			Matcher string        `json:"matcher,omitempty"`
 			Hooks   []hookCommand `json:"hooks"`
 		}{matcher, []hookCommand{{"command", command}}})
 		if err != nil {
 			return nil, err
 		}
 		entries = append(entries, entry)
-		change = Change{"added", fmt.Sprintf("hooks.PreToolUse %s for %s", command, matcher)}
+		change = Change{"added", "hooks." + k.event + " " + command}
+		if matcher != "" {
+			change.What += " for " + matcher
+		}
 	default:
 		if k.covers(h) {
 			return nil, nil
@@ -250,9 +313,35 @@ func mergeHook(settings *object, k hookKind) ([]Change, error) {
 		entries[i] = entry.marshal()
 		change = Change{"updated", fmt.Sprintf("hooks.PreToolUse %s for %s, was %q", h.Command, matcher, h.Matcher)}
 	}
-	hooks.setArray("PreToolUse", entries)
+	hooks.setArray(k.event, entries)
 	settings.set("hooks", hooks.marshal())
 	return []Change{change}, nil
+}
+
+// dropDenied removes rules from permissions.deny, exactly as bfc wrote them.
+func dropDenied(settings *object, rules []string) ([]Change, error) {
+	perms, err := settings.object("permissions")
+	if err != nil {
+		return nil, err
+	}
+	items, err := perms.array("permissions", "deny")
+	if err != nil {
+		return nil, err
+	}
+	var changes []Change
+	kept := slices.DeleteFunc(items, func(raw json.RawMessage) bool {
+		var s string
+		if json.Unmarshal(raw, &s) != nil || !slices.Contains(rules, s) {
+			return false
+		}
+		changes = append(changes, Change{"removed", "permissions.deny " + s})
+		return true
+	})
+	if len(changes) > 0 {
+		perms.setArray("deny", kept)
+		settings.set("permissions", perms.marshal())
+	}
+	return changes, nil
 }
 
 // mergePermissions adds the rules missing from permissions.allow and

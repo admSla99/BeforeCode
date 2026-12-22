@@ -148,7 +148,7 @@ func TestPrimeCommandGathersThePlanAndWhatWaitsOnTheUser(t *testing.T) {
 	out := mustBfc(t, dir, "prime")
 	for _, want := range []string{
 		"For Ben Bitdiddle <ben@example.com>",
-		"- Review " + review + " Refunds: tell the user",
+		"- Review " + review + " Refunds: it waits for the user's Approval",
 		"- Question " + q + " in " + short + " from ada@example.com: Which card?",
 		"## Current plan: " + short + " Payments\n",
 		"- State: draft.",

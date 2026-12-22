@@ -8,7 +8,7 @@ const ada = { name: "Ada", email: "ada@example.com" };
 function plan(state: string, approve: Action | null, viewer = { name: "Ben Bitdiddle", email: "ben@example.com" }): PlanDetail {
   return {
     id: "01", short_id: "bfc-1aaa", title: "Pay", state, author: ada, labels: [], created: null,
-    last_activity: "", approvals: 0, required_approvals: 1, intent: "", plan: "", acceptance_criteria: [], refs: [], messages: [], approvers: [],
+    last_activity: "", approvals: 0, required_approvals: 1, intent: "", plan: "", acceptance_criteria: [], refs: [], messages: [], approvers: [], approvals_in_words: [],
     actions: approve ? [{ name: "comment", allowed: true, reason: "" }, approve] : [], viewer,
   };
 }
@@ -96,5 +96,29 @@ describe("ApproveBox", () => {
     p.actions = [...(p.actions ?? []), { name: "withdraw", allowed: true, reason: "" }, { name: "close", allowed: true, reason: "" }, { name: "done", allowed: true, reason: "" }];
     render(ApproveBox, { plan: p, onapprove: vi.fn(), onsubmit: vi.fn() });
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve"]);
+  });
+
+  // bfc-vxzt AC-9: where bfc allows it, one Approve takes the author's own
+  // draft, and Submit is not offered beside it.
+  it("approves an own draft in one step", async () => {
+    const onapprove = vi.fn(async () => {});
+    const p = plan("draft", { name: "approve", allowed: true, reason: "" }, ada);
+    p.actions = [{ name: "submit", allowed: true, reason: "" }, ...(p.actions ?? [])];
+    render(ApproveBox, { plan: p, onapprove, onsubmit: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    expect(screen.getByText(/Approve submits the draft too/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onapprove).toHaveBeenCalledWith("");
+  });
+
+  // bfc-vxzt AC-13: an Approval in words shows who gave it, the harness and
+  // the words; one a person pressed shows nothing more.
+  it("shows the words of an Approval", () => {
+    const p = { ...plan("approved", null), approvals_in_words: [{ email: "ada@example.com", agent: "claude-code", words: "Approve <b>it</b>." }] };
+    const { container } = render(ApproveBox, { plan: p, onapprove: vi.fn() });
+    expect(screen.getByRole("note", { name: "Approved in words" }).textContent).toContain("Approved by ada@example.com through claude-code: Approve <b>it</b>.");
+    expect(container.querySelector("b")).toBeNull();
+    const pressed = render(ApproveBox, { plan: plan("approved", null), onapprove: vi.fn() });
+    expect(pressed.container.textContent?.trim()).toBe("");
   });
 });
