@@ -1,6 +1,6 @@
 # ADR 0011: Gates are for people; a hook blocks edits without an approved plan
 
-Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55. Amended by [ADR 0034](0034-exempt-paths-of-the-edit-hook.md) on 2026-12-16: the paths listed in `claude.exempt` are edited without a plan too. Amended by [ADR 0042](0042-a-gate-on-shell-commands.md) on 2026-12-17: the sessions `bfc` starts pass their shell commands through the shell gate; Bash stays unblocked for a developer's own session.
+Date: 2026-11-18. Status: accepted. Settled with the maintainer in the phase 2 grilling (#20), recorded for issue #55. Amended by [ADR 0034](0034-exempt-paths-of-the-edit-hook.md) on 2026-12-16: the paths listed in `claude.exempt` are edited without a plan too. Amended by [ADR 0042](0042-a-gate-on-shell-commands.md) on 2026-12-17: the sessions `bfc` starts pass their shell commands through the shell gate; Bash stays unblocked for a developer's own session. Amended by [ADR 0049](0049-gates-in-the-developers-words.md) on 2026-12-22: inside an agent a Gate runs with the developer's own words that ask for it, which `bfc` checks against a record of their messages.
 
 Two controls from the AI-native SDLC playbook (`docs/design.md` section 1): humans decide at the Gates, and nothing is implemented without an accepted plan. A skill only advises; these are enforced by `bfc` and by a Claude Code hook.
 

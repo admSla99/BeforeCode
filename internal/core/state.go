@@ -165,7 +165,7 @@ func derive(plan ulid.ULID, events []Event, planBlob string) (Status, []ulid.ULI
 					inRound, round, st.RequiredApprovals, st.SelfApproval = false, nil, 0, false
 				}
 			case Approved:
-				if valid = (!isAuthor(e.Author) || st.SelfApproval) && e.Agent == "" && inRound; valid {
+				if valid = (!isAuthor(e.Author) || st.SelfApproval) && e.decidedByPerson() && inRound; valid {
 					round = append(round, e)
 				}
 			case Done:
@@ -174,7 +174,7 @@ func derive(plan ulid.ULID, events []Event, planBlob string) (Status, []ulid.ULI
 				// plan.md the done names, not the current one, so a plan.md
 				// changed elsewhere before the done arrived does not undo it.
 				inProgress := inRound && len(st.Tasks) > 0 && len(validApprovers(round, e.PlanBlob)) >= st.RequiredApprovals
-				if valid = e.Agent == "" && inProgress; valid {
+				if valid = e.decidedByPerson() && inProgress; valid {
 					st.State, st.RequiredApprovals, st.SelfApproval, st.Approvers = StateDone, 0, false, nil
 					if e.SkipCheck {
 						st.SkippedCheck = e.Message

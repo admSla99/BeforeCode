@@ -16,11 +16,11 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - Two documents per plan: a short `intent.md` and an agent-facing `plan.md` with acceptance criteria `AC-1`, `AC-2`, … (`docs/design.md` §3).
 - Agents use the `bfc` CLI with `--json`; no MCP server, no daemon (ADR 0008). A runner that `bfc run <id> --background` starts and that ends itself when it has nothing to run is not a daemon (ADR 0037).
 - The Current plan is bound to the branch by its Short ID (`bfc start`), fallback `bfc use` (ADR 0009).
-- Gates and `acknowledge` are for people and refuse to run inside an agent; a hook blocks edits unless the Current plan is approved or in progress (ADR 0011, 0034).
+- Gates and `acknowledge` are for people. Inside an agent a Gate runs only with the developer's own words that ask for it (`--words`), which `bfc` checks against its record of their messages (ADR 0049); `acknowledge` never does. A hook blocks edits unless the Current plan is approved or in progress (ADR 0011, 0034).
 - Data format v2: Tasks `T-1`, `T-2`, … and append-only events, Handoffs and check results (ADR 0013).
 - The plan check runs locally on request, and `bfc` writes nothing to GitHub (ADR 0015, `docs/adr/0035-required-and-automatic-plan-check.md`).
 - The Grill is stored as Messages; the repository's copy of a skill wins over the one built into `bfc` (ADR 0002).
-- An agent never approves a plan; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
+- An agent never decides an Approval; approval is by someone other than the author, or self-approval at `required_approvals: 0` (ADR 0016).
 - The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).
 - An approved plan is implemented from the TUI; the pasted prompt's agent runs `bfc start` itself and opens the pull request after the last Task and a passing Change review, never a Gate (ADR 0020, 0021, 0024, 0025, 0040). `i` runs it in the background as the runner, which outlives the TUI; ADR 0037 amends ADR 0020 for `i`.
 - Runs that `bfc` starts (`i` on the tasks tab, and the runner) work in a worktree per Task, never in the developer's checkout (ADR 0036). The pasted Implementation prompt (`p`) stays in the developer's checkout (ADR 0025).
@@ -28,7 +28,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The sessions `bfc` starts (marked `BFC_RUN`) run their shell commands through the shell gate: fixed denials that nothing allows (force push, push to the default branch, writes to `refs/beforecode/` outside `bfc`, Gates, paths outside the worktree), then `gate.allow`, then a reviewer model on `gate.model` that fails closed. A developer's own Claude Code session keeps its permission settings (ADR 0042).
 - A Blocked Task is retried on a stronger model only by a person's press, at most two steps up the `claude.models` list in the config, never by the runner (ADR 0041).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
-- The developer talks to one agent, the First mate, in the Desktop app: each message is one turn of `bfc firstmate` on one kept Claude Code session per clone, which runs only `bfc` commands and reads code with Read, Grep and Glob. It starts the runner once a plan its developer authors is approved. The Desktop app offers only submit and approve as Gates (ADR 0027, 0033, 0044).
+- The developer talks to one agent, the First mate, in the Desktop app: each message is one turn of `bfc firstmate` on one kept Claude Code session per clone, which runs only `bfc` commands and reads code with Read, Grep and Glob. It starts the runner once a plan its developer authors is approved. It takes a Gate only when a message of its developer asks for it (ADR 0049). The Desktop app offers only submit and approve as Gates (ADR 0027, 0033, 0044).
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
 - Apache-2.0 (`docs/design.md` §2).
 
@@ -55,7 +55,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | Vocabulary in code, issues or docs | `CONTEXT.md` |
 | Plan data, events or the hidden ref | `docs/adr/0002-data-format-v1.md`, `docs/adr/0013-data-format-v2.md`, `docs/design.md` §4 |
 | Plan commands, `bfc prime` or the agent skills in `.beforecode/skills/` | `docs/design.md` §3, "Agents and the Current plan" |
-| Gates, the edit hook or `claude.exempt` | `docs/adr/0011-gates-for-people-and-the-edit-hook.md`, `docs/adr/0034-exempt-paths-of-the-edit-hook.md` |
+| Gates, the edit hook or `claude.exempt` | `docs/adr/0011-gates-for-people-and-the-edit-hook.md`, `docs/adr/0034-exempt-paths-of-the-edit-hook.md`, `docs/adr/0049-gates-in-the-developers-words.md` |
 | Shell commands of the sessions `bfc` starts | `docs/adr/0042-a-gate-on-shell-commands.md` |
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
