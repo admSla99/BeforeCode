@@ -172,6 +172,13 @@ export function SetFocused(focused: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetTasksPaneOpen keeps whether the Tasks pane is open for the next start.
+ */
+export function SetTasksPaneOpen(open: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2601094919, open);
+}
+
+/**
  * SkipQuestion skips the Grill Question with this ULID with bfc reply
  * --skip (ADR 0019); bfc refuses any other Question. A sync and a First mate
  * wake follow, as after an answer.
@@ -219,4 +226,19 @@ export function Submit(dir: string, id: string): $CancellablePromise<$models.Gat
  */
 export function SyncNow(dir: string): $CancellablePromise<$models.SyncResult> {
     return $Call.ByID(1657683880, dir);
+}
+
+/**
+ * TasksPaneOpen says whether the person last left the Tasks pane open.
+ */
+export function TasksPaneOpen(): $CancellablePromise<boolean> {
+    return $Call.ByID(3007524773);
+}
+
+/**
+ * Work reads the work of the plans of the repository in dir with bfc work
+ * --json, which may ask GitHub for pull requests.
+ */
+export function Work(dir: string): $CancellablePromise<$models.Work> {
+    return $Call.ByID(3503401474, dir);
 }

@@ -297,3 +297,69 @@ export interface TurnEvent {
     "installURL": string;
     "reply": Message | null;
 }
+
+/**
+ * Work is what bfc work --json says of all plans, for the Tasks pane.
+ */
+export interface Work {
+    "repository": string;
+
+    /**
+     * Seq grows with each read, so that the window never replaces an answer
+     * with an older one.
+     */
+    "seq": number;
+    "viewer": Person;
+    "plans": WorkPlan[] | null;
+}
+
+/**
+ * WorkPhase is the Plan phase, decided by bfc.
+ */
+export interface WorkPhase {
+    "name": string;
+    "message": string;
+    "waits_on": Person[] | null;
+    "command": string;
+}
+
+/**
+ * WorkPlan is one plan of bfc work --json.
+ */
+export interface WorkPlan {
+    "short_id": string;
+    "title": string;
+    "state": string;
+
+    /**
+     * Phase is nil for a plan that is neither approved nor in progress.
+     */
+    "phase": WorkPhase | null;
+    "tasks": WorkTask[] | null;
+    "steps": WorkStep[] | null;
+}
+
+/**
+ * WorkStep is the Change review or the pull request after the last Task.
+ */
+export interface WorkStep {
+    "step": string;
+    "state": string;
+    "round": number;
+    "verdict": string;
+    "number": number;
+}
+
+/**
+ * WorkTask is a Task with since when it has its state and the Tasks it
+ * waits for.
+ */
+export interface WorkTask {
+    "id": string;
+    "text": string;
+    "state": string;
+    "holder": Person | null;
+    "agent": string;
+    "since": string | null;
+    "waits_for": string[] | null;
+}

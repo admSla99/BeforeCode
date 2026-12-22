@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { Service, openURL, type BfcStatus, type Plan, type PlanDetail, type SyncResult, type InboxData, type FirstmateEvent, type FirstmateTurn } from "./lib/api";
+  import { Service, copyText, openURL, type Work, type BfcStatus, type Plan, type PlanDetail, type SyncResult, type InboxData, type FirstmateEvent, type FirstmateTurn } from "./lib/api";
   import { applyFirstmate, type Exchange } from "./lib/firstmate";
   import type { Decide } from "./lib/decide";
   import Conversation from "./lib/Conversation.svelte";
@@ -13,6 +13,7 @@
   import Inbox from "./lib/Inbox.svelte";
   import PlanList from "./lib/PlanList.svelte";
   import ErrorMessage from "./lib/ErrorMessage.svelte";
+  import TasksPane from "./lib/TasksPane.svelte";
 
   let status: BfcStatus | null = $state(null);
   let repository = $state("");
@@ -28,10 +29,54 @@
   let now = $state(new Date());
   const syncStatus = $derived(syncText(lastSync, now));
 
+  // The Tasks pane (#294). Beside an open plan in a narrow window it would
+  // squeeze the document: there it starts as the rail and opens over the
+  // content, which leaves the kept choice alone.
+  let work: Work | null = $state(null);
+  let workError = $state("");
+  let paneOpen = $state(true);
+  let paneOver = $state(false);
+  let width = $state(window.innerWidth);
+  const openID = $derived.by(() => current?.short_id ?? "");
+  const narrow = $derived(openID !== "" && width < 1400);
+  $effect(() => {
+    void openID;
+    void narrow;
+    paneOver = false;
+  });
+
+  function showPane(open: boolean) {
+    if (narrow) {
+      paneOver = open;
+      return;
+    }
+    paneOpen = open;
+    void Service.SetTasksPaneOpen(open);
+  }
+
+  // showWork takes an answer of bfc work unless a newer one is shown.
+  function showWork(w: Work) {
+    if (w.repository !== repository || (work && w.seq <= work.seq)) return;
+    work = w;
+    workError = "";
+  }
+
+  // loadWork reads on its own: it may ask GitHub, and a failure shows in the
+  // pane and stops nothing else.
+  async function loadWork() {
+    const dir = repository;
+    try {
+      showWork(await Service.Work(dir));
+    } catch (e) {
+      if (dir === repository) workError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   // reload re-reads the list and the open plan, keeping what is shown when
   // bfc fails (offline reading keeps working).
   async function reload() {
     if (!repository) return;
+    void loadWork();
     try {
       const [nextPlans, nextInbox] = await Promise.all([Service.Plans(repository), Service.Inbox(repository)]);
       plans = nextPlans ?? [];
@@ -158,6 +203,8 @@
     current = null;
     plans = null;
     inbox = null;
+    work = null;
+    workError = "";
     exchanges = [];
     conversation = [];
     submitted = [];
@@ -209,12 +256,17 @@
     window.addEventListener("focus", () => void Service.SetFocused(true));
     window.addEventListener("blur", () => void Service.SetFocused(false));
     setInterval(() => (now = new Date()), 5000);
+    paneOpen = await Service.TasksPaneOpen();
     status = await Service.Bfc();
     const last = await Service.LastRepository();
     if (last && status.found) await open(last);
   });
 </script>
 
+<svelte:window bind:innerWidth={width} onkeydown={(e) => { if (e.key === "Escape" && paneOver) paneOver = false; }} />
+
+<div class="shell">
+<div class="content">
 {#if current}
   <PlanView plan={current} onback={back} backLabel={tab === "inbox" ? "Inbox" : "Plans"} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} {onsubmit} />
 {:else}
@@ -255,8 +307,15 @@
   {/if}
 </main>
 {/if}
+</div>
+{#if repository}
+  <TasksPane {work} error={workError} {now} open={narrow ? paneOver : paneOpen} over={narrow} onopen={openPlan} onshow={() => showPane(true)} onhide={() => showPane(false)} oncopy={copyText} />
+{/if}
+</div>
 
 <style>
+  .shell { position: relative; display: flex; flex: 1; min-height: 0; }
+  .content { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-y: auto; }
   header {
     display: flex;
     align-items: center;

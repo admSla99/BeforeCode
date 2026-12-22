@@ -2,17 +2,24 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import App from "./App.svelte";
 
-const mocks = vi.hoisted(() => ({ events: new Map<string, (ev: any) => void>(), inbox: vi.fn(), plan: vi.fn(), submit: vi.fn(), send: vi.fn(), stop: vi.fn(), log: vi.fn() }));
+const mocks = vi.hoisted(() => ({ events: new Map<string, (ev: any) => void>(), inbox: vi.fn(), plan: vi.fn(), submit: vi.fn(), send: vi.fn(), stop: vi.fn(), log: vi.fn(), work: vi.fn(), paneOpen: vi.fn(), setPaneOpen: vi.fn(), copy: vi.fn(), choose: vi.fn() }));
 vi.mock("@wailsio/runtime", () => ({ Events: { On: (name: string, cb: (ev: any) => void) => mocks.events.set(name, cb) } }));
-vi.mock("./lib/api", () => ({ openURL: () => {}, Service: {
+vi.mock("./lib/api", () => ({ openURL: () => {}, copyText: mocks.copy, Service: {
   Bfc: async () => ({ found: true, version: "dev" }), LastRepository: async () => "repo", OpenRepository: async () => {}, SetFocused: async () => {},
   Plans: async () => [{ short_id: "bfc-pn69", title: "Desktop Inbox", state: "draft", author: { name: "Ada", email: "ada@example.com" }, labels: [], last_activity: "" }],
   Inbox: mocks.inbox, Plan: mocks.plan, StopAnswer: async () => {}, Submit: mocks.submit, SendToFirstmate: mocks.send, StopFirstmate: mocks.stop, FirstmateLog: mocks.log,
+  Work: mocks.work, TasksPaneOpen: mocks.paneOpen, SetTasksPaneOpen: mocks.setPaneOpen, ChooseRepository: mocks.choose, SyncNow: async () => {},
 } }));
 const empty = () => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], questions: [], merges: [], work: { yours: [], ready: [], paused: [], alone: true } });
 beforeEach(() => {
   mocks.events.clear(); mocks.inbox.mockReset(); mocks.plan.mockReset(); mocks.submit.mockReset(); mocks.send.mockReset(); mocks.stop.mockReset(); mocks.log.mockReset();
   mocks.log.mockResolvedValue([]);
+  for (const m of [mocks.work, mocks.paneOpen, mocks.setPaneOpen, mocks.copy, mocks.choose]) m.mockReset();
+  mocks.work.mockResolvedValue({ repository: "repo", seq: 1, viewer: { name: "Ada", email: "ada@example.com" }, plans: [] });
+  mocks.paneOpen.mockResolvedValue(true);
+  mocks.setPaneOpen.mockResolvedValue(undefined);
+  mocks.copy.mockResolvedValue(undefined);
+  window.innerWidth = 1600;
   mocks.inbox.mockResolvedValue({ ...empty(), reviews: [{ plan: "01", short_id: "bfc-pn69", title: "Desktop Inbox" }] });
   mocks.plan.mockResolvedValue({ id: "01", short_id: "bfc-pn69", title: "Desktop Inbox", state: "draft", author: { name: "Ada", email: "ada@example.com" }, viewer: { name: "Ada", email: "ada@example.com" }, labels: [], intent: "## Problem\n\nShow work", plan: "## Context\n\nOpen Inbox", refs: [], messages: [], actions: [{ name: "submit", allowed: true }], approvers: [], approvals: 0, required_approvals: 1, acceptance_criteria: [], last_activity: "" });
 });
@@ -79,4 +86,98 @@ it("talks to the First mate on the Inbox and lists the conversation", async () =
   await screen.findByText("Drafted bfc-1aaa.", { selector: "p" });
   await fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
   expect(screen.getByRole("textbox", { name: "Message to the First mate" })).toBeTruthy();
+});
+
+// #294, plan bfc-2rt2: the Tasks pane beside every view.
+const ada = { name: "Ada", email: "ada@example.com" };
+const mergeWork = (over: Record<string, unknown> = {}) => ({ repository: "repo", seq: 1, viewer: ada, plans: [
+  { short_id: "bfc-aaaa", title: "Exports", state: "in-progress", phase: { name: "no-pull-request", message: "No pull request.", waits_on: [ada], command: "bfc run bfc-aaaa --background" }, tasks: [], steps: [] },
+  { short_id: "bfc-bbbb", title: "Imports", state: "in-progress", phase: { name: "working", message: "In progress.", waits_on: [], command: "" }, tasks: [], steps: [] },
+], ...over });
+const pane = () => screen.queryByRole("complementary", { name: "Tasks" });
+const rail = () => screen.queryByRole("button", { name: "Show the Tasks pane: 1 waiting for you, 1 working" });
+const resize = async (w: number) => { window.innerWidth = w; await fireEvent(window, new Event("resize")); };
+
+// AC-8: the pane is beside the Inbox, the plan list, the conversation and an
+// open plan; a click opens the plan and Copy puts its command on the clipboard.
+it("shows the Tasks pane beside every view", async () => {
+  mocks.work.mockResolvedValue(mergeWork());
+  render(App);
+  await screen.findByRole("button", { name: /bfc-aaaa Exports/ });
+  expect(mocks.work).toHaveBeenCalledWith("repo");
+  for (const tab of ["Plans", "Conversation", "Inbox"]) {
+    await fireEvent.click(screen.getByRole("button", { name: tab }));
+    expect(pane()).toBeTruthy();
+  }
+  await fireEvent.click(screen.getByRole("button", { name: "Copy bfc run bfc-aaaa --background" }));
+  expect(mocks.copy).toHaveBeenCalledWith("bfc run bfc-aaaa --background");
+  await fireEvent.click(screen.getByRole("button", { name: /bfc-aaaa Exports/ }));
+  await screen.findByRole("button", { name: /Back/ });
+  expect(mocks.plan).toHaveBeenCalledWith("repo", "bfc-aaaa");
+  expect(pane()).toBeTruthy();
+});
+
+// AC-9: Hide leaves the rail with the two numbers, a click on it opens the
+// pane, and both are kept.
+it("hides the Tasks pane as a rail and keeps the choice", async () => {
+  mocks.work.mockResolvedValue(mergeWork());
+  render(App);
+  await screen.findByRole("button", { name: /bfc-aaaa Exports/ });
+  await fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+  expect(pane()).toBeNull();
+  expect(mocks.setPaneOpen).toHaveBeenLastCalledWith(false);
+  await fireEvent.click(rail()!);
+  expect(pane()).toBeTruthy();
+  expect(rail()).toBeNull();
+  expect(mocks.setPaneOpen).toHaveBeenLastCalledWith(true);
+});
+
+it("starts with the rail when the pane was left hidden", async () => {
+  mocks.work.mockResolvedValue(mergeWork());
+  mocks.paneOpen.mockResolvedValue(false);
+  render(App);
+  await waitFor(() => expect(rail()).toBeTruthy());
+  expect(pane()).toBeNull();
+});
+
+// AC-9: below 1400 pixels with a plan open the pane starts as the rail,
+// opens over the content and closes with Escape; the kept choice stays.
+it("opens the Tasks pane over a plan in a narrow window", async () => {
+  mocks.work.mockResolvedValue(mergeWork());
+  render(App);
+  await screen.findByRole("button", { name: /bfc-aaaa Exports/ });
+  await resize(1399);
+  expect(pane()).toBeTruthy(); // no plan is open
+  await fireEvent.click(screen.getByRole("button", { name: /bfc-aaaa Exports/ }));
+  await screen.findByRole("button", { name: /Back/ });
+  expect(pane()).toBeNull();
+  await fireEvent.click(rail()!);
+  expect(pane()!.classList.contains("over")).toBe(true);
+  await fireEvent.keyDown(window, { key: "Escape" });
+  expect(pane()).toBeNull();
+  await resize(1400);
+  expect(pane()!.classList.contains("over")).toBe(false);
+  await resize(1399);
+  expect(pane()).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: /Back/ }));
+  expect(pane()).toBeTruthy();
+  expect(mocks.setPaneOpen).not.toHaveBeenCalled();
+});
+
+// The pane reloads with the app, never goes back to an older answer, and a
+// bfc without the command leaves the rest of the app alone.
+it("keeps the newest work and shows a failure only in the pane", async () => {
+  mocks.work.mockResolvedValue(mergeWork({ seq: 5 }));
+  render(App);
+  await screen.findByRole("button", { name: /bfc-aaaa Exports/ });
+  const changed = () => mocks.events.get("sync")!({ data: { repository: "repo", changed: true, at: new Date().toISOString() } });
+  mocks.work.mockResolvedValue(mergeWork({ seq: 4, plans: [] }));
+  changed();
+  await waitFor(() => expect(mocks.work).toHaveBeenCalledTimes(2));
+  await new Promise((r) => setTimeout(r));
+  expect(screen.getByRole("button", { name: /bfc-aaaa Exports/ })).toBeTruthy();
+  mocks.work.mockRejectedValue(new Error('unknown command "work" for "bfc"'));
+  changed();
+  expect((await screen.findByRole("alert")).textContent).toContain("bfc update");
+  expect(screen.getByRole("heading", { name: "Ready for you (1)" })).toBeTruthy();
 });
