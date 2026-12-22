@@ -248,4 +248,7 @@ it("says in the pane why another plan did not open", async () => {
   expect((await screen.findByRole("alert")).textContent).toContain("no plan bfc-bbbb");
   expect(screen.getByRole("heading", { name: "Exports" })).toBeTruthy();
   expect(mocks.stopAnswer).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByRole("button", { name: /Back/ }));
+  await screen.findByRole("heading", { name: "Ready for you (1)" });
+  expect(screen.queryByRole("alert")).toBeNull();
 });

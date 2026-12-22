@@ -185,6 +185,7 @@
   // Leaving the plan view stops its turn (AC-8).
   async function back() {
     opening++;
+    openError = "";
     await leave();
     current = null;
   }
