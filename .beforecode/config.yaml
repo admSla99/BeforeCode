@@ -1,5 +1,5 @@
 # BeforeCode configuration. Change it through a pull request.
-version: 7
+version: 11
 
 approval:
   # Approvals by people other than the plan author needed before a plan is approved.
@@ -15,11 +15,22 @@ sync:
   interval: 15
 
 claude:
+  # The models of the sessions bfc starts: the first runs Tasks and answers, a person may
+  # retry a Blocked Task on the next one, and the last runs the Change review.
+  models: [sonnet, opus]
   # Paths edited without a plan: globs from the repository root, ** across directories,
   # a trailing / for everything under a directory.
   exempt:
     - docs/
     - "**/*.md"
+
+gate:
+  # The model that judges the shell commands of the sessions bfc starts, when no rule decides.
+  model: haiku
+
+run:
+  # Sessions the runner has at work at once.
+  parallel: 2
 
 check:
   # true: bfc done refuses a plan whose pull requests have no passing plan check.
