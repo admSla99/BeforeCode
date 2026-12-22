@@ -312,22 +312,25 @@ esac; `+sessionScript(record))
 func TestRunFinishesAfterAPersonCompletesAStoppedTask(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name           string
-		paused, merged bool
+		name                   string
+		paused, merged, broken bool
 	}{
 		{name: "Blocked"},
 		{name: "Paused without a Question", paused: true},
 		{name: "Blocked, merged by the person", merged: true},
+		{name: "Paused, but its branch cannot be merged", paused: true, broken: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			personCompletesStoppedTask(t, c.paused, c.merged)
+			personCompletesStoppedTask(t, c.paused, c.merged, c.broken)
 		})
 	}
 }
 
-// personCompletesStoppedTask is one case of the test above.
-func personCompletesStoppedTask(t *testing.T, paused, merged bool) {
+// personCompletesStoppedTask is one case of the test above. In a broken one
+// git fails in the worktree of T-1, and the run must fail instead of going on
+// to a pull request that lacks the Task.
+func personCompletesStoppedTask(t *testing.T, paused, merged, broken bool) {
 	dir, short, id, record, argsLog, goFile := blockedRepo(t)
 	setEnv(t, "GOFILE", goFile)
 	stop := "T-1 is Blocked"
@@ -365,6 +368,11 @@ func personCompletesStoppedTask(t *testing.T, paused, merged bool) {
 		gitIn(t, dir, "branch", "-f", short+"-payments", short+"-payments--T-1")
 		mustBfc(t, dir, "worktree", "remove", short, "T-1")
 	}
+	if broken {
+		if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("broken\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
 		t.Fatalf("T-2 = %q, want it still running", got)
 	}
@@ -374,11 +382,20 @@ func personCompletesStoppedTask(t *testing.T, paused, merged bool) {
 
 	select {
 	case err := <-done:
-		if err != nil {
+		if (err != nil) != broken {
 			t.Errorf("the runner ended with %v", err)
 		}
 	case <-time.After(60 * time.Second):
 		t.Fatal("the runner did not end after T-2")
+	}
+	if broken {
+		if st, _ := runDirIn(t, dir).readState(short); st.State != runFailed || !strings.Contains(st.Message, "T-1 is completed but not merged") {
+			t.Errorf("run state = %+v, want failed, naming T-1", st)
+		}
+		if got := changeReviews(t, argsLog); got != 0 {
+			t.Errorf("the run started %d Change reviews without the work of T-1, want none", got)
+		}
+		return
 	}
 	if len(planFilesNamed(t, dir, short+"-payments", "T-1.txt")) != 1 {
 		t.Error("the branch of T-1 is not merged into the plan branch")

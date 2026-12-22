@@ -165,8 +165,13 @@ func (w *implementWork) run() error {
 				continue
 			}
 			if have {
+				w.end, w.endMsg = "", ""
 				stop, e := w.mergeAndHandOff(t.ID, wt, false, "")
 				if stop || e != nil {
+					// An unmerged Task must keep the run from the pull request.
+					if e != nil && w.end == "" && w.ctx.Err() == nil {
+						w.stop(runFailed, "%s is completed but not merged: %v", t.ID, e)
+					}
 					attempted[t.ID] = true
 					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
 					errs = append(errs, e)
