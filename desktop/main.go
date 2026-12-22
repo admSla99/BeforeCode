@@ -23,6 +23,8 @@ func init() {
 	application.RegisterEvent[service.TurnEvent]("turn")
 	// And each message, wake and reply of the First mate as this one.
 	application.RegisterEvent[service.FirstmateEvent]("firstmate")
+	// And the work of the plans, when it changed, as this one.
+	application.RegisterEvent[service.Work]("work")
 }
 
 func main() {
@@ -62,6 +64,7 @@ func main() {
 	service.SetSyncEmitter(svc, func(r service.SyncResult) { app.Event.Emit("sync", r) })
 	service.SetTurnEmitter(svc, func(e service.TurnEvent) { app.Event.Emit("turn", e) })
 	service.SetFirstmateEmitter(svc, func(e service.FirstmateEvent) { app.Event.Emit("firstmate", e) })
+	service.SetWorkEmitter(svc, func(w service.Work) { app.Event.Emit("work", w) })
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "BeforeCode",
 		Width:  1100,

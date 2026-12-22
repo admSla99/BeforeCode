@@ -213,6 +213,43 @@ A Finding has `criterion` (the acceptance criterion that is not met) or `out_of_
 
 `yours` holds plans where the viewer holds a Claim, with Tasks grouped as Done, Now and Next. `ready` holds open Tasks of approved and in-progress plans; `paused` adds the first line of the latest Handoff note. Tasks have the same shape as `bfc show --json`. Every work list, including `labels`, `done`, `now` and `next`, is `[]` when empty. `alone` says no active plan has another author or Claim holder. The text output of `bfc inbox` is unchanged.
 
+`bfc work [--json] [--local]` (issue #294) shows the work of all plans: what goes on, what waits and for whom. It lists every plan that is not closed or invalid, a `done` one for 7 days after its `done`, newest activity first. With `--json`:
+
+```json
+{
+  "viewer": {"name": "Jana Nováková", "email": "jana@example.com"},
+  "plans": [{
+    "id": "01JD3K8Q2W5V7X9Y0Z1A2B3C4D", "short_id": "bfc-5v7x", "title": "Payments via Stripe", "state": "in-progress",
+    "author": {"name": "Jana Nováková", "email": "jana@example.com"}, "last_activity": "2026-11-16T21:30:00Z",
+    "phase": {"name": "merge", "message": "Pull request #42 is open and waits for its merge.", "waits_on": [{"name": "Jana Nováková", "email": "jana@example.com"}], "command": ""},
+    "tasks": [{"id": "T-1", "text": "Add the Stripe client.", "state": "completed", "holder": {"name": "Peter Horváth", "email": "peter@example.com"}, "agent": "claude-code", "since": "2026-11-16T20:10:00Z", "waits_for": []}],
+    "steps": [{"step": "change-review", "state": "passed", "round": 2, "verdict": "pass"}, {"step": "pull-request", "state": "open", "number": 42}]
+  }]
+}
+```
+
+`phase` is the **Plan phase** (`core.PhaseOf`), `null` unless the plan is `approved` or `in-progress`. It is derived, never stored, and the first of these that matches is its `name`:
+
+| Name | When | Waits on | Command |
+| --- | --- | --- | --- |
+| `asking` | a Task is Blocked by an open Question | author | |
+| `findings` | the newest plan check of a pull request has a Finding that is not acknowledged | author | |
+| `merged` | every counted pull request is merged | author | `bfc done <id>` |
+| `working` | the runner of this clone works on the plan and a Task is not completed, or someone else holds a Task | nobody | |
+| `reviewing` | the runner works on the plan and every Task is completed | nobody | |
+| `queued` | the plan is in the queue of a runner that is alive | nobody | |
+| `review-blocked` | the newest Change review has a blocking Review finding | author | `bfc review <id>` |
+| `merge` | every Task is completed and a pull request is open | author | |
+| `stopped` | the runner stopped, failed or died on the plan, or a Task is Paused | author | `bfc run <id> --background` |
+| `no-pull-request` | every Task is completed and no pull request is open or merged | author | `bfc run <id> --background` |
+| `ready` | nothing works on the plan and a Task is open | author | `bfc run <id> --background` |
+
+`message` says it in one line and `command` is `""` when none takes the plan on. What the runner wrote last (`state.json`) is used in `stopped`, and for a run that ended `idle` in `ready` and `no-pull-request`, only while no Event of a Task is newer. A `state.json` that says `running`, or a Claim the runner made, without a live runner on the plan is a run that was interrupted, unless every Task was completed after that `running`; a `running` written before the live runner took its lock is one too. In a clone that did not run the plan, the phase comes from the plan and its pull requests.
+
+A Task has `since`, the time of the Event that gave it its state (`null` while it is open, which no Event says), and `waits_for`, the Tasks of its `after:` rule that are not completed. `steps` is the work after the last Task, each step only once it began: `change-review` (`working`, `passed` or `blocked`, with its round and the verdict of the newest; a `failed` round is `blocked`) and `pull-request` (`working`, `open` or `merged`, with its number once known). The runner writes which step it is at into `state.json` as `step`.
+
+`gh` is asked only when a plan in progress has every Task completed, with one `gh pr list` for all plans and a lookup of its own for a plan that list lacks. When `gh` cannot be read such a plan is `merge` with a message that says so, never `no-pull-request`. `--local` leaves `gh` out and reads only this clone, so that a caller may ask often. The Desktop app's Tasks pane shows it (`desktop/README.md`).
+
 The Desktop app opens a repository on the Inbox, with Ready for you, Your work, Ready for an agent and Paused in that order. It reads every item through `bfc inbox --json`, shows Working alone from `work.alone`, and offers no claim or acknowledge. Inbox and Plans tabs switch between it and the existing plan list; returning from a plan restores its originating tab. Both lists reload after changed syncs and the app's own writes. The Inbox starts with the First mate's text box (ADR 0044, #264): Enter sends the text with `bfc firstmate -m … --json`, the message shows at once and the reply (the final `reply` event) under it when the turn ends, with only a working mark and a Stop button meanwhile, and only the latest exchange stays on the Inbox; a Conversation tab lists `bfc firstmate log --json`. The app runs every `bfc firstmate` call, messages and `wake --json`, through one queue, one at a time in order, because `bfc firstmate` refuses a second turn in a clone; it queues a wake when a repository opens, after each sync that brings changes and after its own writes (a reply, a skip, Submit, Approve), since a sync after an own write reports no change. Closing the window interrupts a running turn (SIGINT, so `bfc` stops its Claude Code) and drops the waiting messages; a runner the First mate started keeps going. The Inbox decides what waits on the developer itself (#265): a Question addressed to them shows its text, its options as choices, the recommended one marked and none picked, each recorded with one click by `bfc reply <ULID> --verbatim`, and a field for an answer of their own; a Grill Question also offers Skip (`bfc reply --skip`). A draft in `submits` shows Submit (`bfc submit`); when after the submit the plan is in `reviews`, which under Self-approval it is for its author, the same item offers Approve (`bfc approve`, one click with no note; the plan view's box takes one). Other plans in review stay Review lines that open the plan. Submit and Approve are Gates the developer presses in the app; the First mate never runs them (ADR 0011). Each of these writes reloads the Inbox and queues a wake, so the answer to the last open Question of a Grill round starts the next round without another message.
 
 ### Editing plans

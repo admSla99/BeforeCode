@@ -79,6 +79,13 @@ func (w *implementWork) say(format string, a ...any) {
 	}
 }
 
+// atStep writes into the plan's state that the runner began a step after the
+// last Task, for bfc work. A failure to write it stops nothing.
+func (w *implementWork) atStep(step string) {
+	v := w.su.plan
+	_ = w.dir.writeState(planState{Plan: v.ID.String(), ShortID: v.ShortID, State: runRunning, Step: step})
+}
+
 // stop ends the work on the plan in state, with the line that says why.
 func (w *implementWork) stop(state, format string, a ...any) {
 	w.end, w.endMsg = state, fmt.Sprintf(format, a...)
@@ -794,6 +801,7 @@ func (w *implementWork) finish() error {
 	if err := w.useLog("pull-request"); err != nil {
 		return err
 	}
+	w.atStep(core.StepPullRequest)
 	if err := w.s.PushBranch(w.ctx, w.su.remote, plan); err != nil {
 		w.stop(runFailed, "pushing %s failed: %v", plan, err)
 		return fmt.Errorf("pushing %s: %w", plan, err)
@@ -843,6 +851,7 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 		w.say("The Change review passed %s as it stands.", su.branch)
 		return false, nil
 	}
+	w.atStep(core.StepChangeReview)
 	run := &changeReviewRun{ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say}
 	res, err := run.run()
 	switch {

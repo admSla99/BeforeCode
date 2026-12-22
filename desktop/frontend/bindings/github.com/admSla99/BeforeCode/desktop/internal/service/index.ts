@@ -29,5 +29,10 @@ export type {
     PlanDetail,
     Ref,
     SyncResult,
-    TurnEvent
+    TurnEvent,
+    Work,
+    WorkPhase,
+    WorkPlan,
+    WorkStep,
+    WorkTask
 } from "./models.js";

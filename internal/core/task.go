@@ -56,14 +56,21 @@ func (t Task) Prerequisites() []string {
 	return out
 }
 
-// DependenciesCompleted reports whether every prerequisite has a completing Handoff.
-func DependenciesCompleted(st Status, task Task) bool {
-	for _, id := range task.Prerequisites() {
+// Unfinished returns the Tasks that t waits for: those of its after: rule
+// that are not completed.
+func (t Task) Unfinished(st Status) []string {
+	var out []string
+	for _, id := range t.Prerequisites() {
 		if st.Tasks[id].State != TaskCompleted {
-			return false
+			out = append(out, id)
 		}
 	}
-	return true
+	return out
+}
+
+// DependenciesCompleted reports whether every prerequisite has a completing Handoff.
+func DependenciesCompleted(st Status, task Task) bool {
+	return len(task.Unfinished(st)) == 0
 }
 
 // NextTask returns the first free Task whose prerequisites are completed

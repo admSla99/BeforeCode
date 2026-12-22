@@ -23,3 +23,8 @@ export const Sync = "sync";
  */
 export const Turn = "turn";
 
+/**
+ * Name of the custom event "work".
+ */
+export const Work = "work";
+

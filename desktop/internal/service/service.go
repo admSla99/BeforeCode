@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
 )
@@ -82,16 +83,22 @@ type BfcStatus struct {
 // settings are kept between starts of the app.
 type settings struct {
 	Repository string `json:"repository"`
+	// TasksPaneHidden is set while the Tasks pane is hidden; the pane is
+	// open the first time.
+	TasksPaneHidden bool `json:"tasks_pane_hidden,omitempty"`
 }
 
 // Service is bound to the frontend.
 type Service struct {
 	bfc          *bfccli.Runner
 	settingsPath string
-	choose       func() (string, error)
-	sync         syncLoop
-	turns        turns
-	firstmate    firstmate
+	// settingsMu lets one change of the settings read and write at a time.
+	settingsMu sync.Mutex
+	choose     func() (string, error)
+	sync       syncLoop
+	work       workReader
+	turns      turns
+	firstmate  firstmate
 }
 
 // New returns the service that runs bfc with r (nil when bfc was not
@@ -102,6 +109,7 @@ func New(r *bfccli.Runner, settingsPath string, choose func() (string, error)) *
 	s.sync.interval = SyncInterval
 	s.sync.focused = true
 	s.sync.run = s.runSync
+	s.work.interval, s.work.mergeInterval = WorkInterval, MergeInterval
 	s.firstmate.auto = true
 	s.firstmate.wakeAfter = wakeShownAfter
 	return s
@@ -136,16 +144,24 @@ func (s *Service) Bfc() BfcStatus {
 }
 
 // LastRepository is the repository chosen last, or "".
-func (s *Service) LastRepository() string {
-	data, err := os.ReadFile(s.settingsPath)
-	if err != nil {
-		return ""
-	}
+func (s *Service) LastRepository() string { return s.settings().Repository }
+
+// TasksPaneOpen says whether the person last left the Tasks pane open.
+func (s *Service) TasksPaneOpen() bool { return !s.settings().TasksPaneHidden }
+
+// SetTasksPaneOpen keeps whether the Tasks pane is open for the next start.
+func (s *Service) SetTasksPaneOpen(open bool) error {
+	return s.changeSettings(func(st *settings) { st.TasksPaneHidden = !open })
+}
+
+// settings reads the kept settings; missing or unreadable ones are empty.
+func (s *Service) settings() settings {
 	var st settings
-	if json.Unmarshal(data, &st) != nil {
-		return ""
+	data, err := os.ReadFile(s.settingsPath)
+	if err != nil || json.Unmarshal(data, &st) != nil {
+		return settings{}
 	}
-	return st.Repository
+	return st
 }
 
 // ChooseRepository asks for a folder and remembers it for the next start.
@@ -159,7 +175,16 @@ func (s *Service) ChooseRepository() (string, error) {
 }
 
 func (s *Service) remember(dir string) error {
-	data, err := json.MarshalIndent(settings{Repository: dir}, "", "  ")
+	return s.changeSettings(func(st *settings) { st.Repository = dir })
+}
+
+// changeSettings changes one setting and keeps the others.
+func (s *Service) changeSettings(change func(*settings)) error {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	st := s.settings()
+	change(&st)
+	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}

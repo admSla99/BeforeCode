@@ -123,8 +123,8 @@ export function LastRepository(): $CancellablePromise<string> {
 
 /**
  * OpenRepository starts syncing dir: at once, then every SyncInterval
- * while the window is focused. It stops the sync of the repository opened
- * before.
+ * while the window is focused. Beside it, it looks for changes of the work
+ * in the clone (watchWork). It stops both for the repository opened before.
  */
 export function OpenRepository(dir: string): $CancellablePromise<void> {
     return $Call.ByID(680284191, dir);
@@ -169,6 +169,13 @@ export function SendToFirstmate(dir: string, message: string): $CancellablePromi
  */
 export function SetFocused(focused: boolean): $CancellablePromise<void> {
     return $Call.ByID(523512410, focused);
+}
+
+/**
+ * SetTasksPaneOpen keeps whether the Tasks pane is open for the next start.
+ */
+export function SetTasksPaneOpen(open: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2601094919, open);
 }
 
 /**
@@ -219,4 +226,19 @@ export function Submit(dir: string, id: string): $CancellablePromise<$models.Gat
  */
 export function SyncNow(dir: string): $CancellablePromise<$models.SyncResult> {
     return $Call.ByID(1657683880, dir);
+}
+
+/**
+ * TasksPaneOpen says whether the person last left the Tasks pane open.
+ */
+export function TasksPaneOpen(): $CancellablePromise<boolean> {
+    return $Call.ByID(3007524773);
+}
+
+/**
+ * Work reads the work of the plans of the repository in dir with bfc work
+ * --json, which may ask GitHub for pull requests.
+ */
+export function Work(dir: string): $CancellablePromise<$models.Work> {
+    return $Call.ByID(3503401474, dir);
 }

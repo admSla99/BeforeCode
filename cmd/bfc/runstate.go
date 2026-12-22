@@ -230,11 +230,15 @@ const (
 
 // planState is what the runner last did with a plan.
 type planState struct {
-	Plan    string    `json:"plan"`
-	ShortID string    `json:"short_id"`
-	State   string    `json:"state"`
-	Message string    `json:"message,omitempty"`
-	At      time.Time `json:"at"`
+	Plan    string `json:"plan"`
+	ShortID string `json:"short_id"`
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"`
+	// Step is the work after the last Task the runner is at, one of
+	// core.StepChangeReview and core.StepPullRequest; "" before it, once the
+	// run ended, and from an older bfc.
+	Step string    `json:"step,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 func (d runDir) writeState(st planState) error {

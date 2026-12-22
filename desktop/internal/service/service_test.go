@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/admSla99/BeforeCode/desktop/internal/bfccli"
 )
@@ -57,6 +58,8 @@ func newService(t *testing.T, r *bfccli.Runner, chosen string) *Service {
 	// A test with the real bfc must not start a First mate turn, which would
 	// run Claude Code; the tests of firstmate.go turn this on with a fake bfc.
 	s.firstmate.auto = false
+	// Nor does it look for changes of the work, unless it says how often.
+	s.work.interval = time.Hour
 	return s
 }
 
