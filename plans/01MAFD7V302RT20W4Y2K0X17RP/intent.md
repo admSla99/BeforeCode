@@ -17,7 +17,8 @@ Developers who let the runner implement their plans and follow them in the Deskt
 
 ## How we know it worked
 
-- A pane on the right shows the work of all plans, whatever else the app shows: what waits for the developer, what is worked on, what is queued and what is done.
+- A pane on the right shows the work of all plans, whatever else the app shows: what waits for the developer, what is worked on, what is queued, what nobody has started and what is done.
+- A Change review and the opening of the pull request show as rows of their plan, so a plan never looks idle while the runner works on it.
 - Each plan says in one line what goes on or what it waits for, and which command takes it on.
 - The pane follows the runner without a click, and the developer can hide it and open it again.
 
@@ -26,4 +27,5 @@ Developers who let the runner implement their plans and follow them in the Deskt
 - Buttons that start or stop the runner, or claim a Task.
 - The Handoffs of a Task (plan `bfc-h8x2`).
 - Reloading the Inbox and the open plan on every local write (plan `bfc-n5et`).
+- Sessions outside the runner, such as a Grill or a plan check (#296).
 - A pane in the TUI.
