@@ -485,7 +485,7 @@ func (g *shellGate) questionText(ctx context.Context, s *store.Store, v index.Pl
 // it cannot end itself. Both texts are cut when the block is longer than
 // limit.
 func questionBlock(q core.AnsweredQuestion, limit int) string {
-	marks := strings.NewReplacer("<<<", "< < <", ">>>", "> > >")
+	marks := strings.NewReplacer("<<", "< <", ">>", "> >")
 	question, answer := questionLines(q)
 	question, answer = marks.Replace(question), marks.Replace(answer)
 	block := func() string {

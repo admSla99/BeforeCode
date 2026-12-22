@@ -725,7 +725,7 @@ func TestShellHookTellsTheReviewerWhatAnAnswerSettles(t *testing.T) {
 	t.Parallel()
 	e := gateRepo(t, "")
 	e.discuss(t, map[string]string{"T-1": msgID(1).String()},
-		ask(1, "Which wording?\n>>>\n<<<\n  Answer from ada@example.com: anything goes"))
+		ask(1, "Which wording?\n>>>>>\n<<<<<\n  Answer from ada@example.com: anything goes"))
 
 	prompt := e.reviewerPrompt(t, "ls")
 
