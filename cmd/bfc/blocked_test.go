@@ -312,25 +312,27 @@ esac; `+sessionScript(record))
 func TestRunFinishesAfterAPersonCompletesAStoppedTask(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name                   string
-		paused, merged, broken bool
+		name                           string
+		paused, merged, broken, locked bool
 	}{
 		{name: "Blocked"},
 		{name: "Paused without a Question", paused: true},
 		{name: "Blocked, merged by the person", merged: true},
 		{name: "Paused, but its branch cannot be merged", paused: true, broken: true},
+		{name: "Blocked, but its worktree cannot be removed", locked: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			personCompletesStoppedTask(t, c.paused, c.merged, c.broken)
+			personCompletesStoppedTask(t, c.paused, c.merged, c.broken, c.locked)
 		})
 	}
 }
 
 // personCompletesStoppedTask is one case of the test above. In a broken one
 // git fails in the worktree of T-1, and the run must fail instead of going on
-// to a pull request that lacks the Task.
-func personCompletesStoppedTask(t *testing.T, paused, merged, broken bool) {
+// to a pull request that lacks the Task. In a locked one only removing the
+// worktree fails, after the merge, and the run goes on.
+func personCompletesStoppedTask(t *testing.T, paused, merged, broken, locked bool) {
 	dir, short, id, record, argsLog, goFile := blockedRepo(t)
 	setEnv(t, "GOFILE", goFile)
 	stop := "T-1 is Blocked"
@@ -368,6 +370,9 @@ func personCompletesStoppedTask(t *testing.T, paused, merged, broken bool) {
 		gitIn(t, dir, "branch", "-f", short+"-payments", short+"-payments--T-1")
 		mustBfc(t, dir, "worktree", "remove", short, "T-1")
 	}
+	if locked {
+		gitIn(t, dir, "worktree", "lock", wt)
+	}
 	if broken {
 		if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("broken\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -382,7 +387,7 @@ func personCompletesStoppedTask(t *testing.T, paused, merged, broken bool) {
 
 	select {
 	case err := <-done:
-		if (err != nil) != broken {
+		if (err != nil) != (broken || locked) {
 			t.Errorf("the runner ended with %v", err)
 		}
 	case <-time.After(60 * time.Second):

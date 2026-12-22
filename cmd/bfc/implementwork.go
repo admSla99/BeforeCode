@@ -168,10 +168,6 @@ func (w *implementWork) run() error {
 				w.end, w.endMsg = "", ""
 				stop, e := w.mergeAndHandOff(t.ID, wt, false, "")
 				if stop || e != nil {
-					// An unmerged Task must keep the run from the pull request.
-					if e != nil && w.end == "" && w.ctx.Err() == nil {
-						w.stop(runFailed, "%s is completed but not merged: %v", t.ID, e)
-					}
 					attempted[t.ID] = true
 					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
 					errs = append(errs, e)
@@ -760,6 +756,22 @@ func (w *implementWork) finish() error {
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
 		if t.State != core.TaskCompleted {
 			w.stop(runIdle, "%s is %s, so no pull request is opened.", t.ID, t.State)
+			return nil
+		}
+		// git may have failed to merge a completed Task; the pull request must
+		// not lack its work. A merged Task whose worktree is still there, such
+		// as one a terminal keeps open, is fine.
+		wt, have, err := w.worktreeOf(t.ID)
+		if err != nil {
+			return err
+		}
+		if !have {
+			continue
+		}
+		if merged, err := w.s.IsAncestor(w.ctx, "refs/heads/"+wt.Branch, "refs/heads/"+w.su.branch.name); err != nil {
+			return err
+		} else if !merged {
+			w.stop(runFailed, "%s is completed but not merged into %s, so no pull request is opened; its worktree %s stays.", t.ID, w.su.branch.name, osPath(wt.Path))
 			return nil
 		}
 	}
