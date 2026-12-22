@@ -29,10 +29,11 @@ const (
 // planActions decides what the actor may do on the plan v now, given its
 // open Questions: each review action with the rule its command checks, an
 // open Question blocking approve as in writeEvent, and comment while the
-// plan takes Messages. Inside an agent the Gates are left out (ADR 0011).
+// plan takes Messages. Under selfApproval, the policy in force now, approve
+// also covers the author's own draft (ADR 0049). Inside an agent the Gates are left out (ADR 0011).
 // The TUI's plan detail and bfc show --json both use it, so they cannot
 // drift (plan bfc-e7ma).
-func planActions(cmd *cobra.Command, v index.Plan, actor core.Person, open []core.Message) []planAction {
+func planActions(cmd *cobra.Command, v index.Plan, actor core.Person, open []core.Message, selfApproval bool) []planAction {
 	var out []planAction
 	add := func(name string, err error) {
 		a := planAction{Name: name, Allowed: err == nil}
@@ -43,7 +44,7 @@ func planActions(cmd *cobra.Command, v index.Plan, actor core.Person, open []cor
 	}
 	if checkPerson(cmd) == nil {
 		add(actionSubmit, core.CheckSubmit(v.Status, actor, v.Plan))
-		approve := core.CheckApprove(v.Status, actor)
+		approve := core.CheckApproveNow(v.Status, actor, v.Plan, selfApproval)
 		if approve == nil {
 			approve = core.CheckOpenQuestions(v.Status, open)
 		}

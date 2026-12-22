@@ -103,7 +103,7 @@ func gatherFirstmate(cmd *cobra.Command) firstmateView {
 		v.Plans = append(v.Plans, fp)
 	}
 	waiting := gatherWaiting(ctx, s, extraEnv(cmd), &mergeCache{}, v.Identity, views)
-	v.Inbox = newInboxJSON(v.Identity, waiting)
+	v.Inbox = newInboxJSON(v.Identity, waiting, selfApproval(s))
 	v.Inbox.Work = toInboxWorkJSON(gatherWork(ctx, s, v.Identity, views))
 	return v
 }

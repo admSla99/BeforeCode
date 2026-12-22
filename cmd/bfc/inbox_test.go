@@ -158,6 +158,9 @@ func TestInboxListsADraftReadyToSubmit(t *testing.T) {
 	if len(got.Submits) != 1 || got.Submits[0].ShortID != mine || got.Submits[0].Title != "Payments" || len(got.Submits[0].Plan) != 26 {
 		t.Errorf("submits = %+v", got.Submits)
 	}
+	if js := mustBfc(t, dir, "inbox", "--json"); !strings.Contains(js, `"approve": false`) {
+		t.Errorf("one step is offered without self-approval:\n%s", js)
+	}
 	want := "- Submit " + mine + " Payments: the Grill is finished and plan.md is valid: tell the user to open `bfc`, select it and press `s` to submit."
 	if out := mustBfc(t, dir, "prime"); !strings.Contains(out, want) {
 		t.Errorf("prime lacks %q:\n%s", want, out)

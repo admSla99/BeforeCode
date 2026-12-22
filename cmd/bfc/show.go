@@ -73,7 +73,8 @@ Questions and every Message.`,
 				if err != nil {
 					return err
 				}
-				return printPlanJSON(cmd, v, viewer, created, msgs, checks, hs, hevents, reviews, merges, rigor)
+				actions := planActions(cmd, v, viewer, core.OpenQuestions(msgs), selfApproval(s))
+				return printPlanJSON(cmd, v, viewer, actions, created, msgs, checks, hs, hevents, reviews, merges, rigor)
 			}
 			return printPlan(cmd.OutOrStdout(), v, msgs, checks, hs, hevents, reviews, merges, rigor)
 		},
@@ -227,7 +228,7 @@ type postJSON struct {
 	SkippedBy *core.Person `json:"skipped_by,omitempty"`
 }
 
-func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
+func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, actions []planAction, created *string, msgs []core.Message, checks []core.PullRequestCheck, hs []core.Handoff, hevents map[ulid.ULID]string, reviews []core.ChangeReview, merges core.Merges, rigor rigorView) error {
 	open := core.OpenQuestions(msgs)
 	out := showJSON{
 		MergedPRs:          merges.Merged,
@@ -250,7 +251,7 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, created
 		Created:            created,
 		Actions:            []actionJSON{},
 	}
-	for _, a := range planActions(cmd, v, viewer, open) {
+	for _, a := range actions {
 		out.Actions = append(out.Actions, actionJSON(a))
 	}
 	if v.Plan != nil {

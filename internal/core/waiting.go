@@ -82,7 +82,15 @@ type Waiting struct {
 	Blocked []WaitingBlocked
 	// Submits are the drafts the person wrote that wait only for them to
 	// submit (ReadyToSubmit, #265).
-	Submits []PlanRef
+	Submits []WaitingSubmit
+}
+
+// WaitingSubmit is a draft that waits for its author to submit it. Open is
+// how many Questions to others are still open; they keep it from an
+// Approval, not from the submit.
+type WaitingSubmit struct {
+	PlanRef
+	Open int
 }
 
 // Empty reports whether nothing waits.
@@ -116,7 +124,7 @@ func Waits(st State) bool {
 // on anyone: it shows in WorkOf under Now. Nothing waits on a plan that is final
 // (closed or done) or invalid (see Waits).
 func WaitingOn(p Person, plans []PlanWork) Waiting {
-	w := Waiting{Findings: []WaitingFinding{}, Reviews: []PlanRef{}, Questions: []WaitingQuestion{}, Merges: []WaitingMerge{}, Blocked: []WaitingBlocked{}, Submits: []PlanRef{}}
+	w := Waiting{Findings: []WaitingFinding{}, Reviews: []PlanRef{}, Questions: []WaitingQuestion{}, Merges: []WaitingMerge{}, Blocked: []WaitingBlocked{}, Submits: []WaitingSubmit{}}
 	for _, pl := range plans {
 		if !Waits(pl.Status.State) {
 			continue
@@ -137,7 +145,7 @@ func WaitingOn(p Person, plans []PlanWork) Waiting {
 			w.Reviews = append(w.Reviews, ref)
 		}
 		if ReadyToSubmit(p, pl, open) {
-			w.Submits = append(w.Submits, ref)
+			w.Submits = append(w.Submits, WaitingSubmit{ref, len(open)})
 		}
 		blocked := BlockedTasks(pl.Status, pl.Handoffs, pl.Messages)
 		w.Blocked = append(w.Blocked, BlockedItems(p, ref, pl, blocked)...)

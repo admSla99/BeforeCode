@@ -83,7 +83,7 @@ func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
 		out.Plans[p.ShortID] = entry
 	}
 	waiting := gatherWaiting(cmd.Context(), s, extraEnv(cmd), &mergeCache{}, me, views)
-	inbox := newInboxJSON(me, waiting)
+	inbox := newInboxJSON(me, waiting, selfApproval(s))
 	inbox.Work = toInboxWorkJSON(gatherWork(cmd.Context(), s, me, views))
 	// The JSON objects are stable identities plus their displayed content,
 	// so a changed item is new information, not just a changed list position.
