@@ -401,7 +401,7 @@ func TestWorkFollowsTheRunnerThroughItsSteps(t *testing.T) {
 		open("pr")
 		cancel()
 		if !ended {
-			<-done
+			_ = <-done
 		}
 	}()
 

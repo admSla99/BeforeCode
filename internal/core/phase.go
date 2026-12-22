@@ -281,7 +281,7 @@ func stoppedLine(in PhaseInput, tasks []TaskView, completed bool) string {
 	interrupted := "The run was interrupted before it finished the plan."
 	// The Events of its own Tasks are newer than running, so they say nothing;
 	// but once every Task was completed after it, the run is over.
-	if run.State == RunnerRunning && !(completed && !in.runnerMessageHolds()) {
+	if run.State == RunnerRunning && (!completed || in.runnerMessageHolds()) {
 		return interrupted
 	}
 	if (run.State == RunnerStopped || run.State == RunnerFailed) && in.runnerMessageHolds() {
