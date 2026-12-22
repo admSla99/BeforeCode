@@ -306,6 +306,65 @@ esac; `+sessionScript(record))
 	}
 }
 
+// Issue #292 AC-1: the Blocked Task may also be completed by a person, by hand
+// in its worktree, while the runner works another Task. The runner merges its
+// branch, and the earlier stop of the Task no longer counts.
+func TestRunFinishesAfterAPersonCompletesABlockedTask(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _, argsLog, goFile := blockedRepo(t)
+	setEnv(t, "GOFILE", goFile)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := goRunner(ctx, t, dir, short)
+	t.Cleanup(func() { _ = os.WriteFile(goFile, nil, 0o600) })
+	log := filepath.Join(runDirIn(t, dir).plan(short), "T-1.log")
+	waitFor(t, "the runner to see T-1 Blocked", func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), "T-1 is Blocked")
+	})
+
+	var wt string
+	for _, line := range strings.Split(gitIn(t, dir, "worktree", "list", "--porcelain"), "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok && strings.HasSuffix(p, worktreeSuffix(short, "T-1")) {
+			wt = p
+		}
+	}
+	if wt == "" {
+		t.Fatal("the worktree of T-1 is gone")
+	}
+	mustBfc(t, dir, "claim", short, "T-1")
+	if err := os.WriteFile(filepath.Join(wt, "T-1.txt"), []byte("by hand\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "T-1.txt")
+	gitIn(t, wt, "commit", "-qm", "work on T-1 by hand")
+	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "fixture has no code", "-m", "Done by hand.")
+	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
+		t.Fatalf("T-2 = %q, want it still running", got)
+	}
+	if err := os.WriteFile(goFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the runner ended with %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the runner did not end after T-2")
+	}
+	if len(planFilesNamed(t, dir, short+"-payments", "T-1.txt")) != 1 {
+		t.Error("the branch of T-1 is not merged into the plan branch")
+	}
+	if st, _ := runDirIn(t, dir).readState(short); st.State != runFinished {
+		t.Errorf("run state = %+v, want finished", st)
+	}
+	if got := changeReviews(t, argsLog); got != 1 {
+		t.Errorf("the run started %d Change reviews, want one", got)
+	}
+}
+
 // changeReviews counts the sessions that reviewed the change, which
 // invocations leaves out.
 func changeReviews(t *testing.T, argsLog string) int {

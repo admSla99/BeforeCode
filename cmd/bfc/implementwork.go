@@ -161,6 +161,8 @@ func (w *implementWork) run() error {
 					attempted[t.ID] = true
 					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
 					errs = append(errs, e)
+				} else {
+					record(outcome{task: t.ID})
 				}
 			}
 		}
