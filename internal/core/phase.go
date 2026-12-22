@@ -334,3 +334,57 @@ func pullRequestsAre(prs []int) string {
 	}
 	return "Pull requests " + strings.Join(names, ", ") + " are"
 }
+
+// StepState is the state of a step after the last Task of a plan.
+type StepState string
+
+// The states of a step. A Change review is working, passed or blocked, a
+// pull request working, open or merged.
+const (
+	StepWorking StepState = "working"
+	StepPassed  StepState = "passed"
+	StepBlocked StepState = "blocked"
+	StepOpen    StepState = "open"
+	StepMerged  StepState = "merged"
+)
+
+// PlanStep is work of a plan after its last Task: its Change review or its
+// pull request. It is not a Task and is not counted as one.
+type PlanStep struct {
+	Name  string // StepChangeReview or StepPullRequest
+	State StepState
+	// Round and Verdict are those of the newest Change review. While one
+	// runs, Round is the one that runs and Verdict is "".
+	Round   int
+	Verdict string
+	// Number is that of the pull request, 0 while it is not known.
+	Number int
+}
+
+// StepsOf returns the steps of a plan that have begun, in their order.
+func StepsOf(in PhaseInput) []PlanStep {
+	var out []PlanStep
+	working := func(step string) bool { return in.Runner.Works() && in.Runner.Step == step }
+	if working(StepChangeReview) {
+		out = append(out, PlanStep{Name: StepChangeReview, State: StepWorking, Round: NextReviewRound(in.Reviews)})
+	} else if r, ok := newestReview(in.Reviews); ok {
+		s := PlanStep{Name: StepChangeReview, State: StepBlocked, Round: r.Round, Verdict: r.Verdict}
+		if r.Verdict == VerdictPass {
+			s.State = StepPassed
+		}
+		out = append(out, s)
+	}
+	pr := PlanStep{Name: StepPullRequest, Number: openPullRequest(in.PullRequests)}
+	merged := MergeState(in.PullRequests).Merged
+	switch {
+	case working(StepPullRequest):
+		pr.State = StepWorking
+	case pr.Number > 0:
+		pr.State = StepOpen
+	case len(merged) > 0:
+		pr.State, pr.Number = StepMerged, merged[len(merged)-1]
+	default:
+		return out
+	}
+	return append(out, pr)
+}
