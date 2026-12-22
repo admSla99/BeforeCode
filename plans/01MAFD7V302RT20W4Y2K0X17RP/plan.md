@@ -1,24 +1,29 @@
 ## Context
 
-Issue #294. The Desktop app reads a plan with `bfc show --json` (`Service.Plan` in `desktop/internal/service/service.go`) and shows only its lifecycle state. What tells the rest is spread over these places:
+Issue #294. The maintainer wants the work visible on its own, in a pane on the right that can be hidden, not as a line inside one plan.
 
-- The Tasks and their Handoffs, open Questions, Change reviews, Findings and merges are already read by `bfc show` (`cmd/bfc/show.go`). `core.BlockedTasks` gives the Blocked Tasks. `showMerges` reads the pull requests through `gh` and returns nothing when `gh` fails.
-- What the runner does is in this clone only, in `.git/beforecode/run/` (`cmd/bfc/runstate.go`): the lock, the queue and `<Short ID>/state.json` with `state`, `message` and `at`. `bfc run status --json` prints it (`runnerPlans` in `cmd/bfc/run.go`), and the app does not call it.
+The Desktop app shows either the Inbox, the plan list and the conversation, or one plan (`App.svelte`, `PlanView.svelte`). What tells how the work goes is spread over these places:
 
-Constraints: the app reads plans only through `bfc … --json`, and what it lacks is added to the CLI first (ADR 0027, decision 4). Gates stay as they are (ADR 0011, 0033). The runner's files never go into the Plans ref (ADR 0037). The state derived from Events does not change; the phase is derived too and never stored.
+- `bfc list --json` has the Tasks with state and holder, but not what a Task waits for or since when. `bfc show` reads the Handoffs, open Questions, Change reviews, Findings and merges of one plan. `core.BlockedTasks` gives the Blocked Tasks.
+- What the runner does is in this clone only, in `.git/beforecode/run/` (`cmd/bfc/runstate.go`): the lock, the queue and `<Short ID>/state.json` with `state`, `message` and `at`. `bfc run status --json` prints it, and the app does not call it.
+- Pull requests are read through `gh`, which uses the network.
 
-`state.json` can be older than the Tasks: a person may complete a Task by hand after the runner ended. It can also say `running` when the runner died.
+Constraints: the app reads plans only through `bfc … --json`, and what it lacks is added to the CLI first (ADR 0027, decision 4). Gates stay as they are (ADR 0011, 0033). The runner's files never go into the Plans ref (ADR 0037). The lifecycle state derived from Events does not change; what is added here is derived too and never stored.
+
+`state.json` can be older than the Tasks: a person may complete a Task by hand after the runner ended. It can also say `running` when the runner died. The app's window starts at 1100 pixels, and an open plan already has two side columns of 240 and 340 pixels.
 
 Assumed, not yet grilled:
 
-- The name is **Plan phase**.
-- The strip offers a command to copy, not a button that runs it.
+- The names are **Plan phase** and **Tasks pane**.
+- The pane groups plans and lists the Tasks inside each, instead of one flat list of Tasks.
+- A Task says in words which Tasks it waits for; no lines are drawn between them.
+- The pane offers a command to copy, not a button that runs it.
 - What waits for a person waits for the plan's author.
-- The app looks at the runner every 5 seconds, and only while the window is focused.
+- The pane is open the first time, and Done holds the plans finished in the last 7 days.
 
 ## Approach
 
-**One rule in `internal/core`.** `core.PhaseOf` takes what `bfc show` has read, plus what the runner does, and returns the phase: a name, a one-line message, the people it waits for (none while something works) and a command, or "". It reads nothing itself, so a table test covers it. It returns no phase for a plan that is not approved or in progress. The first row that matches wins, so a decision a person owes comes before work that goes on beside it:
+**One rule in `internal/core`.** `core.PhaseOf` takes what is known of a plan, plus what the runner does, and returns the Plan phase: a name, a one-line message, the people it waits for (none while something works) and a command, or "". It reads nothing itself, so a table test covers it. It returns no phase for a plan that is not approved or in progress. The first row that matches wins, so a decision a person owes comes before work that goes on beside it:
 
 | Name | When | Waits for | Command |
 | --- | --- | --- | --- |
@@ -39,45 +44,58 @@ Details:
 - A dead runner is a `state.json` that says `running`, or a Claim the runner made, without a live lock. The message says the run was interrupted.
 - When `gh` cannot be read, every Task is completed and no row above `no-pull-request` matches, the phase is `merge` with a message that says the pull request could not be read. It never claims that none exists.
 
-**The CLI.** `bfc show --json` gets `phase`: `{"name", "message", "waits_on": [Person], "command"}`, left out when there is none. `bfc show` prints `Phase:` in the header. In a clone that did not run the plan there is no runner state, and the phase comes from the plan and its pull requests.
+**The CLI.** A new command `bfc work [--json]` prints the plans that are approved or in progress and those done in the last 7 days, newest activity first. Each has its phase and its Tasks with state, holder, agent, `since` (the Event that gave the Task its state) and `waits_for` (the Tasks of its `after:` rule that are not completed). It asks `gh` only for plans whose Tasks are all completed. `--local` leaves `gh` out and reads only this clone. In a clone that did not run a plan there is no runner state, and the phase comes from the plan and its pull requests.
 
-**The app.** `PlanDetail` decodes `phase`. A new `PhaseStrip.svelte` under the header of `PlanView.svelte` shows the message, "Waits for you" when the viewer is among `waits_on`, else "Waits for <name>", and the command with a Copy button. It is marked by text as well as by colour. A `bfc` without `phase` shows no strip.
+**The pane.** `TasksPane.svelte` sits at the right edge of the window beside every view, also beside an open plan. It has four groups, and an empty one is left out:
 
-**Keeping it current.** A loop beside the sync loop of the service runs `bfc run status --json` every 5 seconds while the window is focused and an approved or in-progress plan is open. When the plan's entry or `runner.alive` changed since the last read, it sends an event and the window reloads the plan. `bfc show` starts `gh`, so it runs only on such a change, not on the timer.
+1. **Waits for you**: the phase waits for the viewer, except `ready`.
+2. **Working**: `working` and `reviewing`.
+3. **Queued**: `ready`, and plans that wait for someone else, with that person's name.
+4. **Done · 7 days**: folded.
 
-Rejected: working out the phase in the frontend. The rules would live twice, and agents, the TUI and the First mate could not use them.
+A plan is one row with its Short ID, title and completed Tasks of all. Under it are the phase's message and, when there is one, the command with a Copy button. Its Tasks are unfolded in Working and folded elsewhere; a click on the count folds and unfolds them. A Task shows its state, its holder and for how long, or "Waits for T-2". A click on the plan opens it. Groups and states are told by text as well as by colour.
+
+**Hiding it.** Hide in the pane's header leaves a narrow rail with the number of plans that wait for the viewer and of those worked on; a click on it opens the pane. The choice is kept in the app's `settings.json`. Below 1400 pixels with a plan open, the pane would squeeze the document: there it starts as the rail, opens over the content, closes with Escape, and that does not change the kept choice.
+
+**Keeping it current.** A loop beside the sync loop of the service runs `bfc work --json --local` every 5 seconds while the window is focused and a repository is open. When the answer differs from the last one, it runs `bfc work --json` and sends the result to the window. The full command also runs when the repository opens, after a sync that brought changes, after the app's own writes, and once a minute while a plan waits for its merge, because a merge on GitHub changes nothing in the clone. The loop runs while the pane is hidden too, since the rail shows numbers.
+
+Rejected: working out the phase in the frontend, because agents and the TUI could not use it; a line inside the open plan, because the developer sees it only after opening the right plan; and extending `bfc run status`, which knows only the plans this clone's runner has had.
 
 ## Affected areas
 
 - `internal/core`: a new `phase.go` and its test.
-- `cmd/bfc/show.go`, with the runner's state read as in `cmd/bfc/run.go`, and their tests.
-- `desktop/internal/service`: `PlanDetail`, the new loop and its event, tests, and `testdata/fakebfc` in `desktop/internal/bfccli`; `desktop/main.go` registers the event.
-- `desktop/frontend/src`: `lib/PhaseStrip.svelte` with its test, `lib/PlanView.svelte`, `App.svelte`.
-- `CONTEXT.md` (Plan phase), `docs/design.md` (`bfc show --json`) and `desktop/README.md`.
+- `cmd/bfc`: a new `work.go` with its test, registered in `root.go`, which reads the runner's state as `run.go` does.
+- `desktop/internal/service`: a new `work.go` with the loop and its event, the kept choice in `settings`, tests, and `testdata/fakebfc` in `desktop/internal/bfccli`; `desktop/main.go` registers the event.
+- `desktop/frontend/src`: `lib/TasksPane.svelte` with its test, and `App.svelte`, which places it beside every view.
+- `CONTEXT.md` (Plan phase, Tasks pane), `docs/design.md` (`bfc work`) and `desktop/README.md`.
 
 ## Out of scope
 
-- Starting, stopping or retrying a run from the app.
-- The list of Tasks and Handoffs and the count of completed Tasks (plan `bfc-h8x2`).
-- Reloading on writes to the Plans ref by other processes (plan `bfc-n5et`), and notifications (plan `bfc-x2yd`).
-- The phase in `bfc list`, the Inbox and the TUI.
-- Changes to what the runner writes, to the lifecycle states or to the data format.
+- Starting, stopping or retrying a run, and claiming a Task, from the app.
+- The Handoffs of a Task (plan `bfc-h8x2`).
+- Reloading the Inbox and the open plan on writes by other processes (plan `bfc-n5et`), and notifications (plan `bfc-x2yd`).
+- Drafts and plans in review in the pane: they are in the Inbox.
+- Lines between Tasks, search, sorting and a full-window view of the pane.
+- Changes to the TUI, to what the runner writes, to the lifecycle states or to the data format.
 
 ## Tasks
 
 - T-1: Add `core.PhaseOf` with a table test that has a case for every row, for the order of the rows and for each detail above, and add Plan phase to `CONTEXT.md`.
-- T-2: Give `bfc show --json` the `phase` field and `bfc show` the `Phase:` line, reading the runner's lock, queue and state of this clone, with tests in `cmd/bfc`, and document the field in `docs/design.md`.
-- T-3: Decode `phase` in the Desktop service and show it with `PhaseStrip.svelte` under the plan header, with Go and vitest tests, and describe it in `desktop/README.md`.
-- T-4: Add the loop that reads `bfc run status --json` and reloads the open plan when its run changed, with tests against the fake `bfc`, and describe it in `desktop/README.md`.
+- T-2: Add `bfc work [--json] [--local]`, reading the runner's lock, queue and state of this clone, with tests in `cmd/bfc`, and document it in `docs/design.md`.
+- T-3: Add `TasksPane.svelte` beside every view, with its groups, the rail and the kept choice, fed by `bfc work --json` when the app reloads, with Go and vitest tests, and add Tasks pane to `CONTEXT.md` and `desktop/README.md`.
+- T-4: Add the loop that runs `bfc work --json --local` and refreshes the pane when the answer changed, with tests against the fake `bfc`, and describe it in `desktop/README.md`.
 
 ## Acceptance criteria
 
-- AC-1: `bfc show --json` of an approved or in-progress plan has `phase` with a name from the table, a message, `waits_on` and `command`; a plan in any other state has no `phase`. `bfc show` prints the message in its header.
-- AC-2: While a Blocked Task waits for an answer, the phase is `asking`, names the Task and waits for the author, also when the runner works another Task.
-- AC-3: With every Task completed, no pull request and no live runner, the phase is `no-pull-request` and the command is `bfc run <id> --background`. When `gh` cannot be read, the message says so and does not claim that no pull request exists.
-- AC-4: A run that stopped or failed gives `stopped` with the runner's message. Once a later Event completes the Task it stopped on, the old message is no longer shown. A run whose runner died gives `stopped` and says it was interrupted.
-- AC-5: With every Task completed, an open pull request gives `merge` and names it, and a merged one gives `merged`. A Finding that is not acknowledged gives `findings` before either.
-- AC-6: In a clone without the runner's files, `bfc show` still gives the phase from the plan and its pull requests, without an error.
-- AC-7: The Desktop app shows the message in a strip under the plan header, with "Waits for you" when the viewer is in `waits_on` and the name otherwise, and Copy puts the command on the clipboard. Without `phase` there is no strip.
-- AC-8: With the plan open and the window focused, a change of its run shows in the strip within 10 seconds, without a sync and without a click.
-- AC-9: While the window is not focused, no plan is open, or the open plan is neither approved nor in progress, the app does not run `bfc run status`. While nothing changes, the loop does not run `bfc show`.
+- AC-1: `bfc work --json` lists every approved and in-progress plan with a phase whose name is in the table, a message, `waits_on` and `command`, and the plans done in the last 7 days without a phase. Drafts, plans in review and closed plans are not listed. `bfc work` prints the same as text.
+- AC-2: Each Task has its state, `since`, its holder and agent when it has them, and `waits_for` with exactly the Tasks it depends on that are not completed.
+- AC-3: While a Blocked Task waits for an answer, the phase is `asking`, names the Task and waits for the author, also when the runner works another Task.
+- AC-4: With every Task completed, no pull request and no live runner, the phase is `no-pull-request` and the command is `bfc run <id> --background`. When `gh` cannot be read, the message says so and does not claim that no pull request exists.
+- AC-5: A run that stopped or failed gives `stopped` with the runner's message. Once a later Event completes the Task it stopped on, the old message is no longer shown. A run whose runner died gives `stopped` and says it was interrupted.
+- AC-6: With every Task completed, an open pull request gives `merge` and names it, and a merged one gives `merged`. A Finding that is not acknowledged gives `findings` before either.
+- AC-7: In a clone without the runner's files, `bfc work` gives the phases without an error. `bfc work --local` starts no `gh`.
+- AC-8: The Tasks pane is at the right edge beside the Inbox, the plan list, the conversation and an open plan, and each plan is in the group the Approach names. A click on a plan opens it, and Copy puts its command on the clipboard.
+- AC-9: Hide leaves the rail with the two numbers, and a click on the rail opens the pane. After a restart the app keeps the last choice. Below 1400 pixels with a plan open, the pane opens over the content and Escape closes it.
+- AC-10: With the window focused, a claim, a Handoff or the end of a run in the clone shows in the pane within 10 seconds, without a sync and without a click.
+- AC-11: While the window is not focused or no repository is open, the loop runs no `bfc`. While nothing changes, it runs only the `--local` form, and the full form at most once a minute while a plan waits for its merge.
+- AC-12: The pane offers no action that writes to a plan or starts a run.
