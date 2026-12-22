@@ -1,6 +1,6 @@
 ## Context
 
-Issue #294. The maintainer wants the work visible on its own, in a pane on the right that can be hidden, not as a line inside one plan.
+Issue #294. The maintainer wants the work visible on its own, in a pane on the right that can be hidden, not as a line inside one plan. It follows the Tasks panel of Infinitary (MIT, `src/panels/now/` of `infinitary-labs/infinitary-apps`): one rule derives the group of each row, a review is a row of its own, and work nobody has started is a folded Backlog.
 
 The Desktop app shows either the Inbox, the plan list and the conversation, or one plan (`App.svelte`, `PlanView.svelte`). What tells how the work goes is spread over these places:
 
@@ -20,6 +20,7 @@ Assumed, not yet grilled:
 - The pane offers a command to copy, not a button that runs it.
 - What waits for a person waits for the plan's author.
 - The pane is open the first time, and Done holds the plans finished in the last 7 days.
+- A draft and a plan in review stay in Backlog also when they wait for the viewer: the Inbox asks for that Gate.
 
 ## Approach
 
@@ -30,8 +31,9 @@ Assumed, not yet grilled:
 | `asking` | a Task is Blocked by an open Question | author | none; the message names the Task and quotes the Question's first line |
 | `findings` | the newest plan check has a Finding that is not acknowledged | author | none; the message names the pull request and the number of Findings |
 | `merged` | every counted pull request is merged | author | `bfc done <id>` |
-| `working` | the runner is alive and works on the plan or has it in its queue and a Task is not completed, or someone else holds a Task | nobody | none; the message names the Tasks and their holders |
-| `reviewing` | the runner is alive and works on the plan or has it in its queue, and every Task is completed | nobody | none; the message says the Change review or the pull request is under way |
+| `working` | the runner is alive and works on the plan and a Task is not completed, or someone else holds a Task | nobody | none; the message names the Tasks and their holders |
+| `reviewing` | the runner is alive and works on the plan, and every Task is completed | nobody | none; the message says whether the Change review or the pull request is under way |
+| `queued` | the runner is alive and has the plan in its queue | nobody | none; the message says the runner takes it up next |
 | `review-blocked` | the newest Change review has a blocking Review finding | author | `bfc review <id>` |
 | `merge` | every Task is completed and a pull request is open | author | none; the message names the pull request |
 | `stopped` | the runner stopped, failed or died on the plan, or a Task is Paused | author | `bfc run <id> --background` |
@@ -44,16 +46,20 @@ Details:
 - A dead runner is a `state.json` that says `running`, or a Claim the runner made, without a live lock. The message says the run was interrupted.
 - When `gh` cannot be read, every Task is completed and no row above `no-pull-request` matches, the phase is `merge` with a message that says the pull request could not be read. It never claims that none exists.
 
-**The CLI.** A new command `bfc work [--json]` prints the plans that are approved or in progress and those done in the last 7 days, newest activity first. Each has its phase and its Tasks with state, holder, agent, `since` (the Event that gave the Task its state) and `waits_for` (the Tasks of its `after:` rule that are not completed). It asks `gh` only for plans whose Tasks are all completed. `--local` leaves `gh` out and reads only this clone. In a clone that did not run a plan there is no runner state, and the phase comes from the plan and its pull requests.
+**The CLI.** A new command `bfc work [--json]` prints every plan that is not closed or invalid, a done one only for 7 days, newest activity first. Each has its state, its phase when it has one, and its Tasks with state, holder, agent, `since` (the Event that gave the Task its state) and `waits_for` (the Tasks of its `after:` rule that are not completed). A plan also has `steps`, the work after its last Task: `change-review` once one runs or has run, with the round and the verdict of the newest, and `pull-request` once a session opens it or it exists, with its number. Each step is `working`, `passed`, `blocked`, `open` or `merged`. A step that has not begun is not listed, so a plan with rigor `quick` has no `change-review`. To tell the two steps apart, the runner writes an optional `step` into `state.json` when it begins one; a `state.json` without it gives `reviewing` without a working step. It asks `gh` only for plans whose Tasks are all completed. `--local` leaves `gh` out and reads only this clone. In a clone that did not run a plan there is no runner state, and the phase comes from the plan and its pull requests.
 
-**The pane.** `TasksPane.svelte` sits at the right edge of the window beside every view, also beside an open plan. It has four groups, and an empty one is left out:
+**The pane.** `TasksPane.svelte` sits at the right edge of the window beside every view, also beside an open plan. It has these groups, and an empty one is left out:
 
-1. **Waits for you**: the phase waits for the viewer, except `ready`.
+1. **Waits for you**: the phase waits for the viewer.
 2. **Working**: `working` and `reviewing`.
-3. **Queued**: `ready`, and plans that wait for someone else, with that person's name.
-4. **Done · 7 days**: folded.
+3. **Queued**: `queued`, which starts without anyone.
+4. **Waits for others**: the phase waits for someone else, with that person's name.
+5. **Backlog**, folded: drafts, plans in review, and approved plans whose phase is `ready`, that is, nobody has started them. Each says its state in words.
+6. **Done · 7 days**, folded.
 
-A plan is one row with its Short ID, title and completed Tasks of all. Under it are the phase's message and, when there is one, the command with a Copy button. Its Tasks are unfolded in Working and folded elsewhere; a click on the count folds and unfolds them. A Task shows its state, its holder and for how long, or "Waits for T-2". A click on the plan opens it. Groups and states are told by text as well as by colour.
+An approved plan that is `ready` is in Backlog only; an in-progress one that is `ready` has stalled and waits for its author. A folded group shows its count.
+
+A plan is one row with its Short ID, title and completed Tasks of all. Under it are the phase's message and, when there is one, the command with a Copy button. Its Tasks, and under them its steps ("Change review · round 2", "Pull request #293"), are unfolded in Working and folded elsewhere; a click on the count folds and unfolds them. A Task shows its state, its holder and for how long, or "Waits for T-2". A click on the plan opens it. Groups and states are told by text as well as by colour.
 
 **Hiding it.** Hide in the pane's header leaves a narrow rail with the number of plans that wait for the viewer and of those worked on; a click on it opens the pane. The choice is kept in the app's `settings.json`. Below 1400 pixels with a plan open, the pane would squeeze the document: there it starts as the rail, opens over the content, closes with Escape, and that does not change the kept choice.
 
@@ -64,7 +70,7 @@ Rejected: working out the phase in the frontend, because agents and the TUI coul
 ## Affected areas
 
 - `internal/core`: a new `phase.go` and its test.
-- `cmd/bfc`: a new `work.go` with its test, registered in `root.go`, which reads the runner's state as `run.go` does.
+- `cmd/bfc`: a new `work.go` with its test, registered in `root.go`, which reads the runner's state as `run.go` does; `runstate.go` and `implementwork.go` for `step`.
 - `desktop/internal/service`: a new `work.go` with the loop and its event, the kept choice in `settings`, tests, and `testdata/fakebfc` in `desktop/internal/bfccli`; `desktop/main.go` registers the event.
 - `desktop/frontend/src`: `lib/TasksPane.svelte` with its test, and `App.svelte`, which places it beside every view.
 - `CONTEXT.md` (Plan phase, Tasks pane), `docs/design.md` (`bfc work`) and `desktop/README.md`.
@@ -74,20 +80,21 @@ Rejected: working out the phase in the frontend, because agents and the TUI coul
 - Starting, stopping or retrying a run, and claiming a Task, from the app.
 - The Handoffs of a Task (plan `bfc-h8x2`).
 - Reloading the Inbox and the open plan on writes by other processes (plan `bfc-n5et`), and notifications (plan `bfc-x2yd`).
-- Drafts and plans in review in the pane: they are in the Inbox.
+- Submitting and approving from the pane: the Inbox and the open plan do that.
+- Sessions outside the runner, such as a Grill, a plan check or a Change review run by hand (#296).
 - Lines between Tasks, search, sorting and a full-window view of the pane.
-- Changes to the TUI, to what the runner writes, to the lifecycle states or to the data format.
+- Changes to the TUI, to what the runner writes besides `step`, to the lifecycle states or to the data format.
 
 ## Tasks
 
 - T-1: Add `core.PhaseOf` with a table test that has a case for every row, for the order of the rows and for each detail above, and add Plan phase to `CONTEXT.md`.
-- T-2: Add `bfc work [--json] [--local]`, reading the runner's lock, queue and state of this clone, with tests in `cmd/bfc`, and document it in `docs/design.md`.
+- T-2: Let the runner write `step`, and add `bfc work [--json] [--local]` with phases, Tasks and steps, reading the runner's lock, queue and state of this clone, with tests in `cmd/bfc`, and document it in `docs/design.md`.
 - T-3: Add `TasksPane.svelte` beside every view, with its groups, the rail and the kept choice, fed by `bfc work --json` when the app reloads, with Go and vitest tests, and add Tasks pane to `CONTEXT.md` and `desktop/README.md`.
 - T-4: Add the loop that runs `bfc work --json --local` and refreshes the pane when the answer changed, with tests against the fake `bfc`, and describe it in `desktop/README.md`.
 
 ## Acceptance criteria
 
-- AC-1: `bfc work --json` lists every approved and in-progress plan with a phase whose name is in the table, a message, `waits_on` and `command`, and the plans done in the last 7 days without a phase. Drafts, plans in review and closed plans are not listed. `bfc work` prints the same as text.
+- AC-1: `bfc work --json` lists every draft, in-review, approved and in-progress plan and the plans done in the last 7 days, and no closed or invalid one. Exactly the approved and in-progress ones have a phase, with a name from the table, a message, `waits_on` and `command`. `bfc work` prints the same as text.
 - AC-2: Each Task has its state, `since`, its holder and agent when it has them, and `waits_for` with exactly the Tasks it depends on that are not completed.
 - AC-3: While a Blocked Task waits for an answer, the phase is `asking`, names the Task and waits for the author, also when the runner works another Task.
 - AC-4: With every Task completed, no pull request and no live runner, the phase is `no-pull-request` and the command is `bfc run <id> --background`. When `gh` cannot be read, the message says so and does not claim that no pull request exists.
@@ -99,3 +106,6 @@ Rejected: working out the phase in the frontend, because agents and the TUI coul
 - AC-10: With the window focused, a claim, a Handoff or the end of a run in the clone shows in the pane within 10 seconds, without a sync and without a click.
 - AC-11: While the window is not focused or no repository is open, the loop runs no `bfc`. While nothing changes, it runs only the `--local` form, and the full form at most once a minute while a plan waits for its merge.
 - AC-12: The pane offers no action that writes to a plan or starts a run.
+- AC-13: Backlog holds the drafts, the plans in review and the approved plans nobody has started, is folded when the app starts and shows its count. An approved plan in the runner's queue is in Queued, and moves to Working when its first Task is claimed.
+- AC-14: While the runner's Change review runs, `bfc work --json` gives the plan the step `change-review` as `working`, and the pane shows it as a row under the plan's Tasks in Working. After it, the row says passed or blocked. The same holds for `pull-request`, which shows its number once it exists. Steps do not count in the number of completed Tasks.
+- AC-15: A plan whose Tasks ran without a Change review shows no Change review row, and a `state.json` without `step` causes no error.
