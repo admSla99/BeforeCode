@@ -49,16 +49,24 @@ func checkPerson(cmd *cobra.Command) error {
 }
 
 // guardGates makes each Gate among the subcommands of root refuse to run
-// inside an agent, before it does anything. The check is the Gate's own
-// PreRunE, so a PersistentPreRunE added later cannot replace it.
+// inside an agent, before it does anything, unless the agent quotes the
+// developer's words that ask for it (ADR 0049); acknowledge always refuses.
+// The check is the Gate's own PreRunE, so a PersistentPreRunE added later
+// cannot replace it.
 func guardGates(root *cobra.Command) {
 	for _, c := range root.Commands() {
 		if !slices.Contains(gateCommands, c.Name()) {
 			continue
 		}
 		next := c.PreRunE
+		check := checkWords
+		if _, ok := gateEvents[c.Name()]; ok {
+			addWordsFlags(c)
+		} else {
+			check = func(cmd *cobra.Command, _ []string) error { return checkPerson(cmd) }
+		}
 		c.PreRunE = func(cmd *cobra.Command, args []string) error {
-			if err := checkPerson(cmd); err != nil {
+			if err := check(cmd, args); err != nil {
 				return fmt.Errorf("bfc %s: %w", cmd.Name(), err)
 			}
 			if next != nil {

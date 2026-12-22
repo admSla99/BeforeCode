@@ -179,6 +179,16 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 		return err
 	}
 	session := strings.TrimSpace(string(data))
+	// The Gates of this turn check the developer's words against this record;
+	// a wake has none (ADR 0049).
+	if wake {
+		err = recordWake(ctx, s)
+	} else {
+		err = recordMessage(ctx, s, firstmateMark, message)
+	}
+	if err != nil {
+		return err
+	}
 	command, model, err := claudeSettings(s)
 	if err != nil {
 		return err

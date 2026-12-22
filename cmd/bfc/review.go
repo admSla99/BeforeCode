@@ -260,7 +260,8 @@ func writeEvent(ctx context.Context, s *store.Store, query string, typ core.Even
 	}
 
 	now := time.Now()
-	e := core.Event{Type: typ, Plan: v.ID, Author: actor, At: now, SkipCheck: skipCheck && typ == core.Done}
+	sp := spokenOf(ctx)
+	e := core.Event{Type: typ, Plan: v.ID, Author: actor, At: now, Agent: sp.agent, Words: sp.words, SkipCheck: skipCheck && typ == core.Done}
 	if typ == core.Done {
 		e.MergedPRs = mergedPRs
 	}

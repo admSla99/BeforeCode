@@ -40,7 +40,7 @@ its .git, whatever the plan state and claude.exempt say.`,
 		Args: cobra.NoArgs,
 		RunE: runPreToolUse,
 	})
-	hook.AddCommand(newHookShellCmd())
+	hook.AddCommand(newHookShellCmd(), newHookPromptCmd())
 	return hook
 }
 
