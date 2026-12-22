@@ -164,6 +164,10 @@ func TestPhaseOf(t *testing.T) {
 
 		// A runner that died.
 		{"died while running", phaseWith(phaseBase(done, open), ran(RunnerRunning, "")), PhaseStopped, run, []string{"interrupted"}, ""},
+		{"died while running, a Task completed since", phaseWith(phaseBase(done, open), ran(RunnerRunning, ""), taskEventAfterTheRun), PhaseStopped, run, []string{"interrupted"}, ""},
+		{"died while running, every Task completed since", phaseWith(phaseBase(done, done), ran(RunnerRunning, ""), taskEventAfterTheRun), PhaseNoPullRequest, run, nil, "interrupted"},
+		{"died while running, every Task completed since, no gh", phaseWith(phaseBase(done, done), ran(RunnerRunning, ""), taskEventAfterTheRun, unread), PhaseMerge, "", []string{"could not be read"}, "interrupted"},
+		{"died in the Change review", phaseWith(phaseBase(done, done), ran(RunnerRunning, ""), atStep(StepChangeReview)), PhaseStopped, run, []string{"interrupted"}, ""},
 		{"died with a Claim", phaseWith(phaseBase(claimed, open), runnerClaims("T-1")), PhaseStopped, run, []string{"interrupted"}, ""},
 		{"died, and the next runner works elsewhere", phaseWith(phaseBase(claimed, open), runnerClaims("T-1"), ran(RunnerRunning, ""), alive, func(in *PhaseInput) { in.Runner.Started = in.Runner.At.Add(time.Hour) }), PhaseStopped, run, []string{"interrupted"}, ""},
 

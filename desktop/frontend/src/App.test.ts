@@ -2,19 +2,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import App from "./App.svelte";
 
-const mocks = vi.hoisted(() => ({ events: new Map<string, (ev: any) => void>(), inbox: vi.fn(), plan: vi.fn(), submit: vi.fn(), send: vi.fn(), stop: vi.fn(), log: vi.fn(), work: vi.fn(), paneOpen: vi.fn(), setPaneOpen: vi.fn(), copy: vi.fn(), choose: vi.fn() }));
+const mocks = vi.hoisted(() => ({ events: new Map<string, (ev: any) => void>(), inbox: vi.fn(), plan: vi.fn(), submit: vi.fn(), send: vi.fn(), stop: vi.fn(), log: vi.fn(), work: vi.fn(), paneOpen: vi.fn(), setPaneOpen: vi.fn(), copy: vi.fn(), choose: vi.fn(), stopAnswer: vi.fn() }));
 vi.mock("@wailsio/runtime", () => ({ Events: { On: (name: string, cb: (ev: any) => void) => mocks.events.set(name, cb) } }));
 vi.mock("./lib/api", () => ({ openURL: () => {}, copyText: mocks.copy, Service: {
   Bfc: async () => ({ found: true, version: "dev" }), LastRepository: async () => "repo", OpenRepository: async () => {}, SetFocused: async () => {},
   Plans: async () => [{ short_id: "bfc-pn69", title: "Desktop Inbox", state: "draft", author: { name: "Ada", email: "ada@example.com" }, labels: [], last_activity: "" }],
-  Inbox: mocks.inbox, Plan: mocks.plan, StopAnswer: async () => {}, Submit: mocks.submit, SendToFirstmate: mocks.send, StopFirstmate: mocks.stop, FirstmateLog: mocks.log,
+  Inbox: mocks.inbox, Plan: mocks.plan, StopAnswer: mocks.stopAnswer, Submit: mocks.submit, SendToFirstmate: mocks.send, StopFirstmate: mocks.stop, FirstmateLog: mocks.log,
   Work: mocks.work, TasksPaneOpen: mocks.paneOpen, SetTasksPaneOpen: mocks.setPaneOpen, ChooseRepository: mocks.choose, SyncNow: async () => {},
 } }));
 const empty = () => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], questions: [], merges: [], work: { yours: [], ready: [], paused: [], alone: true } });
 beforeEach(() => {
   mocks.events.clear(); mocks.inbox.mockReset(); mocks.plan.mockReset(); mocks.submit.mockReset(); mocks.send.mockReset(); mocks.stop.mockReset(); mocks.log.mockReset();
   mocks.log.mockResolvedValue([]);
-  for (const m of [mocks.work, mocks.paneOpen, mocks.setPaneOpen, mocks.copy, mocks.choose]) m.mockReset();
+  for (const m of [mocks.work, mocks.paneOpen, mocks.setPaneOpen, mocks.copy, mocks.choose, mocks.stopAnswer]) m.mockReset();
   mocks.work.mockResolvedValue({ repository: "repo", seq: 1, viewer: { name: "Ada", email: "ada@example.com" }, plans: [] });
   mocks.paneOpen.mockResolvedValue(true);
   mocks.setPaneOpen.mockResolvedValue(undefined);
@@ -194,4 +194,58 @@ it("follows the work event", async () => {
   await screen.findByRole("button", { name: /bfc-cccc Refunds/ });
   expect(screen.queryByRole("button", { name: /bfc-aaaa Exports/ })).toBeNull();
   expect(mocks.work).toHaveBeenCalledTimes(1);
+});
+
+// AC-8: a click in the pane while a plan is open leaves that plan as going
+// back does: its Claude turn stops, and nothing typed or running on it is
+// left on the next one.
+const detail = (short_id: string, title: string) => ({ id: short_id, short_id, title, state: "in-review", author: { name: "Ben", email: "ben@example.com" }, viewer: ada, labels: [], intent: "## Problem", plan: "## Context\n\nText", refs: [], messages: [], actions: [{ name: "approve", allowed: true }], approvers: [], approvals: 0, required_approvals: 1, acceptance_criteria: [], last_activity: "" });
+async function openExports() {
+  mocks.work.mockResolvedValue(mergeWork());
+  mocks.plan.mockImplementation(async (_: string, id: string) => detail(id, id === "bfc-aaaa" ? "Exports" : "Imports"));
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: /bfc-aaaa Exports/ }));
+  await screen.findByRole("heading", { name: "Exports" });
+}
+
+it("leaves the open plan when the pane opens another", async () => {
+  await openExports();
+  for (const box of screen.getAllByRole("textbox")) await fireEvent.input(box, { target: { value: "for Exports" } });
+  mocks.events.get("turn")!({ data: { plan: "bfc-aaaa", question: "01Q", kind: "started", text: "", error: "" } });
+  await screen.findAllByTitle(/Claude is answering/);
+
+  // The same plan again keeps what is typed.
+  await fireEvent.click(screen.getByRole("button", { name: /bfc-aaaa Exports/ }));
+  await new Promise((r) => setTimeout(r));
+  expect(screen.getAllByDisplayValue("for Exports").length).toBeGreaterThan(0);
+  expect(mocks.stopAnswer).not.toHaveBeenCalled();
+
+  await fireEvent.click(screen.getByRole("button", { name: /bfc-bbbb Imports/ }));
+  await screen.findByRole("heading", { name: "Imports" });
+  expect(mocks.stopAnswer).toHaveBeenCalledWith("bfc-aaaa");
+  expect(screen.queryAllByDisplayValue("for Exports")).toEqual([]);
+  expect(screen.queryAllByTitle(/Claude is answering/)).toEqual([]);
+});
+
+// A reload of the plan that was open must not bring it back.
+it("keeps the plan opened last when an older read ends later", async () => {
+  await openExports();
+  let late = (_: unknown) => {};
+  mocks.plan.mockImplementationOnce(() => new Promise((r) => (late = r)));
+  mocks.events.get("sync")!({ data: { repository: "repo", changed: true, at: new Date().toISOString() } });
+  await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
+  await fireEvent.click(screen.getByRole("button", { name: /bfc-bbbb Imports/ }));
+  await screen.findByRole("heading", { name: "Imports" });
+  late(detail("bfc-aaaa", "Exports"));
+  await new Promise((r) => setTimeout(r));
+  expect(screen.getByRole("heading", { name: "Imports" })).toBeTruthy();
+});
+
+it("says in the pane why another plan did not open", async () => {
+  await openExports();
+  mocks.plan.mockRejectedValueOnce(new Error("no plan bfc-bbbb"));
+  await fireEvent.click(screen.getByRole("button", { name: /bfc-bbbb Imports/ }));
+  expect((await screen.findByRole("alert")).textContent).toContain("no plan bfc-bbbb");
+  expect(screen.getByRole("heading", { name: "Exports" })).toBeTruthy();
+  expect(mocks.stopAnswer).not.toHaveBeenCalled();
 });

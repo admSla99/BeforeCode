@@ -160,7 +160,7 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 	if pr := openPullRequest(in.PullRequests); completed && pr > 0 {
 		return Phase{Name: PhaseMerge, Message: fmt.Sprintf("Pull request #%d is open and waits for its merge.", pr), WaitsOn: author}, true
 	}
-	if why := stoppedLine(in, tasks); why != "" {
+	if why := stoppedLine(in, tasks, completed); why != "" {
 		return Phase{Name: PhaseStopped, Message: why, WaitsOn: author, Command: start}, true
 	}
 	if completed && in.PullRequestsUnread != "" {
@@ -275,11 +275,13 @@ func reviewingLine(step string, in PhaseInput) string {
 // stoppedLine says why nothing goes on although a run or a Task began, ""
 // when neither did: the run was interrupted, the runner stopped or failed, or
 // a Task is Paused.
-func stoppedLine(in PhaseInput, tasks []TaskView) string {
+func stoppedLine(in PhaseInput, tasks []TaskView, completed bool) string {
 	run := in.Runner
 	// The runner died: it still says running, or its Claim is still held.
 	interrupted := "The run was interrupted before it finished the plan."
-	if run.State == RunnerRunning {
+	// The Events of its own Tasks are newer than running, so they say nothing;
+	// but once every Task was completed after it, the run is over.
+	if run.State == RunnerRunning && !(completed && !in.runnerMessageHolds()) {
 		return interrupted
 	}
 	if (run.State == RunnerStopped || run.State == RunnerFailed) && in.runnerMessageHolds() {

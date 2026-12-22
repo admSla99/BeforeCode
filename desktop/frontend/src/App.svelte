@@ -81,7 +81,11 @@
       const [nextPlans, nextInbox] = await Promise.all([Service.Plans(repository), Service.Inbox(repository)]);
       plans = nextPlans ?? [];
       inbox = nextInbox;
-      if (current) current = await Service.Plan(repository, current.short_id);
+      if (current) {
+        const id = current.short_id;
+        const next = await Service.Plan(repository, id);
+        if (openID === id) current = next; // another plan may be open by now
+      }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -180,25 +184,46 @@
 
   // Leaving the plan view stops its turn (AC-8).
   async function back() {
+    opening++;
+    await leave();
+    current = null;
+  }
+
+  async function leave() {
     if (current) await Service.StopAnswer(current.short_id);
     turn = null;
-    current = null;
   }
 
   async function refresh() {
     await Service.SyncNow(repository);
   }
 
+  // opening numbers the clicks that open or leave a plan: only the last one
+  // counts. openError shows in the Tasks pane, because an open plan stays
+  // open when another one cannot be read.
+  let opening = 0;
+  let openError = $state("");
   async function openPlan(id: string) {
-    error = "";
+    const mine = ++opening;
+    error = openError = "";
     try {
-      current = await Service.Plan(repository, id);
+      const next = await Service.Plan(repository, id);
+      if (mine !== opening) return;
+      // The Tasks pane opens a plan from another one: that one is left as by
+      // going back, and PlanView is made anew for the next.
+      if (openID !== id) await leave();
+      if (mine === opening) current = next;
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      if (mine !== opening) return;
+      const why = e instanceof Error ? e.message : String(e);
+      if (current) openError = why;
+      else error = why;
     }
   }
 
   async function open(dir: string) {
+    opening++;
+    openError = "";
     repository = dir;
     current = null;
     plans = null;
@@ -269,7 +294,9 @@
 <div class="shell">
 <div class="content">
 {#if current}
+  {#key openID}
   <PlanView plan={current} onback={back} backLabel={tab === "inbox" ? "Inbox" : "Plans"} {openURL} {onsend} {onreply} {syncStatus} onrefresh={refresh} {claude} {onaskclaude} {onapprove} {onsubmit} />
+  {/key}
 {:else}
 <header>
   <h1>BeforeCode</h1>
@@ -310,7 +337,7 @@
 {/if}
 </div>
 {#if repository}
-  <TasksPane {work} error={workError} {now} open={narrow ? paneOver : paneOpen} over={narrow} onopen={openPlan} onshow={() => showPane(true)} onhide={() => showPane(false)} oncopy={copyText} />
+  <TasksPane {work} error={openError || workError} {now} open={narrow ? paneOver : paneOpen} over={narrow} onopen={openPlan} onshow={() => showPane(true)} onhide={() => showPane(false)} oncopy={copyText} />
 {/if}
 </div>
 
