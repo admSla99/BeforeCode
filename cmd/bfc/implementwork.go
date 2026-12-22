@@ -560,18 +560,25 @@ func (w *implementWork) retryPrompt(prompt, task string) string {
 	}
 	var asked []string
 	for _, q := range core.TaskQuestions(task, own, msgs) {
-		line := "- Question " + q.Question.ID.String() + ": " + strings.ReplaceAll(strings.TrimSpace(q.Question.Body), "\n", "\n  ")
-		if q.Answered {
-			line += "\n  Answer from " + q.Answer.Author.Email + ": " + strings.ReplaceAll(strings.TrimSpace(q.Answer.Body), "\n", "\n  ")
-		} else {
-			line += "\n  Not answered yet."
-		}
-		asked = append(asked, line)
+		question, answer := questionLines(q)
+		asked = append(asked, question+"\n  "+answer)
 	}
 	if len(asked) > 0 {
 		prompt += "\n\nThose Handoffs name these Questions to the plan author. Follow the answers; do not ask the same Question again:\n" + strings.Join(asked, "\n")
 	}
 	return prompt
+}
+
+// questionLines is a Question that a Handoff names and its answer as the
+// prompts print them, for a new session of the Task and for the reviewer of
+// the shell gate. The further lines of each text are indented.
+func questionLines(q core.AnsweredQuestion) (question, answer string) {
+	indent := func(s string) string { return strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") }
+	question = "- Question " + q.Question.ID.String() + ": " + indent(q.Question.Body)
+	if !q.Answered {
+		return question, "Not answered yet."
+	}
+	return question, "Answer from " + q.Answer.Author.Email + ": " + indent(q.Answer.Body)
 }
 
 // session runs one agent Task and returns its final answer, writing every
