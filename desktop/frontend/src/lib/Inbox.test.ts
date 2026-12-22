@@ -83,7 +83,7 @@ describe("issue #265 deciding in the Inbox", () => {
   // item offers Approve instead of a Review line.
   it("submits a draft, then approves it on the same item", async () => {
     const { calls, decide } = decider();
-    const { rerender } = render(Inbox, { inbox: { ...emptyInbox(), submits: [ref] }, onopen: () => {}, decide });
+    const { rerender } = render(Inbox, { inbox: { ...emptyInbox(), submits: [{ ...ref, approve: false }] }, onopen: () => {}, decide });
     expect(screen.getAllByRole("heading")[0].textContent?.trim()).toBe("Ready for you (1)");
     await fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     expect(calls).toEqual(["submit bfc-pn69"]);
@@ -94,6 +94,16 @@ describe("issue #265 deciding in the Inbox", () => {
     expect(screen.getAllByText("bfc-pn69")).toHaveLength(1);
     await fireEvent.click(within(item).getByRole("button", { name: "Approve" }));
     expect(calls).toEqual(["submit bfc-pn69", "approve bfc-pn69"]);
+  });
+  // bfc-vxzt AC-9: a draft that bfc lets its author approve offers Approve
+  // instead of Submit.
+  it("approves an own draft in one step", async () => {
+    const { calls, decide } = decider();
+    render(Inbox, { inbox: { ...emptyInbox(), submits: [{ ...ref, approve: true }] }, onopen: () => {}, decide });
+    const item = screen.getByRole("group", { name: "Approve bfc-pn69" });
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    await fireEvent.click(within(item).getByRole("button", { name: "Approve" }));
+    expect(calls).toEqual(["approve bfc-pn69"]);
   });
   // AC-2: a plan in review not submitted from its item stays a Review line
   // that opens the plan, where the box takes a note.

@@ -11,7 +11,7 @@ function detail(over: Partial<PlanDetail> = {}): PlanDetail {
     last_activity: "", approvals: 0, required_approvals: 1,
     intent: "---\ntitle: Payments via Stripe\nlabels: [pay]\n---\n\n## Problem\n\nCards fail.\n",
     plan: "## Context\n\nStripe.\n\n## Acceptance criteria\n\n- AC-1: It works.\n\nSee [docs](https://example.com/docs).\n",
-    acceptance_criteria: ["AC-1"], refs: [], messages: [], approvers: [], actions: [], viewer: { name: "Ben", email: "ben@example.com" },
+    acceptance_criteria: ["AC-1"], refs: [], messages: [], approvers: [], approvals_in_words: [], actions: [], viewer: { name: "Ben", email: "ben@example.com" },
     ...over,
   };
 }

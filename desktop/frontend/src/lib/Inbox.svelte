@@ -33,7 +33,7 @@
   {/each}
   {#if decide}
     {#each inbox.submits ?? [] as p (p.short_id)}
-      <SubmitItem plan={p} inReview={false} {onopen} onsubmit={decide.submit} onapprove={decide.approve} />
+      <SubmitItem plan={p} inReview={false} oneStep={p.approve} {onopen} onsubmit={decide.submit} onapprove={decide.approve} />
     {/each}
     {#each submitted as p (p.short_id)}
       <SubmitItem plan={p} inReview={true} {onopen} onsubmit={decide.submit} onapprove={decide.approve} />

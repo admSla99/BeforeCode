@@ -15,7 +15,7 @@ type InboxData struct {
 	Reviews  []InboxPlan    `json:"reviews"`
 	// Submits are the drafts that wait only for the developer to submit
 	// them (#265).
-	Submits   []InboxPlan     `json:"submits"`
+	Submits   []InboxSubmit   `json:"submits"`
 	Merges    []InboxMerge    `json:"merges"`
 	Questions []InboxQuestion `json:"questions"`
 	Work      InboxWork       `json:"work"`
@@ -24,6 +24,13 @@ type InboxPlan struct {
 	Plan    string `json:"plan"`
 	ShortID string `json:"short_id"`
 	Title   string `json:"title"`
+}
+
+// InboxSubmit is a draft to submit. Approve says that its author may approve
+// it in the same step (ADR 0049); false from a bfc without it.
+type InboxSubmit struct {
+	InboxPlan
+	Approve bool `json:"approve"`
 }
 type InboxFinding struct {
 	InboxPlan

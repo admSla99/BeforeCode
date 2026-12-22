@@ -12,6 +12,16 @@ export interface Action {
 }
 
 /**
+ * ApprovalInWords is an Approval that an agent carried out: who gave it, the
+ * harness, and the words that asked for it.
+ */
+export interface ApprovalInWords {
+    "email": string;
+    "agent": string;
+    "words": string;
+}
+
+/**
  * BfcStatus says whether bfc can be run and its version, or why not.
  */
 export interface BfcStatus {
@@ -84,7 +94,7 @@ export interface InboxData {
      * Submits are the drafts that wait only for the developer to submit
      * them (#265).
      */
-    "submits": InboxPlan[] | null;
+    "submits": InboxSubmit[] | null;
     "merges": InboxMerge[] | null;
     "questions": InboxQuestion[] | null;
     "work": InboxWork;
@@ -139,6 +149,17 @@ export interface InboxQuestion {
     "options": string[] | null;
     "recommended": string;
     "grill": boolean;
+}
+
+/**
+ * InboxSubmit is a draft to submit. Approve says that its author may approve
+ * it in the same step (ADR 0049); false from a bfc without it.
+ */
+export interface InboxSubmit {
+    "plan": string;
+    "short_id": string;
+    "title": string;
+    "approve": boolean;
 }
 
 export interface InboxTask {
@@ -240,6 +261,12 @@ export interface PlanDetail {
     "refs": Ref[] | null;
     "messages": Message[] | null;
     "approvers": string[] | null;
+
+    /**
+     * ApprovalsInWords are the Approvals that an agent carried out on the
+     * approver's own words (ADR 0049); empty from a bfc without it.
+     */
+    "approvals_in_words": ApprovalInWords[] | null;
 
     /**
      * Actions are what the viewer may do now, decided by bfc (bfc-e7ma).

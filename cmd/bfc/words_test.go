@@ -106,6 +106,16 @@ func TestApproveInTheDevelopersWords(t *testing.T) {
 	if got := stateOf(t, dir, short); got != "approved" {
 		t.Fatalf("state = %s", got)
 	}
+	// AC-13: bfc show says how the Approval came about.
+	if out := mustBfc(t, dir, "show", short); !strings.Contains(out, "Approvals:  1/1 (jana@example.com)\nIn words:   jana@example.com through claude-code: \"Schváľ plán, ktorý rieši platby\"\n") {
+		t.Errorf("bfc show:\n%s", out)
+	}
+	var shown struct {
+		InWords []approvalInWordsJSON `json:"approvals_in_words"`
+	}
+	if err := json.Unmarshal([]byte(mustBfc(t, dir, "show", short, "--json")), &shown); err != nil || len(shown.InWords) != 1 || shown.InWords[0] != (approvalInWordsJSON{janaP.Email, claudeCode, "Schváľ plán, ktorý rieši platby"}) {
+		t.Errorf("bfc show --json: %+v, %v", shown, err)
+	}
 	e := lastEvent(t, dir, id)
 	if e.Type != core.Approved || e.Author.Email != janaP.Email || e.Agent != claudeCode || e.Words != "Schváľ plán, ktorý rieši platby" {
 		t.Errorf("event = %+v", e)
@@ -428,5 +438,18 @@ func TestTheFirstMatesOwnApprovalDoesNotWakeIt(t *testing.T) {
 				t.Errorf("woke = %t: %s", woke, out)
 			}
 		})
+	}
+}
+
+// bfc-vxzt AC-13: an Approval a person pressed shows as before.
+func TestShowSaysNothingOfWordsForAPressedApproval(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := inReview(t)
+	mustBfc(t, dir, "approve", short)
+	if out := mustBfc(t, dir, "show", short); strings.Contains(out, "In words") || !strings.Contains(out, "Approvals:  1/1 (jana@example.com)") {
+		t.Errorf("bfc show:\n%s", out)
+	}
+	if js := mustBfc(t, dir, "show", short, "--json"); !strings.Contains(js, `"approvals_in_words": []`) {
+		t.Errorf("bfc show --json:\n%s", js)
 	}
 }

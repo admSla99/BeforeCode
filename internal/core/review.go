@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -85,6 +86,30 @@ func CheckApproveNow(st Status, actor Person, plan []byte, selfApproval bool) er
 		return CheckSubmit(st, actor, plan)
 	}
 	return CheckApprove(st, actor)
+}
+
+// ApprovalInWords is an Approval that an agent carried out on the reviewer's
+// own words (ADR 0049).
+type ApprovalInWords struct {
+	Email string
+	Agent string
+	Words string
+}
+
+// ApprovalsInWords returns those among the Approvals that count now: of the
+// last review round, of the plan.md whose blob is planBlob, by approvers.
+func ApprovalsInWords(events []Event, planBlob string, approvers []string) []ApprovalInWords {
+	var out []ApprovalInWords
+	for _, e := range events {
+		switch {
+		case e.Type == Submitted:
+			out = nil
+		case e.Type == Approved && e.Words != "" && e.PlanBlob == planBlob &&
+			slices.ContainsFunc(approvers, func(a string) bool { return strings.EqualFold(a, e.Author.Email) }):
+			out = append(out, ApprovalInWords{e.Author.Email, e.Agent, e.Words})
+		}
+	}
+	return out
 }
 
 // CheckRequestChanges reports why actor cannot request changes to the plan
