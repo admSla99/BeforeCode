@@ -54,7 +54,7 @@ bfc update v0.1.5               # install exactly that release, also an older on
 bfc update --desktop            # also install the Desktop app next to bfc
 ```
 
-`bfc update` downloads the archive for your system, checks it against `checksums.txt` and replaces the binary, on Windows too. When the Desktop app is next to `bfc`, it updates both, or neither when one fails. It looks for a release only when you run it. A `bfc` built with `go install` is updated with `go install` again, and agents may run only `bfc update --check`.
+`bfc update` downloads the archive for your system, checks it against `checksums.txt` and replaces the binary, on Windows too. When the Desktop app is next to `bfc`, it updates both, or neither when one fails; from a release without that Desktop download it updates `bfc` alone and says where the new app is. It looks for a release only when you run it. A `bfc` built with `go install` is updated with `go install` again, and agents may run only `bfc update --check`.
 
 ## Start using BeforeCode in a repository
 
