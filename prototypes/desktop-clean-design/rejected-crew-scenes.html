@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PROTOTYP: crewmates v Inboxe</title>
+<!-- PROTOTYPE, throwaway. Question: how should the Inbox show the First mate and its crewmates? Three variants (A orbit, B wires, C sun) on one simulated plan. -->
+<style>
+:root{--navy:#000720;--cy:#22e5f5;--or:#f26a1b;--am:#ffa41f;--gr:#4be3a0;--ink:#d8deeb;--dim:#8794b8}
+*{box-sizing:border-box}
+body{margin:0;font-size:14px;line-height:1.45}
+button{font:inherit;color:inherit}
+.app{border:1px solid var(--border,#2d333e);border-radius:10px;overflow:hidden;background:var(--card,#1d2129);color:var(--foreground,#e4e7ec)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 206px}
+.main{min-width:0}
+#scene{position:relative;height:390px;background:var(--navy);overflow:hidden;color:var(--ink)}
+#scene canvas{position:absolute;inset:0;width:100%;height:100%}
+.say{position:absolute;left:14px;top:12px;max-width:60%;font-size:13px;margin:0;z-index:300}
+.count{position:absolute;right:14px;top:12px;font-size:13px;margin:0;color:var(--dim);z-index:300}
+.fm,.cm{position:absolute;left:0;top:0;will-change:transform}
+.fm{width:132px;height:124px;margin:-62px 0 0 -66px;z-index:100;pointer-events:none}
+.cm{width:112px;margin:-24px 0 0 -56px;padding:0;border:0;background:none;text-align:center;cursor:pointer;color:var(--ink);font-size:12px;line-height:1.25}
+.cm svg{display:block;margin:0 auto 3px;width:52px;height:48px;overflow:visible}
+.cm b{font-weight:600;display:block}
+.cm span{display:block;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm:focus-visible{outline:2px solid var(--cy);outline-offset:3px;border-radius:8px}
+.cm:hover b,.cm.sel b{color:var(--cy)}
+.cm.stuck b,.cm.stuck span{color:var(--am)}
+.cm.quiet{opacity:.75}.cm.wait{cursor:default}
+.cm.side-l,.cm.side-r{width:134px;display:flex;align-items:center;gap:7px;margin:-24px 0 0 0;text-align:left}
+.cm.side-l{flex-direction:row-reverse;text-align:right;margin-left:-134px}
+.cm.side-l svg,.cm.side-r svg{margin:0;flex:none;width:42px;height:40px}
+.cm.side-l div,.cm.side-r div{min-width:0}
+.below{padding:12px 14px;height:178px;overflow:auto}
+.box{border:1px solid var(--border,#2d333e);border-radius:6px;padding:9px 11px;min-height:52px;color:var(--muted-foreground,#9aa3b2)}
+.reply{margin:10px 0 0;padding-left:10px;border-left:2px solid var(--primary,#7aa2ff)}
+.sess h3{font-size:14px;margin:0 0 6px;display:flex;gap:10px;align-items:center}
+.sess ul{list-style:none;margin:0;padding:0;font-size:13px}
+.sess li{padding:2px 0;overflow-wrap:anywhere}
+.sess li.new{color:var(--foreground)}.sess li{color:var(--muted-foreground,#9aa3b2)}
+.pane{border-left:1px solid var(--border,#2d333e);padding:11px 12px;font-size:13px;overflow:auto;max-height:568px}
+.pane h2{font-size:14px;margin:0 0 8px}
+.pane p{margin:0 0 8px}
+.row{display:block;width:100%;text-align:left;background:none;border:0;border-left:2px solid var(--border,#2d333e);padding:5px 0 5px 9px;margin:0 0 3px}
+button.row{cursor:pointer}button.row:hover{background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+.row small{display:block;color:var(--muted-foreground,#9aa3b2);font-size:12px}
+.row.work{border-color:var(--primary,#7aa2ff)}.row.done{border-color:var(--success,#3fae6a)}.row.stuck{border-color:var(--warning,#e09a2d)}.row.quiet{border-style:dashed}
+.ctl{margin-top:12px;display:flex;flex-wrap:wrap;gap:7px;align-items:center;font-size:13px}
+.ctl button{border:1px solid var(--border,#2d333e);background:var(--card,#1d2129);color:var(--foreground,#e4e7ec);border-radius:7px;padding:5px 10px;cursor:pointer}
+.ctl button:hover{border-color:var(--foreground)}
+.ctl button[aria-pressed=true]{background:var(--foreground,#e4e7ec);color:var(--background,#15181e);border-color:var(--foreground)}
+.ctl button:focus-visible{outline:2px solid var(--ring,#7aa2ff);outline-offset:2px}
+.ctl .gap{flex:1}
+.note{color:var(--muted-foreground,#9aa3b2);font-size:13px;margin:9px 0 0;min-height:38px}
+@media(max-width:600px){.cols{grid-template-columns:1fr}.pane{border-left:0;border-top:1px solid var(--border);max-height:none}}
+</style></head><body>
+<div class="app"><div class="cols">
+ <div class="main">
+  <div id="scene" aria-label="First mate and its crewmates"><canvas id="cv"></canvas><p class="say" id="say" role="status"></p><p class="count" id="count"></p><div class="fm" id="fm"></div></div>
+  <div class="below" id="below"></div>
+ </div>
+ <aside class="pane" aria-label="Tasks"><h2>Tasks</h2><p><b>bfc-7k2m</b> Export plans as PDF</p><div id="rows"></div></aside>
+</div></div>
+<div class="ctl" role="group" aria-label="Štýl">
+ <button data-v="A">A Obežná dráha</button><button data-v="B">B Káble</button><button data-v="C">C Slnko</button><span class="gap"></span>
+ <button id="play">Pauza</button><button id="again">Od začiatku</button>
+</div>
+<div class="ctl" role="group" aria-label="Skús sám">
+ <button id="add">Pridaj crewmata</button><button id="stuck">Nech uviazne</button><button id="help">First mate mu pomôže</button><button id="quiet">Nech je ticho</button><button id="done">Nech skončí</button>
+</div>
+<p class="note" id="note"></p>
+<script>
+const $=id=>document.getElementById(id), still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const C={cy:'#22e5f5',or:'#f26a1b',am:'#ffa41f',gr:'#4be3a0',dim:'#5a6a94'};
+const NOTES={A:'A: crewmates krúžia okolo First mate. Kto uviazne, zastane vľavo dole; kto skončí, vráti sa. Najviac života, najmenej informácií.',B:'B: First mate je pripojený káblami na crewmates v poradí, v akom Tasky na seba čakajú. Vidíš aj to, čo ešte len príde a čo práve robia.',C:'C: každý pruh slnka je jeden Task. Počas práce po ňom beží svetlo, po dokončení svieti celý a na konci plánu svieti celé slnko.'};
+const STEPS=['Reads internal/export/pdf.go','Runs go test ./internal/export','Edits internal/export/pdf.go','Searches for "PageBreak"','Runs git diff','Edits cmd/bfc/export.go','Reads docs/design.md','Runs go build ./...','Writes internal/export/pdf_test.go','Runs git commit'];
+const PLAN=[['Write the PDF layout',[]],['Add bfc export --pdf',[1]],['Render tables and code',[1]],['Add the button to the app',[2]],['Describe it in the guide',[3,4]]];
+let v='A',tasks=[],T=0,playing=true,auto=true,fired=0,sel=null,say='',pulses=[],spin=0,last=0;
+try{const q=new URLSearchParams(location.search).get('variant');if('ABC'.includes(q)&&q)v=q}catch{}
+const head=(big)=>`<svg viewBox="0 0 ${big?'132 124':'52 48'}" aria-hidden="true">${big?`
+ <path class="ln" d="M28 66C28 32 47 16 70 16s42 18 42 48c0 27-19 42-43 42S28 93 28 66Z" fill="#000720" stroke="#22e5f5" stroke-width="6"/>
+ <path d="M34 54C50 42 88 41 106 56" fill="none" stroke="#22e5f5" stroke-width="4.5"/>
+ <ellipse cx="25" cy="64" rx="8" ry="17" fill="#22e5f5"/><ellipse cx="113" cy="62" rx="14" ry="22" fill="#22e5f5"/><ellipse cx="115" cy="62" rx="7.500" ry="13" fill="#000720"/><ellipse cx="116" cy="62" rx="4" ry="8" fill="#f26a1b"/>
+ <path d="M116 40 121 18" stroke="#22e5f5" stroke-width="5" stroke-linecap="round"/><circle class="ant" cx="122" cy="13" r="7" fill="#ffa41f"/>
+ <g class="eyes" fill="#22e5f5"><path d="M43 66c8-1 15 2 19 6l1 9c-10 1-18-4-20-15Z"/><path d="M98 61c-10 0-18 5-21 10l1 10c11 0 20-7 20-20Z"/></g>`:`
+ <path class="ln" d="M7 27C7 13 15 8 26 8s19 6 19 19-8 17-19 17S7 40 7 27Z" fill="#000720" stroke="currentColor" stroke-width="3.200"/>
+ <path d="M38 11 42 3" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/><circle class="ant" cx="43" cy="2.500" r="3.400"/>
+ <g class="eyes"></g>`}</svg>`;
+const EYES={work:'<path d="M14 25c5-1 8 1 10 3v4c-5 1-9-2-10-7ZM38 25c-5-1-8 1-10 3v4c5 1 9-2 10-7Z" fill="currentColor"/>',quiet:'<path d="M14 29h9M29 29h9" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/>',stuck:'<path d="M19 22v7M33 22v7M19 34v.1M33 34v.1" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"/>',done:'<path d="M14 30l5-5 5 5M28 30l5-5 5 5" stroke="currentColor" stroke-width="2.800" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',wait:''};
+const COL={work:C.cy,quiet:'#5f86a8',stuck:C.am,done:C.gr,wait:'#3b4a75'};
+$('fm').innerHTML=head(true);
+function mk(name,after){const n=tasks.length+1,el=document.createElement('button');el.className='cm';el.innerHTML=head()+'<div><b></b><span></span></div>';
+ const t={n,name,after,st:'wait',el,x:null,y:null,s:0,p:0,log:[],next:0,born:0};el.onclick=()=>{if(t.st!=='wait')open(t)};$('scene').append(el);tasks.push(t);return t}
+function reset(){tasks.forEach(t=>t.el.remove());tasks=[];PLAN.forEach(([a,b])=>mk(a,b));T=0;fired=0;sel=null;pulses=[];auto=true;say='Plan approved. I start the first Task.';ui()}
+const pulse=(t,dir,c)=>pulses.push({t,dir,c,k:0});
+function spawn(n){const t=tasks[n-1];t.st='work';t.born=T;t.next=T+.7;const f=fmPos();t.x=f.x;t.y=f.y;t.s=0;pulse(t,1,C.cy);say=`A crewmate started ${tid(t)}.`;ui()}
+const tid=t=>'T-'+t.n;
+function set(n,st,words){const t=tasks[n-1];if(!t||t.st==='wait')return;const was=t.st;t.st=st;
+ if(st==='done'){t.p=1;t.log.push(['Reports: '+tid(t)+' is done',1]);pulse(t,-1,C.gr)}
+ if(st==='stuck'){t.log.push(['Reports: the test needs a font that is not here',1]);pulse(t,-1,C.am)}
+ if(st==='work'&&was!=='work'){t.next=T+1;if(was==='stuck'){t.log.push(['First mate: use the font from testdata',1]);pulse(t,1,'#fff')}}
+ say=words||say;ui()}
+const SCRIPT=[[1.2,()=>spawn(1)],[9,()=>set(1,'done','T-1 is done. Two Tasks can start.')],[10.4,()=>spawn(2)],[11.6,()=>spawn(3)],[18,()=>set(3,'stuck','T-3 is stuck. I look at it first.')],[22,()=>set(3,'work','I told the crewmate of T-3 how to go on.')],[25,()=>set(2,'done','T-2 is done.')],[26.2,()=>spawn(4)],[31,()=>set(4,'quiet','T-4 has said nothing for 20 minutes. It goes on.')],[35,()=>set(3,'done','T-3 is done.')],[37,()=>set(4,'work','T-4 is active again.')],[42,()=>set(4,'done','T-4 is done.')],[43.4,()=>spawn(5)],[50,()=>set(5,'done','All Tasks are done. Pull request #341 is ready for you.')]];
+function word(t){return{wait:t.after.filter(n=>tasks[n-1].st!=='done').length?'Waits for '+t.after.filter(n=>tasks[n-1].st!=='done').map(n=>'T-'+n).join(', '):'Starts next',work:'Working',quiet:'Quiet for 20 min',stuck:'Stuck',done:'Done'}[t.st]}
+function open(t){sel=t;ui()}
+function ui(){
+ document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));$('note').textContent=NOTES[v];
+ $('say').textContent=say;$('count').textContent=`${tasks.filter(t=>t.st==='done').length} of ${tasks.length} done`;
+ $('play').textContent=playing?'Pauza':'Pokračuj';
+ const R=$('rows');R.textContent='';
+ for(const t of tasks){const w=t.st==='wait',b=document.createElement(w?'div':'button');b.className='row '+t.st;b.append(`${tid(t)} ${t.name}`);const s=document.createElement('small');s.textContent=w?word(t):`Crewmate, ${word(t).toLowerCase()}, sonnet`;b.append(s);if(!w)b.onclick=()=>open(t);R.append(b);
+  t.el.style.color=COL[t.st];t.el.querySelector('.eyes').innerHTML=EYES[t.st];t.el.querySelector('.ant').setAttribute('fill',t.st==='wait'?COL.wait:t.st==='done'?C.gr:C.am);
+  t.el.className='cm '+t.st+(sel===t?' sel':'');t.el.disabled=w;label(t)}
+ body()}
+function label(t){const b=t.el.querySelector('b'),s=t.el.querySelector('span');b.style.color=t.st==='wait'?C.dim:'';b.textContent=v==='A'?tid(t):v==='B'?tid(t):tid(t)+' '+(t.st==='wait'?'':word(t).toLowerCase());
+ const l=t.log.at(-1);s.textContent=v==='A'?(t.st==='work'?'Sonnet 5.6':word(t)):v==='B'?(t.st==='work'?(l?l[0]:'Starting'):word(t)):(t.st==='wait'?word(t):t.name);s.style.display=v==='B'&&tasks.filter(q=>depth(q)===depth(t)).length>4?'none':''}
+function body(){const B=$('below');
+ if(!sel){B.innerHTML='<div class="box">Tell the First mate what you want (Enter sends)</div><p class="reply"></p>';B.querySelector('.reply').textContent=say;return}
+ B.innerHTML='<div class="sess"><h3><button class="bk">Back</button><span></span></h3><ul></ul></div>';const b=B.querySelector('.bk');b.style.cssText='border:1px solid var(--border);background:none;border-radius:6px;padding:2px 9px;cursor:pointer';b.onclick=()=>{sel=null;ui()};
+ B.querySelector('h3 span').textContent=`Crewmate of ${tid(sel)}, ${word(sel).toLowerCase()}`;
+ const u=B.querySelector('ul');sel.log.slice(-40).forEach((l,i,a)=>{const li=document.createElement('li');li.textContent=l[0];if(i===a.length-1||l[1])li.className='new';u.append(li)});if(!sel.log.length)u.innerHTML='<li>Starting…</li>';B.scrollTop=1e6}
+const cv=$('cv'),g=cv.getContext('2d');let W=500,H=390;
+function size(){const r=$('scene').getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+new ResizeObserver(size).observe($('scene'));
+const fmPos=()=>v==='A'?{x:W/2,y:H/2+4,s:1}:v==='B'?{x:72,y:H/2+10,s:.8}:{x:W/2,y:74,s:.62};
+const sunC=()=>({x:W/2,y:H/2+44,r:108});
+function depth(t){return t.after.length?1+Math.max(...t.after.map(n=>depth(tasks[n-1]))):0}
+function target(t){const f=fmPos(),N=tasks.length;
+ if(v==='A'){if(t.st==='wait')return{x:f.x,y:f.y,s:0,z:1};if(t.st==='done')return{x:f.x,y:f.y,s:0,z:90};
+  const S=tasks.filter(q=>q.st==='stuck');if(t.st==='stuck'){const i=S.indexOf(t);return{x:56+i*92,y:H-78,s:1.1,z:250}}
+  const L=tasks.filter(q=>q.st==='work'||q.st==='quiet'),i=L.indexOf(t),a=spin+i/L.length*Math.PI*2-2.6,rx=Math.min(W*.37,215),ry=118,c=Math.cos(a),s=Math.sin(a),k=-.16;
+  return{x:f.x+rx*c-ry*s*k,y:f.y+rx*c*k+ry*s-8,s:(.88+.16*s)*(L.length>7?.8:1),z:s>0?200:50}}
+ if(v==='B'){const ds=tasks.map(depth),D=Math.max(...ds)+1,d=depth(t),col=tasks.filter(q=>depth(q)===d),i=col.indexOf(t),x0=172,x=D>1?x0+(W-x0-58)*d/(D-1):W/2+50;const gap=Math.min(150,(H-90)/col.length);
+  return{x,y:H/2+(i-(col.length-1)/2)*gap+(col.length===1&&d?0:0),s:gap<80?.62:t.st==='wait'?.86:1,z:50}}
+ const c=sunC(),h=2*c.r/N,i=N-t.n,y=c.y-c.r+h*(i+.5),half=Math.sqrt(Math.max(0,c.r*c.r-(y-c.y)**2)),l=t.n%2;
+ return{x:c.x+(l?-1:1)*(half+8),y,s:N>8?.72:N>6?.85:1,z:50}}
+function curve(a,b){if(v==='B'){const m=a.x+(b.x-a.x)*.3;return[a,{x:m,y:a.y},{x:m,y:b.y},b]}const m={x:(a.x+b.x)/2,y:(a.y+b.y)/2+(v==='A'?18:-10)};return[a,m,m,b]}
+const at=(c,k)=>{const q=1-k,f=n=>q*q*q*c[0][n]+3*q*q*k*c[1][n]+3*q*k*k*c[2][n]+k*k*k*c[3][n];return{x:f('x'),y:f('y')}};
+function line(c,col,w,al,dash){g.save();g.globalAlpha=al;g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();g.moveTo(c[0].x,c[0].y);g.bezierCurveTo(c[1].x,c[1].y,c[2].x,c[2].y,c[3].x,c[3].y);g.stroke();g.restore()}
+function sun(x,y,r,al){g.save();g.globalAlpha=al;const G=g.createLinearGradient(0,y-r,0,y+r);G.addColorStop(0,'#f2601b');G.addColorStop(.5,'#ff9a26');G.addColorStop(1,'#f2601b');g.fillStyle=G;g.beginPath();g.arc(x,y,r,0,7);g.clip();let q=y-r;for(const h of[.48,.24,.22,.2,.2,.24,.3]){g.fillRect(x-r,q,2*r,h*r);q+=h*r+r*.045}g.restore()}
+function draw(){g.clearRect(0,0,W,H);const f=fmPos();
+ if(v==='A')sun(f.x,f.y,82,.92);
+ if(v==='B'){sun(f.x,f.y,56,.92);for(const t of tasks)for(const n of t.after){const a=tasks[n-1];line(curve({x:a.x+28,y:a.y},{x:t.x-28,y:t.y}),a.st==='done'?C.gr:C.dim,1.5,a.st==='done'?.55:.5,a.st==='done'?[]:[3,5])}}
+ if(v==='C'){const c=sunC(),N=tasks.length,h=2*c.r/N;g.save();g.beginPath();g.arc(c.x,c.y,c.r,0,7);g.clip();for(const t of tasks){const y=c.y-c.r+h*(N-t.n),hh=h-Math.min(6,h*.18);g.globalAlpha=1;g.fillStyle='#10193a';g.fillRect(c.x-c.r,y,2*c.r,hh);if(t.st==='wait')continue;const half=Math.sqrt(Math.max(0,c.r*c.r-Math.max(0,Math.abs(y+h/2-c.y)-h/2)**2)),on=t.st==='done'||t.st==='stuck';g.fillStyle=t.st==='stuck'?'#a3461a':'#ff8a22';g.globalAlpha=on?1:t.st==='quiet'?.2:.34;g.fillRect(c.x-half,y,2*half,hh);if(t.st==='work'){const m=c.x-half-60+((T*.32+t.n*.37)%1)*(2*half+120),G=g.createLinearGradient(m-60,0,m+60,0);G.addColorStop(0,'#ff8a2200');G.addColorStop(.5,'#ffc06a');G.addColorStop(1,'#ff8a2200');g.globalAlpha=1;g.fillStyle=G;g.fillRect(m-60,y,120,hh)}}g.restore()}
+ for(const t of tasks){if(t.st==='wait'||t.s<.05||(t.st==='done'&&v!=='A')||v==='B'&&t.st==='done')continue;if(v==='A'&&t.st==='done')continue;line(curve(f,{x:t.x,y:t.y}),COL[t.st],1.6,v==='A'?.5:.6)}
+ pulses.forEach(p=>{const c=curve(f,{x:p.t.x,y:p.t.y}),k=p.dir>0?p.k:1-p.k;for(let i=0;i<5;i++){const q=at(c,Math.min(1,Math.max(0,k-p.dir*i*.035)));g.globalAlpha=1-i*.19;g.fillStyle=p.c;g.beginPath();g.arc(q.x,q.y,4.5-i*.7,0,7);g.fill()}g.globalAlpha=1})}
+function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;tick(playing?dt:0,dt);requestAnimationFrame(frame)}
+function tick(d,dt){T+=d;if(!still)spin+=d*.2;
+ while(auto&&fired<SCRIPT.length&&T>=SCRIPT[fired][0])SCRIPT[fired++][1]();
+ for(const t of tasks){if(t.st==='work'&&d){t.p=Math.min(.94,t.p+d*.085);if(T>=t.next){t.next=T+1.1+Math.random()*1.3;t.log.push([STEPS[(t.log.length*3+t.n)%STEPS.length],0]);label(t);if(sel===t)body()}}
+  const q=target(t);if(t.x==null||still){t.x=q.x;t.y=q.y;t.s=q.s}const k=1-Math.exp(-dt*4.2);t.x+=(q.x-t.x)*k;t.y+=(q.y-t.y)*k;t.s+=(q.s-t.s)*k;
+  const side=v==='C'?(t.n%2?'side-l':'side-r'):'';t.el.classList.toggle('side-l',side==='side-l');t.el.classList.toggle('side-r',side==='side-r');
+  t.el.style.transformOrigin=v==='C'?(t.n%2?'100% 24px':'0 24px'):'50% 24px';t.el.style.transform=`translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) scale(${t.s.toFixed(3)})`;t.el.style.zIndex=q.z;t.el.style.visibility=t.s<.06?'hidden':'visible';
+  const a=t.el.querySelector('.ant');a.style.opacity=t.st==='work'?.55+.45*Math.sin(T*5+t.n):t.st==='stuck'?(Math.sin(T*9)>0?1:.25):1}
+ pulses=pulses.filter(p=>(p.k+=dt*1.25)<1);
+ const f=fmPos(),busy=pulses.length;$('fm').style.transform=`translate(${f.x}px,${f.y+(still?0:Math.sin(T*1.4)*2)}px) scale(${f.s})`;const e=$('fm').querySelector('.eyes');e.style.transformOrigin='70px 70px';e.style.transform=(T%5.3)<.12&&!still?'scaleY(.1)':'';$('fm').querySelector('.ant').style.opacity=busy?(Math.sin(now2()*.02)>0?1:.4):.9;
+ draw()}
+const now2=()=>performance.now();
+function pick(...st){return sel&&st.includes(sel.st)?sel:[...tasks].reverse().find(t=>st.includes(t.st))}
+function hand(f){auto=false;playing=true;f();ui()}
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));
+function go(x){v=x;try{history.replaceState(null,'','?variant='+x)}catch{}ui()}
+addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft')go('ABC'[('ABC'.indexOf(v)+(e.key==='ArrowRight'?1:2))%3])});
+$('play').onclick=()=>{playing=!playing;ui()};$('again').onclick=()=>{playing=true;reset()};
+$('add').onclick=()=>hand(()=>{const w=tasks.find(t=>t.st==='wait'&&t.after.every(n=>tasks[n-1].st==='done'));if(w)return spawn(w.n);if(tasks.length<12){mk('One more independent Task',[]);spawn(tasks.length)}else say='The prototype ends at 12 crewmates.'});
+$('stuck').onclick=()=>hand(()=>{const t=pick('work','quiet');if(t)set(t.n,'stuck',`${tid(t)} is stuck. I look at it first.`)});
+$('help').onclick=()=>hand(()=>{const t=pick('stuck','quiet');if(t)set(t.n,'work',`I told the crewmate of ${tid(t)} how to go on.`)});
+$('quiet').onclick=()=>hand(()=>{const t=pick('work');if(t)set(t.n,'quiet',`${tid(t)} has said nothing for 20 minutes. It goes on.`)});
+$('done').onclick=()=>hand(()=>{const t=pick('work','quiet','stuck');if(t)set(t.n,'done',`${tid(t)} is done.`)});
+reset();size();requestAnimationFrame(frame);
+/*TEST*/
+</script></body></html>

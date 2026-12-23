@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PROTOTYPE: BeforeCode, clean design</title>
+<!-- PROTOTYPE, throwaway. Question: can the whole Desktop app be quiet and minimal, with the crew as a line that branches? Colour only when something needs you. -->
+<style>
+:root{--bg:#fff;--side:#f5f5f7;--raise:#fff;--ink:#1d1d1f;--sec:#6e6e73;--ter:#a1a1a6;--line:rgba(0,0,0,.09);--fill:rgba(0,0,0,.045);--need:#c2500a;--needbg:#fff4ec;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.07)}
+[data-t=dark]{--bg:#1c1c1e;--side:#161618;--raise:#262629;--ink:#f5f5f7;--sec:#a1a1a8;--ter:#6c6c72;--line:rgba(255,255,255,.1);--fill:rgba(255,255,255,.07);--need:#ff9d57;--needbg:#35261b;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.3)}
+*{box-sizing:border-box}
+body{margin:0}
+.app,.ctl{font:13px/1.5 "Segoe UI Variable Text","SF Pro Text",-apple-system,system-ui,"Segoe UI",sans-serif}
+.app button,.app input{font:inherit;color:inherit}
+.app button{cursor:pointer;border:0;background:none;padding:0;text-align:left}
+.app :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.app{position:relative;display:grid;grid-template-columns:178px minmax(0,1fr);height:640px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.side{background:var(--side);padding:14px 10px;display:flex;flex-direction:column;gap:1px;border-right:1px solid var(--line);min-height:0}
+.side .repo{font-weight:600;padding:0 8px 14px}
+.side h2{font-size:12px;font-weight:500;color:var(--sec);margin:16px 8px 4px}
+.app .nav{display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border-radius:7px}
+.nav:hover,.nav[aria-current=true]{background:var(--fill)}
+.nav span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav i{font-style:normal;color:var(--sec);font-size:12px}
+.nav i.need{color:var(--need);font-weight:600}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.talk{flex:1;overflow:auto;padding:26px 28px 14px}
+.talk>div{max-width:560px;margin:0 auto}
+.you{width:fit-content;max-width:80%;margin:0 0 18px auto;background:var(--fill);border-radius:16px;padding:7px 13px}
+.fm{margin:0 0 20px;font-size:14px;max-width:62ch}
+.ask{margin:0 0 20px;background:var(--needbg);border-radius:14px;padding:13px 15px}
+.ask p{margin:0 0 10px;font-size:14px}
+.app .btn{border-radius:8px;padding:5px 12px;background:var(--fill);font-weight:500}
+.app .btn.p{background:var(--ink);color:var(--bg)}
+.app .btn:hover{filter:brightness(.94)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.pr{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;padding:11px 12px 11px 15px;margin:0 0 20px}
+.pr div{flex:1}.pr small{display:block;color:var(--sec);font-size:12px}
+.dock{padding:0 28px 20px}.dock>div{max-width:560px;margin:0 auto}
+.crew{background:var(--raise);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);margin-bottom:10px;overflow:hidden;transition:height .42s cubic-bezier(.3,1.25,.45,1),opacity .3s}
+.crew.gone{height:0!important;opacity:0;margin:0;border-width:0}
+.app .crewhead{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 14px}
+.crewhead b{font-weight:600}.crewhead span{color:var(--sec);flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.crewhead svg{color:var(--ter);transition:transform .3s}.crew.open .crewhead svg{transform:rotate(180deg)}
+.mapbox{overflow:auto;max-height:262px;margin:4px 0 10px;padding:0 14px}.map{position:relative}
+.map svg.wires{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.wires path{fill:none;stroke:var(--line);stroke-width:1.500;transition:stroke .5s}
+.wires path.on{stroke:var(--ink)}.wires path.past{stroke:var(--ter)}
+.wires path.draw{stroke-dasharray:1;animation:draw .7s ease-out}
+.wires circle{fill:var(--ink)}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.app .node{position:absolute;display:block;border-radius:8px;transition:left .4s,top .4s}
+.node .dot{display:block;width:24px;height:24px;color:var(--ink)}
+.dot svg{display:block;overflow:visible}
+.node b,.node small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.node b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:500;font-size:12.500px;margin-top:5px;line-height:1.35}
+.node small{font-size:11.500px;color:var(--sec);line-height:1.35}
+.node.wait b{color:var(--sec);font-weight:400}.node.stuck small,.node.stuck .dot{color:var(--need)}
+.node:not(:disabled):hover b{text-decoration:underline;text-underline-offset:3px}
+.app .node:disabled{cursor:default}
+.node.work .dot,.node.quiet .dot,.node.stuck .dot{animation:pop .5s cubic-bezier(.3,1.5,.5,1)}
+@keyframes pop{from{transform:scale(.3)}to{transform:scale(1)}}
+.arc{transform-origin:12px 12px;animation:turn 1.8s linear infinite}
+.paused .arc{animation-play-state:paused}
+@keyframes turn{to{transform:rotate(360deg)}}
+.input{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:18px;padding:6px 6px 6px 15px;background:var(--raise)}
+.input:focus-within{border-color:var(--ter)}
+.app .input input{flex:1;min-width:0;border:0;background:none;outline:0;height:28px}
+.input input::placeholder{color:var(--sec)}
+.app .send{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;flex:none}
+.sheet{position:absolute;top:0;right:0;bottom:0;width:min(330px,86%);background:var(--raise);border-left:1px solid var(--line);box-shadow:var(--shadow);transform:translateX(105%);visibility:hidden;transition:transform .38s cubic-bezier(.25,1,.4,1),visibility .38s;display:flex;flex-direction:column}
+.sheet.in{transform:none;visibility:visible}
+.sheet header{padding:16px 18px 12px;display:flex;gap:10px;align-items:flex-start}
+.sheet header div{flex:1}.sheet h3{font-size:15px;font-weight:600;margin:0;line-height:1.35}.sheet header p{margin:2px 0 0;color:var(--sec);font-size:12px}
+.steps{flex:1;overflow:auto;list-style:none;margin:0;padding:4px 18px 14px}
+.steps li{padding:4px 0;color:var(--sec);overflow-wrap:anywhere}
+.steps li:last-child,.steps li.say{color:var(--ink)}
+.steps li.say{margin:6px 0;padding:7px 11px;background:var(--fill);border-radius:10px}
+.sheet footer{padding:10px 14px 14px}
+.app .x{width:26px;height:26px;border-radius:50%;background:var(--fill);display:grid;place-items:center}
+.plan h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.25;margin:0 0 4px}
+.plan .st{color:var(--sec);margin:0 0 22px}.plan h4{font-size:14px;font-weight:600;margin:22px 0 6px}.plan p,.plan li{font-size:14px;line-height:1.6;max-width:64ch}.plan p{margin:0}
+.plan ul{list-style:none;margin:0;padding:0}.plan li{display:flex;gap:12px;padding:7px 0;border-top:1px solid var(--line)}.plan li:first-child{border:0}.plan li svg{flex:none;margin-top:4px;color:var(--ter)}.plan li.ok svg{color:var(--ink)}
+
+.side{position:relative}.app .repo{display:flex;align-items:center;gap:6px;width:100%;padding:5px 8px;border-radius:7px;margin-bottom:8px}.repo:hover{background:var(--fill)}.repo small{margin-left:auto;font-weight:400;font-size:12px;color:var(--need)}
+.menu{position:absolute;left:10px;top:46px;width:236px;background:var(--raise);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:5px;z-index:20}
+.app .menu button{display:flex;width:100%;padding:6px 9px;border-radius:8px;gap:8px}.menu button:hover{background:var(--fill)}.menu button i{margin-left:auto;font-style:normal}.menu hr{border:0;border-top:1px solid var(--line);margin:5px 9px}.menu p{margin:0;padding:5px 9px;color:var(--sec);font-size:12px}
+.scroll{overflow:auto;flex:1;min-height:0;margin:0 -10px;padding:0 10px}
+.top{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}.top h1{flex:1 1 200px}.top .acts{padding-top:2px}
+.plan h5{font-size:14px;font-weight:600;margin:20px 0 5px}.app .plan .more{display:flex;gap:8px;align-items:center;margin:26px 0 0;padding:9px 0;width:100%;border-top:1px solid var(--line);font-weight:500}.more svg{color:var(--ter);transition:transform .25s}.more[aria-expanded=true] svg{transform:rotate(90deg)}
+.plan li>span{flex:1}.app .plan .c{color:var(--sec);font-size:12px;white-space:nowrap;align-self:center;padding:1px 7px;border-radius:7px}.plan .c.none{opacity:0}.plan li:hover .c,.plan .c:focus-visible{opacity:1}.plan .c:hover{background:var(--fill)}
+.box{border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin:0 0 20px}.box>p{margin:0 0 10px!important}.box textarea,.box input{width:100%;font:inherit;color:inherit;background:var(--fill);border:0;border-radius:9px;padding:8px 11px;margin:0 0 10px;resize:vertical;outline-offset:1px}
+.box .stop{color:var(--need)}.opts{display:flex;flex-direction:column;gap:6px;margin-bottom:9px}.app .opts button{padding:8px 11px;border-radius:9px;background:var(--fill);width:100%}.opts button:hover{filter:brightness(.95)}.opts small{color:var(--sec);margin-left:6px}
+.app .link{color:var(--sec);text-decoration:underline;text-underline-offset:3px}
+.th{padding:12px 0;border-top:1px solid var(--line)}.th:first-child{border:0;padding-top:2px}.th q{display:block;quotes:none;color:var(--sec);font-size:12px;margin-bottom:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.th p{margin:0 0 8px}.th p b{font-weight:600;display:block}.th .open{color:var(--need);font-size:12px}
+.steps.disc{padding-top:0}
+.who{display:flex;gap:4px;margin:0 0 8px}.app .who button,.app .seg button{padding:3px 10px;border-radius:7px;color:var(--sec)}.app .who button[aria-pressed=true],.app .seg button[aria-pressed=true]{background:var(--fill);color:var(--ink);font-weight:500}
+.act{margin:0 0 10px;padding:0 6px;color:var(--sec)}.app .act>button{display:flex;gap:9px;align-items:center;width:100%}.act svg{flex:none;color:var(--ink)}.act ul,.did ul{list-style:none;margin:5px 0 0;padding:0 0 0 25px}.act time{margin-left:auto;font-variant-numeric:tabular-nums}
+.did{margin:-13px 0 20px;color:var(--sec);font-size:12px}.did ul{padding:0}.did summary{cursor:pointer;width:fit-content}
+.set{display:flex;gap:14px;align-items:center;padding:11px 0;border-top:1px solid var(--line);flex-wrap:wrap}.set div:first-child{flex:1 1 190px}.set small{display:block;color:var(--sec);font-size:12px}.seg{display:flex;gap:2px}.set input{width:92px;font:inherit;color:inherit;background:var(--fill);border:0;border-radius:8px;padding:5px 10px;text-align:right}.set input::placeholder{color:var(--sec)}
+.start{display:grid;place-items:center;height:100%;text-align:center}.start h1{font-size:22px;font-weight:600;letter-spacing:-.015em;margin:14px 0 6px}.start p{color:var(--sec);margin:0 auto 18px;max-width:40ch;font-size:14px}
+.app.first{grid-template-columns:1fr}.first .side,.first .dock,.app.set-on .dock{display:none}
+.ctl select{font:inherit;color:inherit;background:var(--card,#222);border:1px solid var(--border,#8884);border-radius:8px;padding:4px 8px}
+[hidden]{display:none!important}
+.ctl{margin-top:12px;display:flex;flex-wrap:wrap;gap:7px;align-items:center;color:var(--foreground,#888)}
+.ctl button{font:inherit;color:inherit;border:1px solid var(--border,#8884);background:none;border-radius:8px;padding:4px 11px;cursor:pointer}
+.ctl button[aria-pressed=true]{background:var(--foreground,#ddd);color:var(--background,#111)}
+.ctl button:focus-visible{outline:2px solid currentColor;outline-offset:2px}.ctl em{flex:1}
+@media(max-width:560px){.app{grid-template-columns:1fr}.side{display:none}.talk{padding:20px 16px 10px}.dock{padding:0 12px 14px}}
+@media(prefers-reduced-motion:reduce){.app *{animation:none!important;transition:none!important}}
+</style></head><body>
+<div class="app" id="app">
+ <nav class="side" aria-label="Plans"><button class="repo" id="repo" aria-haspopup="true" aria-expanded="false"><span id="rname">BeforeCode</span><svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="var(--ter)" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 3l3 3 3-3"/></svg><small id="off"></small></button><div class="menu" id="menu" hidden></div><div class="scroll" id="nav"></div></nav>
+ <main class="main">
+  <div class="talk" id="talk"><div id="home" role="log"></div><div id="plan" class="plan" hidden></div></div>
+  <div class="dock"><div>
+   <section class="crew gone" id="crew" aria-label="Crewmates"><button class="crewhead" id="fold"><b id="ct"></b><span id="cs"></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8l4-4 4 4"/></svg></button><div class="mapbox" id="mb"><div class="map" id="map"></div></div></section>
+   <div class="act" id="act" hidden></div><form class="input" id="f"><input id="msg" aria-label="Message to the First mate" placeholder="Tell the First mate what you want"><button class="send" aria-label="Send"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M6.500 11.500v-10M2.500 5.500l4-4 4 4"/></svg></button></form>
+  </div></div>
+ </main>
+ <aside class="sheet" id="sheet" aria-label="Crewmate"><header><div><h3 id="sh"></h3><p id="sm"></p></div><button class="btn" id="halt">Stop</button><button class="x" id="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.600" stroke-linecap="round"><path d="M1.500 1.500l7 7M8.500 1.500l-7 7"/></svg></button></header><ul class="steps" id="steps"></ul><footer><form class="input" id="sf"><input id="smsg" aria-label="Message to this crewmate" placeholder="Say something to this crewmate"><button class="send" aria-label="Send"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M6.500 11.500v-10M2.500 5.500l4-4 4 4"/></svg></button></form></footer></aside>
+ <aside class="sheet" id="disc" aria-label="Discussion"><header><div><h3>Discussion</h3><p id="dn"></p></div><button class="x" id="dx" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.600" stroke-linecap="round"><path d="M1.500 1.500l7 7M8.500 1.500l-7 7"/></svg></button></header><div class="steps disc" id="ths"></div><footer><div class="who" id="who"></div><form class="input" id="df"><input id="dmsg" aria-label="Message"><button class="send" aria-label="Send"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M6.500 11.500v-10M2.500 5.500l4-4 4 4"/></svg></button></form></footer></aside>
+</div>
+<div class="ctl" lang="sk"><button data-th="light">Svetlý</button><button data-th="dark">Tmavý</button><select id="scr" aria-label="Obrazovka"><option value="home">Rozhovor</option><option value="pdf">Rozpracovaný plán</option><option value="notif">Schválenie plánu kolegyne</option><option value="disc">Diskusia</option><option value="req">Otázky Grillu</option><option value="mem">Odoslanie konceptu</option><option value="act">First mate pracuje</option><option value="settings">Nastavenia</option><option value="offline">Bez internetu</option><option value="first">Prvé spustenie</option></select><em></em><button id="add">Pridaj crewmata</button><button id="stk">Nech uviazne</button><button id="fin">Nech skončí</button><button id="pp">Pauza</button><button id="again">Od začiatku</button></div>
+<script>
+const $=i=>document.getElementById(i),app=$('app');
+const PLAN=[['PDF layout',[],0],['Export command',[1],0],['Tables and code',[1],1],['App button',[2],0],['Guide',[3,4],0]];
+const STEP=['Reads pdf.go','Runs go test','Edits pdf.go','Searches PageBreak','Runs git diff','Edits export.go','Reads design.md','Runs go build','Writes pdf_test.go','Runs git commit'];
+const AC=['A plan exports to one PDF file with its Intent and its criteria.','Tables and code keep their form across pages.','bfc export --pdf writes the file and prints its path.','The app offers the export on an open plan.','The guide shows the command and the button.'];
+let T,fired,tasks,playing=true,auto,sel,folds={home:true},view='',asked,travel=[],drawn=new Set();
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const D={wait:'<circle cx="12" cy="12" r="3.500" fill="var(--ter)"/>',
+work:'<circle cx="12" cy="12" r="10" fill="var(--raise)" stroke="var(--line)" stroke-width="2"/><path class="arc" d="M12 2a10 10 0 0 1 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="3.500" fill="currentColor"/>',
+quiet:'<circle cx="12" cy="12" r="10" fill="var(--raise)" stroke="var(--ter)" stroke-width="2" stroke-dasharray="1.500 4" stroke-linecap="round"/><circle cx="12" cy="12" r="3.500" fill="var(--ter)"/>',
+stuck:'<circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M12 6.800v6M12 16.800v.1" stroke="var(--raise)" stroke-width="2.200" stroke-linecap="round"/>',
+done:'<circle cx="12" cy="12" r="10" fill="var(--raise)" stroke="var(--ter)" stroke-width="1.500"/><path d="M8 12.300l2.800 2.800 5.200-5.800" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/>',
+fm:'<circle cx="12" cy="12" r="12" fill="currentColor"/><circle cx="8.500" cy="12" r="1.700" fill="var(--raise)"/><circle cx="15.500" cy="12" r="1.700" fill="var(--raise)"/>'};
+const svg=k=>`<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">${D[k]}</svg>`;
+const say=(c,x)=>{const e=el('p',c,x);$('home').append(e);bottom()};const bottom=()=>{if(view==='home')$('talk').scrollTop=1e6};
+const depth=t=>t.after.length?1+Math.max(...t.after.map(n=>depth(tasks[n-1]))):0;
+function mk(name,after,lane){tasks.push({n:tasks.length+1,name,after,lane,st:'wait',log:[],next:0,born:0})}
+function reset(){T=0;fired=0;auto=true;playing=true;sel=null;asked=null;travel=[];tasks=[];drawn=new Set();PLAN.forEach(p=>mk(...p));$('home').textContent='';$('map').textContent='';P=seed();offline=false;disc=null;stopAct();act=null;$('act').hidden=true;send();$('scr').value='home';go('home');
+ say('you','The PDF export plan is good. Approve it and build it.');say('fm','Approved. A crewmate starts with the layout; the other four Tasks follow by themselves.');ui()}
+const dead=t=>t.st==='done',live=()=>tasks.filter(t=>['work','quiet','stuck'].includes(t.st));
+function spawn(n){const t=tasks[n-1];t.st='work';t.born=T;t.next=T+.9;travel.push({t,k:0,d:1});ui()}
+function set(n,st){const t=tasks[n-1];if(!t||t.st==='wait'||t.st==='done')return;t.st=st;if(st==='done'){t.log.push(['Done. Reported to the First mate.']);travel.push({t,k:0,d:-1})}if(st==='work')t.next=T+.6;ui()}
+function ask(n){const t=tasks[n-1];if(asked||!t)return;set(n,'stuck');t.log.push(['Asks: which font may the PDF use?',1]);const b=el('div','ask');b.append(el('p','',`The crewmate on “${t.name}” needs a decision. The test computer has no fonts. Which one should the PDF use?`));const a=el('div','acts');
+ [['Bundle one with bfc','p'],['Use the system font','']].forEach(([x,c])=>{const k=el('button','btn '+c,x);k.onclick=()=>answer(x);a.append(k)});b.append(a);$('home').append(b);asked={t,b,at:T};bottom();ui()}
+function answer(x){if(!asked)return;const{t,b}=asked;b.remove();asked=null;say('you',x+'.');t.log.push(['First mate: '+x+'.',1]);travel.push({t,k:0,d:1});set(t.n,'work')}
+const S=[[1,()=>spawn(1)],[8,()=>set(1,'done')],[9,()=>spawn(2)],[9.5,()=>spawn(3)],[15,()=>ask(3)],[24,()=>answer('Bundle one with bfc')],[26,()=>set(2,'done')],[27,()=>spawn(4)],[31,()=>set(4,'quiet')],[35,()=>set(3,'done')],[36,()=>set(4,'work')],[41,()=>set(4,'done')],[42,()=>spawn(5)],[48,()=>set(5,'done')],[49.5,finish]];
+function finish(){P.pdf.state='merge';say('fm','The PDF export is ready. All five Tasks are done and the review found nothing that blocks it.');const p=el('div','pr'),d=el('div','','Pull request #341');d.append(el('small','','5 of 5 criteria have proof'));p.append(d,el('button','btn p','Review and merge'));$('home').append(p);bottom();ui()}
+function word(t){const w=t.after.filter(n=>!dead(tasks[n-1]));return{wait:w.length?'Waits':'Next',work:(t.log.filter(l=>!l[1]).at(-1)||['Starting'])[0],quiet:'Quiet for 20 min',stuck:'Needs you',done:'Done'}[t.st]}
+
+const chev='<svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1.500l3 3-3 3"/></svg>';
+const seed=()=>({
+pdf:{name:'PDF export',by:'You',state:'work',why:'People who approve a plan do not all have bfc. They need the plan as one file they can open and print.',crit:AC,how:'A Go library writes the file, so nothing has to be installed. The layout comes first, because the command and the button both use it.',tasks:PLAN.map(p=>p[0]),th:[{ref:1,m:[['Jana Nováková','Does a long table repeat its header on the next page?'],['You','Yes. It breaks between rows.']]}]},
+notif:{name:'System notifications',by:'Jana Nováková',state:'review',why:'A plan can wait for an approval for hours, because nobody looks at the app all day.',crit:['A plan that starts to wait for you sends one notification.','A click opens the plan.','Nothing is sent while the window has the focus.'],how:'The app compares each answer of bfc work with the last one and notifies about what is new.',tasks:['Notice what is new','Send and open','Setting to turn it off'],th:[{ref:2,open:true,m:[['Jana Nováková','Should a plan that is ready to merge notify you too?']]}]},
+req:{name:'Request changes',by:'You',state:'grill',why:'A reviewer who does not agree with a plan can only comment in the app. The gate itself needs a terminal.',crit:['A reviewer sends a plan back from the app with a reason.'],th:[],q:[['Does the author have to answer the reason before a new review?',['No, the reason stays as a comment','Yes, as an open question']],['Who may send a plan back?',['Everyone who may approve it','Only the first reviewer']],['What happens to approvals that were already given?',['They end, a new review starts','They stay']]],a:[]},
+mem:{name:'Check agent memory',by:'You',state:'ready',why:'Notes that agents keep go out of date, and nobody notices until an agent follows a wrong one.',crit:['CI names each note that points to a missing file.','The check takes under 10 seconds.'],how:'A small Go test reads the notes and resolves each path.',tasks:['Read the notes','Report in CI'],th:[]},
+codex:{name:'Rules for Codex',by:'You',state:'draft',why:'Codex does not know how to work with plans.',crit:['Codex reads the plan before it writes code.'],th:[]},
+theme:{name:'Settled colors',by:'You',state:'done',why:'The app and the terminal looked like two products.',crit:['Both take their colors from one list.'],th:[]}});
+let P=seed(),disc=null,ref=null,to='Comment',more=false,approving=false,offline=false,act=null,cfg={eff:'Medium',mine:false,limit:'',look:'System'};
+const GROUPS=[['Working',p=>p.state==='work'],['Waits for you',p=>['review','grill','ready','merge'].includes(p.state)],['Waits for others',p=>['sent','approved'].includes(p.state)],['Drafts',p=>['draft','writing'].includes(p.state)],['Done',p=>p.state==='done']];
+const openQ=p=>p.th.filter(t=>t.open).length;
+function nav(){const N=$('nav');N.textContent='';const row=(k,n,i,need)=>{const b=el('button','nav');b.dataset.k=k;b.append(el('span','',n));if(i)b.append(el('i',need?'need':'',i));b.setAttribute('aria-current',view===k);b.onclick=()=>go(k);N.append(b)};
+ row('home','First mate',asked?'1':'',true);for(const[g,f]of GROUPS){const e=Object.entries(P).filter(([,p])=>f(p));if(!e.length)continue;N.append(el('h2','',g));for(const[k,p]of e)row(k,p.name,k==='pdf'&&p.state==='work'?`${tasks.filter(dead).length}/${tasks.length}`:p.state==='grill'?String(p.q.length-p.a.length):'',p.state==='grill')}
+ $('off').textContent=offline?'Offline':''}
+function go(v){const same=view===v;view=v;if(!same){approving=false;more=false;disc=null;sel=null}app.classList.toggle('first',v==='first');app.classList.toggle("set-on",v==="settings");$('home').hidden=v!=='home';$('plan').hidden=v==='home';$('menu').hidden=true;if(tasks.length&&tasks[0].el)ui();page();$('talk').scrollTop=v==='home'?1e6:0;$('msg').placeholder=P[v]?'Ask the First mate about this plan':'Tell the First mate what you want'}
+function btn(x,c,f){const b=el('button','btn '+(c||''),x);b.onclick=f;return b}
+function page(){nav();if(view==='home')return;const V=$('plan');if(V.contains(document.activeElement)&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;V.textContent='';V.className='plan';
+ if(view==='settings')return settings(V);if(view==='first'){V.className='start';V.innerHTML=svg('fm').replace(/="24" height="24"/,'="40" height="40"');const d=el('div');d.append(V.firstChild,el('h1','','Open a repository to begin'),el('p','','BeforeCode keeps its plans inside the repository..'),btn('Open repository…','p',()=>{app.classList.remove('first');$('scr').value='home';go('home')}));V.append(d);return}
+ const p=P[view],n=tasks.slice(0,5).filter(dead).length,top=el('div','top'),A=el('div','acts');top.append(el('h1','',p.name),A);V.append(top);
+ const talkN=p.th.reduce((a,t)=>a+t.m.length,0);A.append(btn(talkN?`Discussion, ${talkN}`:'Discussion','',()=>{disc=p;ref=null;sel=null;ui()}));
+ const st={work:n===5?'Done, waits for your merge':`Your plan, ${n} of 5 Tasks done`,review:'By Jana Nováková, waits for your approval',grill:'Your draft, the First mate has questions',writing:'Your draft, the First mate writes the plan',ready:'Your draft, ready to send',sent:'Your plan, waits for approval by Jana Nováková',approved:'By Jana Nováková, you approved it just now',draft:'Your draft',done:'Your plan, merged 3 days ago',merge:'Waits for your merge'}[p.state];V.append(el('p','st',st));
+ if(p.state==='review'){if(!approving)A.append(btn('Approve','p',()=>{approving=true;page();V.querySelector('textarea')?.focus()}));else{const b=el('div','box');
+  if(openQ(p)){b.append(el('p','stop','This plan cannot be approved yet: one question is not answered.'),btn('Open the question','p',()=>{disc=p;ref=2;ui()}),' ',btn('Cancel','',()=>{approving=false;page()}))}
+  else{const t=el('textarea');t.rows=2;t.placeholder='Note for Jana (optional)';t.setAttribute('aria-label','Note for Jana');const a=el('div','acts');a.append(btn('Approve this plan','p',()=>{t.blur();p.state='approved';approving=false;page()}),btn('Cancel','',()=>{t.blur();approving=false;page()}));b.append(el('p','','You approve this exact version. Any later edit needs a new approval.'),t,a)}V.append(b)}}
+ if(p.state==='ready')A.append(btn('Send for approval','p',()=>{p.state='sent';page()}));
+ if(p.state==='grill'){const i=p.a.length,q=p.q[i],b=el('div','box'),o=el('div','opts');b.append(el('p','',q[0]));const next=x=>{p.a.push(x);if(p.a.length===p.q.length){p.state='writing';setTimeout(()=>{if(P.req===p&&p.state==='writing'){p.state='ready';p.how='The app calls the same command as the terminal and shows its refusal.';p.tasks=['Send back with a reason','Show it to the author'];page()}},3500)}page()};
+  q[1].forEach((x,j)=>{const k=el('button','',x);if(!j)k.append(el('small','','Recommended'));k.onclick=()=>next(x);o.append(k)});const own=el('input');own.placeholder='Or write your own answer';own.setAttribute('aria-label','Your own answer');own.onkeydown=e=>{if(e.key==='Enter'&&own.value.trim()){const x=own.value.trim();own.blur();next(x)}};const sk=el('button','link','Skip');sk.onclick=()=>next('Skipped');const f=el('div','acts');f.append(sk,el('span','',`Question ${i+1} of ${p.q.length}`));f.lastChild.style.cssText='margin-left:auto;color:var(--sec)';b.append(o,own,f);V.append(b)}
+ if(p.a?.length){V.append(el('h4','','What you decided'));const u=el('ul');p.a.forEach((x,i)=>{const l=el('li'),d=el('span','',p.q[i][0]);d.append(Object.assign(el('b','',x),{style:'display:block;font-weight:500'}));l.append(d);u.append(l)});V.append(u)}
+ V.append(el('h4','','Why'),el('p','',p.why),el('h4','','How we know it worked'));const u=el('ul');
+ p.crit.forEach((a,i)=>{const ok=p.state==='done'||view==='pdf'&&dead(tasks[i]),l=el('li',ok?'ok':''),c=p.th.filter(t=>t.ref===i).reduce((q,t)=>q+t.m.length,0);l.innerHTML=`<svg width="15" height="15" viewBox="0 0 24 24">${ok?D.done:D.wait}</svg>`;const k=el('button','c'+(c?'':' none'),c?`${c} comment${c>1?'s':''}`:'Comment');k.onclick=()=>{disc=p;ref=i;sel=null;ui();$('dmsg').focus()};l.append(el('span','',a),k);u.append(l)});V.append(u);
+ if(p.how){const m=el('button','more');m.innerHTML=chev;m.append('The plan the agents follow');m.setAttribute('aria-expanded',more);m.onclick=()=>{more=!more;page()};V.append(m);if(more){V.append(el('h5','','Approach'),el('p','',p.how),el('h5','','Tasks'));const o=el('ul');p.tasks.forEach((t,i)=>{const l=el('li');l.append(el('span','',`T-${i+1}  ${t}`));o.append(l)});V.append(o)}}}
+function settings(V){V.append(el('h1','','Settings'),el('p','st','For this repository'));const set=(n,d,c)=>{const e=el('div','set'),x=el('div','',n);x.append(el('small','',d));e.append(x,c);V.append(e);return x},seg=(o,cur,f)=>{const e=el('div','seg');o.forEach(x=>{const b=el('button','',x);b.setAttribute('aria-pressed',x===cur);b.onclick=()=>f(x);e.append(b)});return e};
+ set('Appearance','Only you',seg(['System','Light','Dark'],cfg.look,x=>{cfg.look=x;app.dataset.t=x==='System'?sysT():x.toLowerCase();ui();page()}));
+ V.append(el('h4','','First mate'));const e=set('Effort',cfg.mine?'Only you. ':'Set by the team',seg(['Low','Medium','High'],cfg.eff,x=>{cfg.eff=x;cfg.mine=true;page()}));if(cfg.mine){const b=el('button','link',"Back to the team's");b.onclick=()=>{cfg.mine=false;cfg.eff='Medium';page()};e.querySelector('small').append(b)}
+ V.append(el('h4','','Crewmates'));const l=el('input');l.placeholder='No limit';l.value=cfg.limit;l.inputMode='decimal';l.setAttribute('aria-label','Cost limit in dollars');l.onchange=()=>{const n=parseFloat(l.value.replace(/[$,]/g,m=>m===','?'.':''));cfg.limit=n>0?'$'+n.toFixed(2):'';l.value=cfg.limit};set('Cost limit for one crewmate','Only you. At API list prices. A crewmate that reaches it stops and keeps its work.',l);
+ set('Effort','Medium, set by the team. A change needs a pull request.',btn('Propose a change','',e=>{e.target.textContent='A plan is prepared';e.target.disabled=true}));
+ V.append(el('h4','','Cost in the last 30 days'));for(const[a,b]of[['Crewmates','$18.40'],['First mate','$6.10'],['Reviews','$4.75']]){const d=el('div','set');d.append(el('div','',a),el('span','',b));V.append(d)}}
+function discuss(){$('disc').classList.toggle('in',!!disc);if(!disc)return;const p=disc;$('dn').textContent=p.name;const B=$('ths');B.textContent='';const L=p.th;if(!L.length)B.append(el('p','','Nobody has commented yet.'));
+ L.forEach(t=>{const e=el('div','th');e.append(el('q','',t.ref==null?'The whole plan':p.crit[t.ref]));t.m.forEach(([w,x])=>{const q=el('p');q.append(el('b','',w),x);e.append(q)});if(t.open)e.append(el('span','open','Waits for your answer'));B.append(e)});B.scrollTop=1e6;
+ const ans=L.find(t=>t.open&&(ref==null||t.ref===ref)),W=$('who');W.textContent='';W.hidden=!!ans;['Comment','Ask Claude','Ask Jana'].forEach(x=>{const b=el('button','',x);b.setAttribute('aria-pressed',x===to);b.onclick=()=>{to=x;discuss();$('dmsg').focus()};W.append(b)});
+ $('dmsg').placeholder=ans?'Answer Jana':ref!=null?'About “'+p.crit[ref].slice(0,28)+'…”':'About the whole plan'}
+$('df').onsubmit=e=>{e.preventDefault();const x=$('dmsg').value.trim(),p=disc;if(!x)return;$('dmsg').value='';const a=p.th.find(t=>t.open&&(ref==null||t.ref===ref));if(a){a.m.push(['You',x]);a.open=false;ref=null}else{let t=p.th.find(t=>t.ref===ref);if(!t)p.th.push(t={ref,m:[]});t.m.push(['You',x]);if(to==='Ask Claude'){const m=['Claude','Reads the plan and the code…'];t.m.push(m);setTimeout(()=>{m[1]='The plan covers this. Task T-1 does it, and its test would fail without it.';if(disc===p)discuss();page()},2200)}}discuss();page()};
+$('dx').onclick=()=>{disc=null;ui()};
+const sysT=()=>matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+function menu(){const M=$('menu');M.textContent='';['BeforeCode','web-shop','notes'].forEach(n=>{const b=el('button','',n);if(n===$('rname').textContent)b.append(el('i','','✓'));b.onclick=()=>{$('rname').textContent=n;M.hidden=true;$('repo').setAttribute('aria-expanded',false)};M.append(b)});const o=el('button','','Open repository…');o.onclick=()=>M.hidden=true;const c=el('button','','Settings');c.onclick=()=>go('settings');M.append(o,el('hr'),c,el('hr'),el('p','',offline?'Offline since 14:02. What you write is kept and sent when the connection is back.':'Synced just now. bfc 0.11.0'))}
+$('repo').onclick=()=>{menu();$('menu').hidden=!$('menu').hidden;$('repo').setAttribute('aria-expanded',!$('menu').hidden)};
+document.addEventListener('click',e=>{if(!e.target.closest('#menu,#repo'))$('menu').hidden=true});
+const ASTEPS=['Reads the plan PDF export','Reads internal/export/pdf.go','Searches for “header” in internal/export','Runs git log'];
+function work(x){go('home');say('you',x);stopAct();act={i:0,at:Date.now(),open:act?.open};act.t=setInterval(()=>{if(++act.i>=ASTEPS.length)return endAct(true);showAct()},1700);act.c=setInterval(showAct,1000);showAct()}
+function stopAct(){if(act){clearInterval(act.t);clearInterval(act.c)}}
+function endAct(ok){stopAct();const n=Math.min(act.i,ASTEPS.length-1)+(ok?0:1);act=null;$('act').hidden=true;send();say('fm',ok?'A table that fits on one page stays together. A longer one breaks between rows and repeats its header. The crewmate on “Tables and code” builds this now.':'Stopped.');const d=el('details','did');d.append(el('summary','',`${ok?ASTEPS.length:n} steps`));const u=el('ul');ASTEPS.slice(0,ok?ASTEPS.length:n).forEach(z=>u.append(el('li','',z)));d.append(u);$('home').append(d);bottom()}
+function showAct(){const A=$('act');A.hidden=false;A.textContent='';const b=el('button');b.setAttribute('aria-expanded',!!act.open);b.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--line)" stroke-width="2.500"/><path class="arc" d="M12 2a10 10 0 0 1 10 10" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round"/></svg>';b.append(el('span','',ASTEPS[act.i]),el('time','',Math.round((Date.now()-act.at)/1000)+' s'));b.onclick=()=>{act.open=!act.open;showAct()};A.append(b);if(act.open&&act.i){const u=el('ul');ASTEPS.slice(0,act.i).forEach(z=>u.append(el('li','',z)));A.append(u)}send()}
+const up=$('f').querySelector('.send').innerHTML;function send(){const b=$('f').querySelector('.send');b.innerHTML=act?'<svg width="10" height="10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg>':up;b.setAttribute('aria-label',act?'Stop the First mate':'Send')}
+$('scr').onchange=e=>{const x=e.target.value;offline=x==='offline';if(x==='act')work('What happens to a table that does not fit on a page?');else if(x==='offline'){go('home');menu();$('menu').hidden=false}else if(x==='disc'){go('notif');disc=P.notif;ref=2;ui()}else go(x);nav()};
+let G={};
+function layout(){const w=$('map').clientWidth||(folds.w||446),dm=Math.max(...tasks.map(depth)),fw=80,cw=(w-fw)/(dm+1),many=Math.max(...tasks.map(t=>t.lane))>3,lh=many?58:88;folds.w=w;G={fw,cw,lh,many};tasks.forEach(t=>{t.x=fw+cw*depth(t);t.y=t.lane*lh});return(Math.max(...tasks.map(t=>t.lane))+1)*lh}
+function wire(a,b){const x1=a.x+24,y1=a.y+12,x2=b.x+(b.st==='wait'?7:0),y2=b.y+12,r=9;if(y1===y2)return`M${x1} ${y1}H${x2}`;const m=b.x-13,s=y2>y1?1:-1;return`M${x1} ${y1}H${m-r}Q${m} ${y1} ${m} ${y1+s*r}V${y2-s*r}Q${m} ${y2} ${m+r} ${y2}H${x2}`}
+function edges(){const f={x:0,y:0,st:'fm'};return tasks.flatMap(t=>(t.after.length?t.after.map(n=>tasks[n-1]):[f]).map(a=>({a,t,id:(a.n||0)+'-'+t.n})))}
+function ui(){
+ const open=!!folds[view],L=live(),d=tasks.filter(dead).length,h=layout(),M=$('map'),C=$('crew');
+ nav();
+ C.classList.toggle('gone',!L.length&&(d===0||d===tasks.length));C.classList.toggle('open',open);C.style.height=(open?38+Math.min(h,262)+16:40)+'px';$('fold').setAttribute('aria-expanded',open);
+ $('ct').textContent=L.length?`${L.length} crewmate${L.length>1?'s':''} at work`:'Next crewmate starts';$('cs').textContent=open?'PDF export':L.map(t=>t.name).join(', ');$('mb').hidden=!open;M.style.height=h+'px';
+ if(!M.firstChild){M.innerHTML='<svg class="wires"><g></g></svg>';const f=el('button','node');f.disabled=true;f.innerHTML=`<span class="dot">${svg('fm')}</span><b>First mate</b>`;f.style.cssText='left:0;top:0;width:68px';M.append(f)}
+ const g=M.querySelector('g');g.textContent='';for(const e of edges()){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',wire(e.a,e.t));p.setAttribute('pathLength',1);const s=e.t.st;p.setAttribute('class',s==='done'?'past':s==='wait'?'':'on');if(s!=='wait'&&!drawn.has(e.id)){drawn.add(e.id);p.classList.add('draw')}g.append(p);e.t.path=p}
+ for(const t of tasks){if(!t.el){t.el=el('button','node');t.el.innerHTML='<span class="dot"></span><b></b><small></small>';t.el.onclick=()=>{sel=t;disc=null;ui();$('x').focus()};M.append(t.el)}
+  const n=t.el;if(n.dataset.st!==t.st){n.dataset.st=t.st;n.className='node '+t.st;n.firstChild.innerHTML=svg(t.st);n.disabled=t.st==='wait'}
+  n.style.cssText=`left:${t.x}px;top:${t.y}px;width:${G.cw-(depth(t)===Math.max(...tasks.map(depth))?0:24)}px`;n.children[1].textContent=t.name;n.children[2].textContent=word(t);n.children[2].hidden=G.many}
+ document.querySelectorAll('[data-th]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===app.dataset.t));$('pp').textContent=playing?'Pauza':'Pokračuj';app.classList.toggle('paused',!playing);
+ if(view==='pdf')page();sheet();discuss()}
+function sheet(){$('sheet').classList.toggle('in',!!sel);if(!sel)return;$('sh').textContent=sel.name;$('sm').textContent=`Crewmate on T-${sel.n} with Sonnet 5.6. ${{work:'Working',quiet:'Quiet for 20 minutes, still running',stuck:'Waits for a decision',done:'Done'}[sel.st]}.`;$('halt').hidden=!['work','quiet'].includes(sel.st);$('sf').hidden=dead(sel);
+ const u=$('steps');u.textContent='';sel.log.forEach(l=>u.append(el('li',l[1]?'say':'',l[0])));if(!sel.log.length)u.append(el('li','','Starting'));u.scrollTop=1e6}
+function tick(d,dt){T+=d;while(auto&&fired<S.length&&T>=S[fired][0])S[fired++][1]();
+ for(const t of tasks)if(t.st==='work'&&d&&T>=t.next){t.next=T+1.4+Math.random()*1.4;t.log.push([STEP[(t.log.length*3+t.n)%STEP.length]]);t.el.children[2].textContent=word(t);if(sel===t)sheet()}
+ travel=travel.filter(p=>(p.k+=dt*1.5)<1);const g=document.querySelector('.wires');if(!g)return;g.querySelectorAll('circle').forEach(c=>c.remove());for(const p of travel){if(!p.t.path)continue;const n=p.t.path.getTotalLength(),q=p.t.path.getPointAtLength(n*(p.d>0?p.k:1-p.k)),c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',q.x);c.setAttribute('cy',q.y);c.setAttribute('r',3.5);g.append(c)}}
+let last=0;function frame(n){const dt=Math.min(.05,(n-last)/1000||0);last=n;tick(playing?dt:0,dt);requestAnimationFrame(frame)}
+$('fold').onclick=()=>{folds[view]=!folds[view];ui()};$('x').onclick=()=>{sel=null;ui()};addEventListener('keydown',e=>{if(e.key==='Escape'){sel=null;disc=null;$('menu').hidden=true;ui()}});
+$('halt').onclick=()=>{sel.log.push(['You stopped this crewmate. Its work is kept.',1]);auto=false;sel.st='quiet';ui()};
+$('sf').onsubmit=e=>{e.preventDefault();const x=$('smsg').value.trim();if(!x)return;$('smsg').value='';sel.log.push(['You: '+x,1]);if(asked&&asked.t===sel){asked.b.remove();asked=null}sel.st='work';sel.next=T+1;ui()};
+$('f').onsubmit=e=>{e.preventDefault();if(act)return endAct(false);const x=$('msg').value.trim();if(!x)return;$('msg').value='';work(x)};
+document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{app.dataset.t=b.dataset.th;cfg.look=b.textContent==='Tmavý'?'Dark':'Light';ui();if(view==='settings')page()});
+const hand=f=>{auto=false;playing=true;f();ui()};
+$('add').onclick=()=>hand(()=>{const w=tasks.find(t=>t.st==='wait'&&t.after.every(n=>dead(tasks[n-1])));if(w)return spawn(w.n);if(tasks.length<11){mk('Extra Task '+(tasks.length+1),[],Math.max(...tasks.map(t=>t.lane))+1);ui();spawn(tasks.length)}});
+$('stk').onclick=()=>hand(()=>{go('home');const t=live().filter(t=>t.st!=='stuck').at(-1);if(t)ask(t.n)});
+$('fin').onclick=()=>hand(()=>{const t=live().filter(t=>t.st!=='stuck')[0];if(t)set(t.n,'done')});
+$('pp').onclick=()=>{playing=!playing;ui()};$('again').onclick=reset;
+app.dataset.t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+new ResizeObserver(()=>ui()).observe($('talk'));reset();requestAnimationFrame(frame);
+/*TEST*/
+</script></body></html>
