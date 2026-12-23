@@ -42,25 +42,19 @@ type Line struct {
 // command is a plain bfc command and it is certain where the text ends.
 // Otherwise its lines are read as commands, because a shell may run them.
 func Parse(command string) Line {
-	l, heredoc := parse(command, false)
-	// Where the text can be read in two ways, the commands of both are judged.
-	// A # may start a comment, whose quotes hide nothing from the shell, or
-	// stand in ${line%% #*}, where it is text. Git Bash drops a carriage
-	// return and other shells take it for a letter.
-	if strings.Contains(command, "#") {
-		l.add(parse(command, true))
-	}
+	l, heredoc := readings(command)
 	if strings.Contains(command, "\r") {
-		dropped := strings.ReplaceAll(command, "\r", "")
-		l.add(parse(dropped, false))
-		l.add(parse(dropped, true))
+		// Git Bash drops a carriage return and other shells take it for a
+		// letter, so both texts are judged.
+		dropped, _ := readings(strings.ReplaceAll(command, "\r", ""))
+		l.add(dropped)
 		l.Dynamic = true
 	}
 	if !heredoc {
 		return l
 	}
 	if rest, ok := withoutHeredocs(command); ok {
-		if data, _ := parse(rest, false); !data.Dynamic && data.onlyBfc() {
+		if data, _, _ := parse(rest); !data.Dynamic && data.onlyBfc() {
 			return data
 		}
 	}
@@ -68,40 +62,89 @@ func Parse(command string) Line {
 	return l
 }
 
-// add adds what another reading of the same text has.
-func (l *Line) add(r Line, _ bool) {
+// readings parses command in every way that a # in it can be read: it starts
+// a comment, or it is text, as in ${line%% #*}. The shell starts a comment only
+// outside quotes, so the line after one starts afresh. The rest from each such
+// line is therefore judged too, and one of the readings has every command that
+// the shell runs, whatever quotes a comment holds.
+func readings(command string) (l Line, heredoc bool) {
+	rs := []rune(command)
+	l, comments, heredoc := parse(command)
+	seen := map[int]bool{}
+	for len(comments) > 0 {
+		next := comments[0]
+		comments = comments[1:]
+		for next < len(rs) && rs[next] != '\n' {
+			next++
+		}
+		if next == len(rs) || seen[next] {
+			continue
+		}
+		seen[next] = true
+		rest, more, _ := parse(string(rs[next:]))
+		l.add(rest)
+		for _, c := range more {
+			comments = append(comments, next+c)
+		}
+	}
+	return l, heredoc
+}
+
+// add adds the commands of another reading.
+func (l *Line) add(r Line) {
 	l.Dynamic = l.Dynamic || r.Dynamic
 	l.Redirect = l.Redirect || r.Redirect
 	l.written = append(l.written, r.written...)
-	if !slices.EqualFunc(l.Parts, r.Parts, func(a, b Part) bool { return slices.Equal(a.Words, b.Words) }) {
-		l.Parts = append(l.Parts, r.Parts...)
-	}
+	l.Parts = append(l.Parts, r.Parts...)
 }
 
-// parse splits command and reads the lines of a heredoc as commands. With
-// comments it leaves out what a # starts, and says so with Dynamic. heredoc is
-// set when the line has a << outside quotes.
-func parse(command string, comments bool) (l Line, heredoc bool) {
+// parse splits command and reads the lines of a heredoc as commands. comments
+// are the places of each # that may start a comment, which makes the line
+// Dynamic; here it is text. heredoc is set when the line has a << outside
+// quotes.
+func parse(command string) (l Line, comments []int, heredoc bool) {
 	var words []string
 	var word []rune
 	inWord := false
-	target := false // the next word is the file of a redirection
+	target := false        // the next word is the file of a redirection
+	var file bool          // the same, also of one that reads
+	redirected := []bool{} // for each word, whether it belongs to a redirection
 	flushWord := func() {
 		if inWord {
-			words = append(words, string(word))
+			words, redirected = append(words, string(word)), append(redirected, file)
 			if target {
 				l.written = append(l.written, string(word))
 			}
-			target = false
+			target, file = false, false
 		}
 		word, inWord = nil, false
+	}
+	// flushNumber ends the word before a redirection, which may be the number
+	// or the name of its descriptor.
+	flushNumber := func() {
+		file = file || descriptorName.MatchString(string(word))
+		flushWord()
+		file = false
 	}
 	flushPart := func() {
 		flushWord()
 		if len(words) > 0 {
 			l.Parts = append(l.Parts, Part{words})
+			// A redirection may stand before the name of the command, as in
+			// >log git push, which is then judged without it too.
+			if n := slices.IndexFunc(words, func(w string) bool { return !assignment.MatchString(w) }); n >= 0 && redirected[n] {
+				var rest []string
+				for i, w := range words {
+					if !redirected[i] {
+						rest = append(rest, w)
+					}
+				}
+				if len(rest) > 0 {
+					l.Parts = append(l.Parts, Part{rest})
+				}
+			}
 		}
-		words = nil
+		words, redirected = nil, nil
 	}
 	rs := []rune(command)
 	for i := 0; i < len(rs); i++ {
@@ -115,11 +158,10 @@ func parse(command string, comments bool) (l Line, heredoc bool) {
 				}
 				word, inWord = append(word, rs[i]), true
 			}
-		case comments && c == '#' && !inWord && (i == 0 || strings.ContainsRune(" \t\n;&|()", rs[i-1])):
+		case c == '#' && !inWord && (i == 0 || strings.ContainsRune(" \t\n;&|()", rs[i-1])):
 			l.Dynamic = true
-			for i+1 < len(rs) && rs[i+1] != '\n' {
-				i++
-			}
+			comments = append(comments, i)
+			word, inWord = append(word, c), true
 		case c == '\'':
 			inWord = true
 			for i++; i < len(rs) && rs[i] != '\''; i++ {
@@ -141,10 +183,18 @@ func parse(command string, comments bool) (l Line, heredoc bool) {
 					word = append(word, rs[i])
 				}
 			}
-		case c == '$' && i+1 < len(rs) && (rs[i+1] == '\'' || rs[i+1] == '"'):
-			// $'...' (ANSI-C quoting) can spell any character, so the words
-			// it makes cannot be trusted; the quotes still delimit them.
-			l.Dynamic = true
+		case c == '$' && i+1 < len(rs) && rs[i+1] == '\'':
+			// $'...' (ANSI-C quoting) can spell any character, so the word it
+			// makes cannot be trusted. A \' does not end it.
+			l.Dynamic, inWord = true, true
+			for i += 2; i < len(rs) && rs[i] != '\''; i++ {
+				if rs[i] == '\\' && i+1 < len(rs) {
+					i++
+				}
+				word = append(word, rs[i])
+			}
+		case c == '$' && i+1 < len(rs) && rs[i+1] == '"':
+			l.Dynamic = true // the quotes after it still delimit the word
 		case c == '`' || c == '$' && expands(rs, i):
 			l.Dynamic = true
 			word, inWord = append(word, c), true
@@ -171,7 +221,7 @@ func parse(command string, comments bool) (l Line, heredoc bool) {
 			case i+1 < len(rs) && rs[i+1] == '>': // &> and &>>: both outputs to a file
 				l.Redirect = true
 				flushWord()
-				target = true
+				target, file = true, true
 				i++
 			default:
 				flushPart()
@@ -183,13 +233,13 @@ func parse(command string, comments bool) (l Line, heredoc bool) {
 			}
 			// >&2 and 2>&1 duplicate a descriptor; they write no file.
 			if n := descriptor(rs[i+1:]); n > 0 {
-				flushWord()
+				flushNumber()
 				i += n
 				continue
 			}
 			l.Redirect = true
-			flushWord()
-			target = true
+			flushNumber()
+			target, file = true, true
 			for i+1 < len(rs) && (rs[i+1] == '>' || rs[i+1] == '|') {
 				i++
 			}
@@ -205,7 +255,8 @@ func parse(command string, comments bool) (l Line, heredoc bool) {
 				l.Dynamic = true
 				continue
 			}
-			flushWord()
+			flushNumber()
+			file = true
 			for i+1 < len(rs) && rs[i+1] == '<' {
 				heredoc = true
 				i++
@@ -220,15 +271,22 @@ func parse(command string, comments bool) (l Line, heredoc bool) {
 		if first := p.Words[0]; strings.ContainsAny(first, "$`") {
 			l.Dynamic = true
 		}
-		for _, w := range p.Words {
+		for i, w := range p.Words {
 			// git diff --output=FILE writes a file like a redirection does.
-			if w == "--output" || strings.HasPrefix(w, "--output=") {
+			if file, ok := strings.CutPrefix(w, "--output="); ok {
 				l.Redirect = true
+				l.written = append(l.written, file)
+			} else if w == "--output" {
+				l.Redirect = true
+				l.written = append(l.written, p.Words[i+1:min(i+2, len(p.Words))]...)
 			}
 		}
 	}
-	return l, heredoc
+	return l, comments, heredoc
 }
+
+// descriptorName matches what may stand before a redirection.
+var descriptorName = regexp.MustCompile(`^([0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$`)
 
 // duplicates matches a descriptor after a >, such as &2, &- or &2-, that ends
 // there: >&2x writes the file 2x, and to bash a \r is a letter like the x.

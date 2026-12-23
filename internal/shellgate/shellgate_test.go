@@ -257,22 +257,25 @@ func TestADescriptorEndsWhereItsWordEnds(t *testing.T) {
 func TestNoReadingHidesACommand(t *testing.T) {
 	t.Parallel()
 	for command, hidden := range map[string]string{
-		"git log # it's\nrm -rf src #'":             "rm -rf src",
-		"# don't\ngit push --force\n#'":             "git push --force",
-		"git log;# \"\nrm x\n#\"":                   "rm x",
-		"(# it's\nrm x\n#')":                        "rm x",
-		"v=${line%% #*}; git push --force origin x": "git push --force origin x",
-		"echo $(( 2 #1 )); rm x":                    "rm x",
-		"echo $(ls)#x; rm x":                        "rm x",
-		"git log \\\r'$\nrm x":                      "rm x",
-		"git log \"\\\r\"\nrm x\"\nrm y":            "rm y",
-		"git log \r#; rm x":                         "rm x",
+		"git log # it's\nrm -rf src #'":                          "rm -rf src",
+		"# don't\ngit push --force\n#'":                          "git push --force",
+		"git log;# \"\nrm x\n#\"":                                "rm x",
+		"(# it's\nrm x\n#')":                                     "rm x",
+		"# don't\nv=${line%% #*}; git push --force origin x\n#'": "git push --force origin x",
+		"# a'\n# b\"\nx=${y# #}; rm x\n#'\"":                     "rm x",
+		"v=${line%% #*}; git push --force origin x":              "git push --force origin x",
+		"echo $(( 2 #1 )); rm x":                                 "rm x",
+		"echo $(ls)#x; rm x":                                     "rm x",
+		"git log \\\r'$\nrm x":                                   "rm x",
+		"echo $'it\\'s'; rm x":                                   "rm x",
+		"git log \"\\\r\"\nrm x\"\nrm y":                         "rm y",
+		"git log \r#; rm x":                                      "rm x",
 	} {
 		l := shellgate.Parse(command)
 		if !l.Dynamic {
 			t.Errorf("Parse(%q) is sure of the line", command)
 		}
-		if !slices.ContainsFunc(l.Parts, func(p shellgate.Part) bool { return strings.Join(p.Words, " ") == hidden }) {
+		if !slices.ContainsFunc(l.Parts, func(p shellgate.Part) bool { return strings.HasPrefix(strings.Join(p.Words, " "), hidden) }) {
 			t.Errorf("Parse(%q) = %q, which hides %q", command, l.Parts, hidden)
 		}
 	}
@@ -304,6 +307,9 @@ func TestARedirectionToThePlansRefIsRefused(t *testing.T) {
 		"git log > x; bfc list >| .git/refs/beforecode/plans": true,
 		"git log refs/beforecode/plans > log.txt":             false,
 		"git log > log.txt refs/beforecode/plans":             false,
+		"git log --output=.git/refs/beforecode/plans":         true,
+		"git log --output .git/refs/beforecode/plans":         true,
+		"git log --output=x refs/beforecode/plans":            false,
 		"git log refs/beforecode/plans 2>&1":                  false,
 	} {
 		d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{})
@@ -322,6 +328,16 @@ func TestTheOldArithmeticIsDynamic(t *testing.T) {
 	} {
 		if got := shellgate.Parse(command).Dynamic; got != dynamic {
 			t.Errorf("Parse(%q).Dynamic = %v, want %v", command, got, dynamic)
+		}
+	}
+}
+
+// A redirection before the command does not hide its name.
+func TestALeadingRedirectionHidesNoCommand(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{">log git push --force", "2>log git push --force", "&>log git push --force", "<in git push --force", "2>&1 git push --force", "x=1 >log git push --force", "{fd}>log git push --force", ">a 2>b git push --force"} {
+		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "x"}); d == nil || d.Rule != shellgate.RuleForcePush {
+			t.Errorf("Fixed(%q) = %+v, want no force push", command, d)
 		}
 	}
 }
