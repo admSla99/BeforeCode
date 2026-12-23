@@ -27,7 +27,8 @@ Decided by the maintainer on 2026-12-23: these things can be set in the config; 
 
 Assumed; approving this plan decides it:
 
-- The setting is one of the repository, like `claude.models`. `bfc` reads it from the developer's checkout, so a changed line works from the next session, before it is committed.
+- A setting belongs to the team or to one developer, and the role decides who has the last word. The First mate, the Grill, write-plan and the answers in a Thread work for one developer: their personal setting wins over the team's. Tasks, review fixes, the Change review, the plan check and the pull request make what the team relies on: only the team sets them.
+- A team setting counts once it is merged; a personal one counts at once.
 - The First mate still edits no file (ADR 0044). A skill gives it knowledge and a way to work, not more rights.
 - It gets no free shell by default. It has one long conversation, so the output of every command stays in it and is paid for again in later turns; it works in the developer's own checkout; and it cannot answer while a command runs. The First mate of Infinitary has no shell for the same kind of reasons and gives such work to a crewmate, which is an issue of its own here.
 
@@ -47,7 +48,19 @@ Assumed; approving this plan decides it:
 
 Planning and the independent review think more, because a mistake there costs most later. The review and the plan check read no skills, so that they judge by the plan alone. A wake of the First mate, which no message of the developer started, runs at low.
 
-**The config.** Version 12 has a section `roles`. Every key is optional:
+**Team and personal.** There are three layers, and for each key of a role the last one that has it counts:
+
+| Layer | Where | Who changes it | From when | Roles |
+| --- | --- | --- | --- | --- |
+| Built in | the table above | | | all |
+| Team | `roles` in `.beforecode/config.yaml` | a pull request | once it is on the default branch | all |
+| Personal | `.git/beforecode/config.yaml` of the clone, never committed | the developer | the next session | `firstmate`, `grill`, `write-plan`, `thread` |
+
+The team's section is read from the default branch's committed copy, as `gate.allow` is. Otherwise a branch that somebody checks out could give their First mate more commands. The personal file has only the section `roles`; the common git directory shares it between the worktrees, needs no `.gitignore` and cannot be committed by mistake. A key replaces the whole key of the layer before, lists too, so a developer can also take away what the team added.
+
+`bfc config [--json]` prints each role with its settings and the layer each one comes from. `bfc config set <role>.<key> <value>` and `bfc config unset <role>.<key>` change the personal file. They refuse a role that only the team sets, and say where to change it. They refuse inside an agent, so that a First mate cannot give itself more commands.
+
+**The keys.** Config version 12 has the section `roles`. Every key is optional, and the personal file has the same form without the version:
 
 ```yaml
 version: 12
@@ -62,7 +75,7 @@ roles:
     mcp: [playwright]       # servers of the repository's .mcp.json
 ```
 
-`tools` and `mcp` add to the defaults and allow what they add, because a headless session cannot ask. A tool that writes files (Edit, Write, NotebookEdit) can be added to no role that lacks it. A file of an older version stays valid, so nobody must update `bfc` before they use the section.
+`tools`, `mcp` and `commands` add to the defaults of the role and allow what they add, because a headless session cannot ask. A tool that writes files (Edit, Write, NotebookEdit) can be added to no role that lacks it. A file of an older version stays valid, so nobody must update `bfc` before they use the section.
 
 **Commands of the First mate.** Beside its `bfc` commands and Gates, it may run what only reads: `git status`, `git log`, `git diff`, `git show`; `gh pr view`, `list`, `checks`, `diff` and `gh run view`, `list`; `bfc usage`; and `head`, `tail`, `grep` and `wc`, so that it can cut a long output before it stays in its conversation. A line with a substitution or a redirection to a file is refused, as today. `commands` adds prefixes, matched word by word like `gate.allow`, and is a key of `firstmate` only. With `all` it may run every command that a Task may: only the shell gate judges it. The fixed denials of ADR 0042 hold for the First mate in every case, except the Gates, which ADR 0049 lets it take. The `firstmate` skill says when to run a command and to keep outputs short.
 
@@ -70,30 +83,32 @@ roles:
 
 **Creating a skill.** The `firstmate` skill says what to do when the developer wants to teach it something: write a plan whose Task adds `.agents/skills/<name>/SKILL.md`, with the developer's words in the Intent. A developer may also write the file by hand or in their own session, in either directory.
 
-`bfc doctor` names the skills each role gets, and warns about a name in the config that no file or no server of `.mcp.json` has, and about a `SKILL.md` without a name or a description.
+`bfc doctor` checks both files, names the skills each role gets, and warns about a name in the config that no file or no server of `.mcp.json` has, and about a `SKILL.md` without a name or a description.
 
 New ADR 0051 holds the table, the measurements and the reasons.
 
 ## Affected areas
 
-- `internal/agent/agent.go`, `internal/agent/claude/claude.go`, `internal/config`, `internal/doctor`.
+- `internal/agent/agent.go`, `internal/agent/claude/claude.go`, `internal/config`, `internal/doctor`, new `cmd/bfc/config.go`.
 - `cmd/bfc`: a new file with the table and the skills, the functions that fill the Tasks, and the rules of the First mate's commands (`firstmate.go`).
 - `.beforecode/skills/firstmate/SKILL.md`, the built-in copy and the repository's.
-- New `docs/adr/0051-…`, notes in ADR 0003, 0042 and 0044, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Role**).
+- New `docs/adr/0051-…`, notes in ADR 0003, 0010, 0042 and 0044, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Role**, **Team setting**, **Personal setting**).
 
 ## Out of scope
 
 - The developer's settings, hooks, plugins and `CLAUDE.md` stay in force, except for the effort.
 - Work of the First mate through a session of its own (a crewmate), which has its own issue.
 - Any change to what the shell gate refuses.
-- Switches in the Desktop app, and a setting of one developer that the repository does not see.
+- Settings in the Desktop app, which have their own issue, and `bfc config set` for the team's file.
+- A personal setting for all repositories of a developer.
+- Personal settings of any other part of the config.
 - The model of each role, and removing tools of a role.
 - This repository's own config stays at version 11.
 
 ## Tasks
 
 - T-1: Add `Effort` to `agent.Task`, pass `--effort` and `--strict-mcp-config`, and give every role its tools and effort from one table. Tests first.
-- T-2: Add config version 12 with `roles` (`effort`, `skills`, `tools`, `mcp`) and use `effort`, `tools` and `mcp` in every role. Let `bfc doctor` check them. Tests first.
+- T-2: Add config version 12 with `roles` (`effort`, `skills`, `tools`, `mcp`, `commands`), the personal file, the three layers and `bfc config`, and use `effort`, `tools` and `mcp` in every role. Let `bfc doctor` check them. Tests first.
 - T-3: Give the First mate its reading commands and the key `commands`, hold it to the fixed denials, and say so in the `firstmate` skill. Tests first.
 - T-4: List the skills of a role in its prompt, with `off`, `project`, `all` and names, let `bfc doctor` name them, and teach the `firstmate` skill how a new skill comes to be. Tests first.
 - T-5: Write ADR 0051 and update the docs. Do the real runs of AC-5, AC-6, AC-11 and AC-13 and open the pull request with `Closes #302`.
@@ -110,7 +125,10 @@ New ADR 0051 holds the table, the measurements and the reasons.
 - AC-8: With `skills: project`, the prompt of each turn ends with the name, the description and the path of every skill in `.claude/skills` and `.agents/skills`, without `beforecode`; with a list, of those named. A skill added between two turns stands in the next one. Without any skill the prompt is the same as before.
 - AC-9: With `skills: off` the prompt has no list, and the Skill tool is not offered. With `all` the Skill tool is offered and allowed.
 - AC-10: `bfc doctor` names the skills of each role that has some, and warns about a missing skill or server and about a broken `SKILL.md`. A session starts without what is missing.
-- AC-11: In a real run, the developer asks the First mate to learn a procedure; it writes a plan for `.agents/skills/<name>/SKILL.md`, the runner implements it, and after the merge the First mate follows the skill in its next turn. With `skills: off` it does not.
+- AC-11: In a real run, the developer asks the First mate to learn a procedure; it writes a plan for `.agents/skills/<name>/SKILL.md`, the runner implements it, and after the merge the First mate follows the skill in its next turn. With the personal setting `skills: off` it does not.
 - AC-12: Without a `roles` section, the First mate can run each reading command of the Approach, alone and joined with `|`, `&&` or `;`. Every other command, a redirection to a file and a substitution are refused with the commands it may run. `commands: [go test]` adds `go test ./...` and not `go vet`; `commands: all` lets it run what a Task may. A force push, a push to the default branch and a write to `refs/beforecode/` are refused in all three cases. The key is an error for another role.
 - AC-13: In a real run in a repository on GitHub, the First mate answers what failed in the last CI run and what a plan cost, without a plan and without editing a file.
 - AC-14: A turn that a message of the developer started runs at the effort of the role; a wake runs at low.
+- AC-15: For each key of the First mate, the Grill, write-plan and a Thread, the personal value wins over the team's and the team's over the built-in one; without a personal key the team's counts. A personal section for any other role is an error that says it is a team setting, and that role runs with the team's.
+- AC-16: A team setting counts only from the default branch's committed copy: a `roles` section on another branch or not committed changes no session. A personal setting counts from the next session, in the checkout and in every worktree of the clone, and `git status` stays clean.
+- AC-17: `bfc config` names every role with its values and the layer of each, also as JSON. `set` and `unset` change only the personal file, refuse an invalid value and a role of the team, and refuse inside an agent.
