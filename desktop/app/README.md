@@ -35,8 +35,8 @@ The tests use a fake `bfc` in Node.js (`test/fakebfc.mjs`). `src/main/clones.tes
 
 ## Layout
 
-- `src/shared`: `types.ts` and `api.ts` have every call and event between the window and the main process, under the names of the Go service. `decode.ts` turns what `bfc` prints into these types and fills the fields that an older `bfc` does not print.
-- `src/main`: the main process. `bfc.ts` runs, streams and stops `bfc`; every call to `bfc` goes through it. `service.ts` has the calls and the sync loop, `work.ts` the work for the Tasks pane, `firstmate.ts` the queue of `bfc firstmate` calls, `turns.ts` the turns of Claude on Questions. `ipc.ts` checks who calls and with what. `window.ts` and `assets.ts` hold the rules of the window.
+- `src/shared`: `types.ts` and `api.ts` have the calls and events between the window and the main process, under the names of the Go service; `update.ts` has those of the update, which the Wails app has not (`window.updates`). `decode.ts` turns what `bfc` prints into these types and fills the fields that an older `bfc` does not print.
+- `src/main`: the main process. `bfc.ts` runs, streams and stops `bfc`; every call to `bfc` goes through it. `update.ts` updates an installed app with `electron-updater` on Windows and Linux: it checks at the start and every 4 hours and downloads only on a click. From the source there is no update. `service.ts` has the calls and the sync loop, `work.ts` the work for the Tasks pane, `firstmate.ts` the queue of `bfc firstmate` calls, `turns.ts` the turns of Claude on Questions. `ipc.ts` checks who calls and with what. `window.ts` and `assets.ts` hold the rules of the window.
 - `src/preload`: gives the window the typed calls and events, and nothing else.
 - `src/renderer/src`: the window. `lib/app.ts` has its state and what changes it, `views/` the React views, `components/ui` the components of shadcn/ui (add one with `npx shadcn add`, then import `cn` from `@/lib/utils`).
 
