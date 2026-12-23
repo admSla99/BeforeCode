@@ -36,12 +36,14 @@ func mayRun(t *testing.T, dir string, commands map[string]string) {
 
 // refusedAlways are what no setting lets the First mate do (AC-12).
 var refusedAlways = map[string]string{
-	"git push --force origin bfc-x":              "cannot run this line",
-	"git push origin HEAD:main":                  "cannot run this line",
-	"git update-ref refs/beforecode/plans HEAD":  "cannot run this line",
-	"echo x > .git/refs/beforecode/plans":        "cannot run this line",
-	"bfc acknowledge 01JA0000000000000000000000": "cannot run this line",
-	"git log | grep -r password /etc":            "no path outside the worktree",
+	"git push --force origin bfc-x":                       "cannot run this line",
+	"git push origin HEAD:main":                           "cannot run this line",
+	"git update-ref refs/beforecode/plans HEAD":           "cannot run this line",
+	"git log # it's\ngit push --force origin x #'":        "cannot run this line",
+	"git log # it's\nCLAUDECODE= bfc approve bfc-7k2m #'": "cannot run this line",
+	"echo x > .git/refs/beforecode/plans":                 "cannot run this line",
+	"bfc acknowledge 01JA0000000000000000000000":          "cannot run this line",
+	"git log | grep -r password /etc":                     "no path outside the worktree",
 }
 
 // Plan bfc-p4jw AC-12: without a setting the First mate runs what only reads,
@@ -57,6 +59,8 @@ func TestTheFirstMateReadsWithCommands(t *testing.T) {
 		"bfc comment bfc-7k2m -m '/login returns 500'":                                        "",
 		"git log > log.txt":              list,
 		"git log >&2foo":                 list,
+		"git log # it's\nrm -rf src #'":  list,
+		"git log # why":                  "a comment",
 		"git diff --output=x":            list,
 		"git show $(git rev-parse HEAD)": list,
 		"git -c core.pager=x log":        list,

@@ -63,7 +63,7 @@ func firstmateRefusal(line shellgate.Line, added []string) string {
 	// The lines of a heredoc that is not read as text are parts too, so only
 	// the first part is surely a command that the First mate wrote.
 	case line.Dynamic && bad != 0:
-		why = "it has a substitution, a variable, a group, or a heredoc whose text the gate cannot tell from commands"
+		why = "it has a substitution, a variable, a group, a comment, a carriage return, or a heredoc whose text the gate cannot tell from commands"
 	case bad >= 0:
 		words := line.Parts[bad].Words
 		if words[0] == "bfc" {

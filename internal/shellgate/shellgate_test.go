@@ -242,11 +242,48 @@ func TestADescriptorEndsWhereItsWordEnds(t *testing.T) {
 	for command, redirect := range map[string]bool{
 		"git log 2>&1": false, "git log >&2": false, "git log >&2 | wc": false, "git log 2>&1|wc": false,
 		"git log 2>&1;ls": false, "git log 2>&-": false, "git log 1>&2-": false, "git log >&10 -5": false,
-		"git log >&2foo": true, "git log >&2.txt": true, "git log >&-x": true, "git log >&2'x'": true,
+		"git log >&2foo": true, "git log >&2\rx": true, "git log >&2.txt": true, "git log >&-x": true, "git log >&2'x'": true,
 		"git log >&2\\x": true, "git log >&2/x": true, "git log >&x": true, "git log >& 2foo": true,
 	} {
 		if got := shellgate.Parse(command).Redirect; got != redirect {
 			t.Errorf("Parse(%q).Redirect = %v, want %v", command, got, redirect)
+		}
+	}
+}
+
+// Plan bfc-p4jw AC-12: a comment ends at its line, so a quote in it hides no
+// command, and only a # that starts a word starts one.
+func TestACommentHidesNoCommand(t *testing.T) {
+	t.Parallel()
+	for command, want := range map[string]string{
+		"git log # it's\nrm -rf src #'":    "git log|rm -rf src",
+		"# don't\ngit push --force":        "git push --force",
+		"git log;# \"\nrm x":               "git log|rm x",
+		"git log # a \\\nrm x":             "git log|rm x",
+		"git show HEAD#1 a\\ #b '#c' \\#d": "git show HEAD#1 a #b #c #d",
+		"git log \r#; rm x":                "git log #|rm x",
+		"echo $(ls)#x; rm x":               "echo $|ls|#x|rm x",
+	} {
+		var parts []string
+		for _, p := range shellgate.Parse(command).Parts {
+			parts = append(parts, strings.Join(p.Words, " "))
+		}
+		if got := strings.Join(parts, "|"); got != want {
+			t.Errorf("Parse(%q) = %q, want %q", command, got, want)
+		}
+	}
+	if !shellgate.Parse("git log # why").Dynamic || shellgate.Parse("git log HEAD#1").Dynamic {
+		t.Error("only a comment makes the line dynamic")
+	}
+}
+
+// Git Bash drops a carriage return, so that the quote after \ and one is
+// escaped there and hides nothing.
+func TestACarriageReturnMakesTheLineDynamic(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"git log \\\r'$\nrm x", "git log \"\\\r\"\nrm x\"", "git log\r\n"} {
+		if !shellgate.Parse(command).Dynamic {
+			t.Errorf("Parse(%q) is sure of the line", command)
 		}
 	}
 }

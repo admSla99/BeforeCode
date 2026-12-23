@@ -25,7 +25,8 @@ type Line struct {
 	Parts []Part
 	// Dynamic is set when a part's words depend on something the lexer does
 	// not evaluate: $(...), backticks, ${...}, $NAME, process substitution,
-	// a group in parentheses, a first word that is not literal or a heredoc
+	// a group in parentheses, a first word that is not literal, a comment,
+	// which is no part of the line, a carriage return or a heredoc
 	// whose text is not read as data.
 	Dynamic bool
 	// Redirect is set when the line redirects output to a file.
@@ -72,6 +73,9 @@ func parse(command string) (l Line, heredoc bool) {
 		words = nil
 	}
 	rs := []rune(command)
+	// Git Bash drops a carriage return and other shells take it for a letter,
+	// so what stands around one, such as \ and a quote, is not certain.
+	l.Dynamic = strings.Contains(command, "\r")
 	for i := 0; i < len(rs); i++ {
 		c := rs[i]
 		switch {
@@ -82,6 +86,14 @@ func parse(command string) (l Line, heredoc bool) {
 					continue
 				}
 				word, inWord = append(word, rs[i]), true
+			}
+		case c == '#' && !inWord && (i == 0 || strings.ContainsRune(" \t\n;&|", rs[i-1])):
+			// The shell ends a comment at the newline, whatever quotes it
+			// has, and runs the next line. Dynamic keeps it from the First
+			// mate, whose commands need none.
+			l.Dynamic = true
+			for i+1 < len(rs) && rs[i+1] != '\n' {
+				i++
 			}
 		case c == '\'':
 			inWord = true
@@ -187,8 +199,8 @@ func parse(command string) (l Line, heredoc bool) {
 }
 
 // duplicates matches a descriptor after a >, such as &2, &- or &2-, that ends
-// there: >&2x writes the file 2x.
-var duplicates = regexp.MustCompile(`^&([0-9]+-?|-)(?:[ \t\r\n;&|<>()]|$)`)
+// there: >&2x writes the file 2x, and to bash a \r is a letter like the x.
+var duplicates = regexp.MustCompile(`^&([0-9]+-?|-)(?:[ \t\n;&|<>()]|$)`)
 
 // descriptor returns the length of the descriptor at the start of rs, which
 // follows a >, and 0 when there is none.
