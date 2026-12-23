@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"runtime"
@@ -133,7 +134,7 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 			// never blocks.
 			data, readErr := r.ReadBytes('\n')
 			if data = bytes.TrimSpace(data); len(data) > 0 {
-				for _, e := range parse(data) {
+				for _, e := range parse(data, t.Session != "") {
 					failed = failed || e.Kind == agent.Error
 					send(e)
 				}
@@ -245,6 +246,39 @@ type line struct {
 	Result  string   `json:"result"`
 	IsError bool     `json:"is_error"`
 	Errors  []string `json:"errors"`
+	// ModelUsage is the sum of the session, TurnUsage that of the turn. An
+	// older Claude Code prints only the first.
+	ModelUsage map[string]modelUsage `json:"modelUsage"`
+	TurnUsage  map[string]modelUsage `json:"model_usage_since_last_result"`
+	DurationMS int64                 `json:"duration_ms"`
+}
+
+// modelUsage is the usage of one model in a result line.
+type modelUsage struct {
+	Input      int64   `json:"inputTokens"`
+	CacheRead  int64   `json:"cacheReadInputTokens"`
+	CacheWrite int64   `json:"cacheCreationInputTokens"`
+	Output     int64   `json:"outputTokens"`
+	CostUSD    float64 `json:"costUSD"`
+}
+
+// usage returns what the turn of a result line used. It is nil when the line
+// does not say, as for a resumed session that has only the sum of all its
+// turns.
+func (l line) usage(resumed bool) *agent.Usage {
+	models := l.TurnUsage
+	if models == nil && !resumed {
+		models = l.ModelUsage
+	}
+	if models == nil {
+		return nil
+	}
+	u := &agent.Usage{Duration: time.Duration(l.DurationMS) * time.Millisecond}
+	for _, name := range slices.Sorted(maps.Keys(models)) {
+		m := models[name]
+		u.Models = append(u.Models, agent.ModelUsage{Model: name, Input: m.Input, CacheRead: m.CacheRead, CacheWrite: m.CacheWrite, Output: m.Output, CostUSD: m.CostUSD})
+	}
+	return u
 }
 
 // maxQuoted is how much of a line an Error quotes.
@@ -261,8 +295,8 @@ func quoted(data []byte) []byte {
 // parse turns one stream-json line into Events. It reads only the type of
 // a line first: a line of a type bfc does not use is ignored whatever its
 // other fields hold, and so is JSON that is not an object with a string
-// type (#93).
-func parse(data []byte) []agent.Event {
+// type (#93). resumed says that the turn continues an earlier session.
+func parse(data []byte, resumed bool) []agent.Event {
 	if !json.Valid(data) {
 		return []agent.Event{errorEvent(fmt.Errorf("claude printed a line that is not JSON: %q", quoted(data)), "")}
 	}
@@ -295,7 +329,7 @@ func parse(data []byte) []agent.Event {
 		}
 	case "result":
 		if !l.IsError {
-			events = append(events, agent.Event{Kind: agent.Result, Text: l.Result, Session: l.SessionID})
+			events = append(events, agent.Event{Kind: agent.Result, Text: l.Result, Session: l.SessionID, Usage: l.usage(resumed)})
 			break
 		}
 		msg := strings.Join(l.Errors, "; ")
@@ -305,7 +339,9 @@ func parse(data []byte) []agent.Event {
 		if msg == "" {
 			msg = "claude reported an error"
 		}
-		events = append(events, errorEvent(errors.New(msg), l.SessionID))
+		failed := errorEvent(errors.New(msg), l.SessionID)
+		failed.Usage = l.usage(resumed)
+		events = append(events, failed)
 	}
 	return events
 }

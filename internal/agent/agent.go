@@ -11,6 +11,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // Agent runs one harness headless.
@@ -87,4 +88,28 @@ type Event struct {
 	Session string
 	// Err is the cause of an Error.
 	Err error
+	// Usage is what the turn used, on a Result and on the Error of a turn
+	// that failed with a report. nil when the harness reported none.
+	Usage *Usage
+}
+
+// Usage is what one turn of an agent used, without the earlier turns of its
+// session.
+type Usage struct {
+	// Models has one entry for each model of the turn, by name. A harness
+	// may use a small helper model beside Task.Model.
+	Models []ModelUsage
+	// Duration is how long the turn took.
+	Duration time.Duration
+}
+
+// ModelUsage are the tokens of one model and their cost.
+type ModelUsage struct {
+	Model string
+	// Input are the tokens that were neither read from the cache nor
+	// written to it.
+	Input, CacheRead, CacheWrite, Output int64
+	// CostUSD is the cost at the list prices of the API, also for an
+	// account that pays a subscription.
+	CostUSD float64
 }

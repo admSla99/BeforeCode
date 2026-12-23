@@ -364,6 +364,8 @@ func (r *changeReviewRun) reviewOnce(round int, prev *core.ChangeReview, wt stor
 	turn := checkTurn{
 		agent: r.setup.agent,
 		task:  changeReviewTask(short, head, base, prev, r.setup.reviewModel, wt.Path),
+		work:  work{role: roleReview, plan: short},
+		usage: usageLogOf(r.ctx, s),
 		Log:   r.log(fmt.Sprintf("review-%d", round)),
 	}
 	result, runErr := turn.run(r.ctx, nil)
@@ -450,6 +452,8 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree) (sto
 	turn := checkTurn{
 		agent: r.setup.agent,
 		task:  reviewFixTask(short, rev.Round, wt.Branch, plan, rev.Blocking(), r.setup.fixModel, wt.Path),
+		work:  work{role: roleReviewFix, plan: short},
+		usage: usageLogOf(r.ctx, s),
 		Log:   r.log(fmt.Sprintf("review-fix-%d", rev.Round)),
 	}
 	r.tell("fix round %d on %s in %s", rev.Round, wt.Branch, osPath(wt.Path))

@@ -45,6 +45,19 @@ What the recording showed about the command line of Claude Code 2.1.328:
 - A failed `--resume` prints a `result` line with `is_error: true` and the
   message in `errors`, writes the same message to standard error and exits 1.
 
+## Usage
+
+The `usage-*.jsonl` files are from Claude Code 2.1.356, recorded on
+2026-12-23 for issue #301 in an empty git repository. They keep only the
+answer and the `result` line, and of that line only the fields that say how
+the turn ended and what it used.
+
+| File | Command, beside `-p --output-format stream-json --verbose --model haiku` | Shows |
+| --- | --- | --- |
+| `usage-new.jsonl` | `--permission-mode plan` | two models in one turn: a helper and the one that answered |
+| `usage-resumed.jsonl` | `--resume <session> --tools ""` | `modelUsage` and `total_cost_usd` are sums of the conversation, `model_usage_since_last_result` is the turn |
+| `usage-failed.jsonl` | `--model no-such-model` | a failed turn reports its usage too |
+
 ## Written by hand
 
 `review-pass.jsonl` is not a recording: it is the one `result` line of a

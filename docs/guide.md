@@ -194,6 +194,18 @@ gate:
 
 `gate.allow` is read from the default branch's committed config, so a session cannot widen it; change it through a pull request. The section needs config version 9 (`bfc update`). `gate.model` does nothing any more; `bfc doctor` says to remove it. Each verdict is one line of `.git/beforecode/run/<Short ID>/gate.log`. `bfc doctor` warns when `.claude/settings.json` has no hook on `Bash`; run `bfc setup claude` and commit `.claude`.
 
+## See what the sessions cost
+
+Every Claude Code session that `bfc` starts in your clone leaves a line in `.git/beforecode/usage.jsonl`: its role, plan and Task, and the tokens and the cost of each model (ADR 0050). A session that still runs, or that `bfc` did not outlive, has a file in `usage-open` beside it instead. Both stay in your clone and hold no prompt and no answer.
+
+```
+bfc usage                       # per plan and per role, the most expensive first
+bfc usage bfc-5v7x              # one plan, per role
+bfc usage bfc-5v7x --json       # and each of its sessions
+```
+
+The cost is at API list prices, as Claude Code reports it, also when you pay a subscription. A session that was stopped reports nothing; `bfc usage` says how many did. Sessions that you open yourself are not counted.
+
 ## Finish plans when their pull requests are merged
 
 `bfc` reads a plan's pull requests through `gh`, only reading. A plan's pull requests are those whose branch carries its Short ID (as `bfc start` makes it) or whose description has a line `Plan: bfc-5v7x`; the open and merged ones count, a pull request closed without merging does not. The plan list marks an in-progress plan `merged` (or `1/2 merged`), and the plan detail and `bfc show` name the merged pull requests.
