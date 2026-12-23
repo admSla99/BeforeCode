@@ -126,6 +126,37 @@ func TestDownloadDesktopFailures(t *testing.T) {
 	}
 }
 
+// bfc-4z9e: a release without a Desktop download for the platform is
+// ErrNoDesktopDownload; every other failure is not.
+func TestDownloadDesktopWithoutADownload(t *testing.T) {
+	t.Parallel()
+	const archive = "bfc-desktop_0.6.0_linux_amd64.tar.gz"
+	app := []byte("app")
+	for name, tc := range map[string]struct {
+		release    updatetest.Release
+		noDownload bool
+	}{
+		"no checksums-desktop.txt":      {updatetest.Release{}, true},
+		"no line for the platform":      {updatetest.Release{Desktop: app, NoDesktopLine: true}, true},
+		"listed archive missing":        {updatetest.Release{Desktop: app, NoDesktopArchive: true}, false},
+		"checksum mismatch":             {updatetest.Release{Desktop: app, DesktopBadChecksum: true}, false},
+		"failing checksums-desktop.txt": {updatetest.Release{Desktop: app, Failing: []string{update.DesktopChecksums}}, false},
+		"failing archive":               {updatetest.Release{Desktop: app, Failing: []string{archive}}, false},
+	} {
+		r := tc.release
+		r.Tag, r.GOOS, r.GOARCH, r.Binary = "v0.6.0", "linux", "amd64", []byte("bfc")
+		srv := updatetest.New(t, "v0.6.0", r)
+		dir := t.TempDir()
+		_, err := update.DownloadDesktop(context.Background(), srv.URL, "v0.6.0", "linux", "amd64", dir)
+		if err == nil || errors.Is(err, update.ErrNoDesktopDownload) != tc.noDownload {
+			t.Errorf("%s: %v, want ErrNoDesktopDownload %v", name, err, tc.noDownload)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%s: dir holds %v", name, entries)
+		}
+	}
+}
+
 func TestDesktopInstalled(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -38,6 +38,11 @@ type Release struct {
 	Desktop            []byte
 	DesktopBadChecksum bool // checksums-desktop.txt names a wrong sum
 	NoDesktopArchive   bool // checksums-desktop.txt is there, the archive is not
+	NoDesktopLine      bool // checksums-desktop.txt lacks the archive's line
+
+	// Failing are the assets of the release, by file name, that the server
+	// answers with 500 Internal Server Error.
+	Failing []string
 }
 
 // Server is a fake release server. Its URL is the base URL bfc update
@@ -49,6 +54,7 @@ type Server struct {
 	mu       sync.Mutex
 	latest   string
 	assets   map[string][]byte // path under /releases/download/ -> content
+	failing  map[string]bool   // paths under /releases/download/ answered with 500
 	requests []string
 }
 
@@ -57,7 +63,7 @@ type Server struct {
 // request for any other path fails the test.
 func New(t testing.TB, latest string, releases ...Release) *Server {
 	t.Helper()
-	s := &Server{t: t, latest: latest, assets: map[string][]byte{}}
+	s := &Server{t: t, latest: latest, assets: map[string][]byte{}, failing: map[string]bool{}}
 	for _, r := range releases {
 		s.add(r)
 	}
@@ -74,6 +80,9 @@ func (s *Server) add(r Release) {
 	}
 	if goarch == "" {
 		goarch = runtime.GOARCH
+	}
+	for _, f := range r.Failing {
+		s.failing[r.Tag+"/"+f] = true
 	}
 	name := update.ArchiveName(r.Tag, goos, goarch)
 	archive := Archive(s.t, goos, r.Binary)
@@ -100,7 +109,11 @@ func (s *Server) add(r Release) {
 	if r.DesktopBadChecksum {
 		hexSum = strings.Repeat("0", 64)
 	}
-	s.assets[r.Tag+"/"+update.DesktopChecksums] = []byte(hexSum + "  " + desktop + "\n")
+	checksums = "2222222222222222222222222222222222222222222222222222222222222222  bfc-desktop_other.zip\n"
+	if !r.NoDesktopLine {
+		checksums += hexSum + "  " + desktop + "\n"
+	}
+	s.assets[r.Tag+"/"+update.DesktopChecksums] = []byte(checksums)
 	if !r.NoDesktopArchive {
 		s.assets[r.Tag+"/"+desktop] = archive
 	}
@@ -256,7 +269,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		// another process, such as curl in the install script tests.
 		http.Redirect(w, r, "http://"+r.Host+"/releases/tag/"+s.latest, http.StatusFound)
 	case strings.HasPrefix(r.URL.Path, "/releases/download/"):
-		data, ok := s.assets[strings.TrimPrefix(r.URL.Path, "/releases/download/")]
+		asset := strings.TrimPrefix(r.URL.Path, "/releases/download/")
+		if s.failing[asset] {
+			http.Error(w, "broken", http.StatusInternalServerError)
+			return
+		}
+		data, ok := s.assets[asset]
 		if !ok {
 			http.NotFound(w, r)
 			return

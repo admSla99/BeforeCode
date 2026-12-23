@@ -34,6 +34,11 @@ var desktopPlatforms = []string{"windows/amd64", "darwin/arm64", "linux/amd64"}
 // ErrNoDesktop is returned for a platform without a Desktop download.
 var ErrNoDesktop = errors.New("no Desktop app download for this platform")
 
+// ErrNoDesktopDownload is returned for a release without a Desktop
+// download for the platform: it has no checksums-desktop.txt, or no line
+// for the platform's archive in it.
+var ErrNoDesktopDownload = errors.New("no Desktop app download in this release")
+
 // DesktopAsset is the Desktop archive of release tag for goos and goarch:
 // bfc-desktop_0.6.0_linux_amd64.tar.gz, .zip on Windows and macOS. On a
 // platform without a Desktop download it returns an error that wraps
@@ -82,7 +87,8 @@ func DesktopInstalled(dir, goos string) bool {
 // and extracts the app (DesktopApp, a directory on macOS) into dir. The
 // bfc, LICENSE and README.md beside it in the archive are left out: the
 // installed app uses the bfc it is installed next to. It returns the app's
-// path; on any error nothing is left in dir.
+// path; on any error nothing is left in dir. A release without a Desktop
+// download for the platform is an error that wraps ErrNoDesktopDownload.
 func DownloadDesktop(ctx context.Context, base, tag, goos, goarch, dir string) (string, error) {
 	name, err := DesktopAsset(tag, goos, goarch)
 	if err != nil {
@@ -92,14 +98,14 @@ func DownloadDesktop(ctx context.Context, base, tag, goos, goarch, dir string) (
 
 	sums, err := fetch(ctx, base+DesktopChecksums)
 	if errors.Is(err, errNotFound) {
-		return "", fmt.Errorf("%w: the Desktop app of bfc %s (no %s)", ErrNoRelease, tag, base+DesktopChecksums)
+		return "", fmt.Errorf("%w: bfc %s (no %s)", ErrNoDesktopDownload, tag, base+DesktopChecksums)
 	}
 	if err != nil {
 		return "", fmt.Errorf("download %s of bfc %s: %w", DesktopChecksums, tag, err)
 	}
 	want, ok := checksum(sums, name)
 	if !ok {
-		return "", fmt.Errorf("%s of bfc %s has no line for %s", DesktopChecksums, tag, name)
+		return "", fmt.Errorf("%w: %s of bfc %s has no line for %s", ErrNoDesktopDownload, DesktopChecksums, tag, name)
 	}
 	archive, err := fetch(ctx, base+name)
 	if errors.Is(err, errNotFound) {
