@@ -29,11 +29,18 @@ test.afterEach(async () => {
   app = undefined;
 });
 
-/** closeWindow closes the window as a person does, and waits until the app has ended. */
+/**
+ * closeWindow closes the window as a person does, and waits until the process
+ * of the app has ended. The "close" event of Playwright comes later: it waits
+ * for pipes that Playwright gave the app, and a runner that goes on may hold
+ * them.
+ */
 async function closeWindow(): Promise<void> {
-  const ended = app!.waitForEvent("close");
+  const main = app!.process();
+  const ended = new Promise<void>((resolve) => main.once("exit", () => resolve()));
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  await ended;
+  const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the app did not end within 30 s")), 30_000).unref());
+  await Promise.race([ended, late]);
   app = undefined;
 }
 
