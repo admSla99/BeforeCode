@@ -197,6 +197,7 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 		return err
 	}
 	a := claude.New(claude.Options{Command: command, Env: extraEnv(cmd)})
+	usage := usageLogOf(ctx, s)
 	fresh := func() (string, error) {
 		var b bytes.Buffer
 		if err := renderFirstmate(&b, gatherFirstmate(cmd)); err != nil {
@@ -214,7 +215,7 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 	turn := firstmateTurn{At: time.Now().UTC(), Message: message, Events: []firstmateEvent{}}
 	for attempt := 0; attempt < 2; attempt++ {
 		task := firstmateTask(prompt, session, model, s.Root())
-		events, startErr := a.Run(ctx, task)
+		events, startErr := usage.start(ctx, a, work{role: roleFirstmate}, task)
 		acted, result := false, false
 		var failure error
 		var pending []firstmateEvent

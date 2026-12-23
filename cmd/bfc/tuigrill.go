@@ -157,6 +157,7 @@ func (g *tuiGrill) Turn(ctx context.Context, shortID string, t tui.GrillTurn) (<
 		turn:    t,
 		dir:     loc.Root,
 		model:   model,
+		usage:   usageLogOf(ctx, s),
 		session: filepath.Join(loc.GitDir, "beforecode", "grill", v.ID.String()+".session"),
 		planBlob: func() string {
 			// The version of plan.md now; a write-plan turn compares it at the end.
@@ -181,6 +182,7 @@ type grillRun struct {
 	dir     string
 	model   string
 	session string // the file that keeps the session id
+	usage   usageLog
 	// planBlob returns the object of plan.md in the Plans ref, "" when
 	// there is none.
 	planBlob func() string
@@ -226,11 +228,13 @@ func (r grillRun) run(ctx context.Context, out chan<- tui.GrillEvent) {
 // resumeFailed when resuming failed before any text, so that the caller
 // starts a new session.
 func (r grillRun) attempt(ctx context.Context, session string, send func(tui.GrillEvent) bool) (resumeFailed bool, err error) {
+	what := work{role: roleGrill, plan: r.plan.ShortID}
 	task := r.grillTask(session)
 	if r.turn.Kind == tui.TurnWritePlan {
+		what.role = roleWritePlan
 		task = r.writePlanTask(session)
 	}
-	events, err := r.agent.Run(ctx, task)
+	events, err := r.usage.start(ctx, r.agent, what, task)
 	if err != nil {
 		return false, err
 	}

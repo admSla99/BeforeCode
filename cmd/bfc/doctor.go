@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/doctor"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 func newDoctorCmd(version string) *cobra.Command {
@@ -90,6 +93,9 @@ func printDoctor(out io.Writer, results []doctor.Result, fix bool) (failed int) 
 // doctorSelf is the running bfc for bfc doctor.
 func doctorSelf(cmd *cobra.Command, version string) doctor.Self {
 	self := doctor.Self{Version: version}
+	self.Start = func(ctx context.Context, s *store.Store, a agent.Agent, t agent.Task) (<-chan agent.Event, error) {
+		return usageLogOf(ctx, s).start(ctx, a, work{role: roleDoctor}, t)
+	}
 	if exe, err := executable(cmd); err == nil {
 		self.Path = exe
 	}

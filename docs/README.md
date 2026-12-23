@@ -65,3 +65,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0047-a-blocked-task-waits-for-its-answer.md`](adr/0047-a-blocked-task-waits-for-its-answer.md): a Blocked Task is a Paused Task whose Handoff names an open Question to the author; the runner skips it and `bfc reply` restarts the work.
 - [`adr/0048-worktrees-outside-the-git-directory.md`](adr/0048-worktrees-outside-the-git-directory.md): the worktrees of Tasks live in `~/.beforecode/worktrees/<clone>`, outside `.git`, where Claude Code refuses to write.
 - [`adr/0049-gates-in-the-developers-words.md`](adr/0049-gates-in-the-developers-words.md): an agent carries out a Gate that the developer asked for in words, which `bfc` checks; one step approves one's own draft.
+- [`adr/0050-usage-stays-in-the-clone.md`](adr/0050-usage-stays-in-the-clone.md): each session `bfc` starts leaves a line with its tokens and cost in a log of the clone, never in the Plans ref.

@@ -600,7 +600,11 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		w.stateMu.Unlock()
 		defer w.stateMu.Lock()
 	}
-	events, err := w.su.agent.Run(w.ctx, t)
+	what := work{role: roleTask, plan: w.su.plan.ShortID, task: task}
+	if task == "" {
+		what.role = rolePullRequest
+	}
+	events, err := usageLogOf(w.ctx, w.s).start(w.ctx, w.su.agent, what, t)
 	if err != nil {
 		return "", false, fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)
 	}

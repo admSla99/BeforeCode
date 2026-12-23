@@ -42,7 +42,7 @@ func checkClaudeModels(ctx context.Context, e *env) Result {
 	a := claude.New(claude.Options{Command: command, Env: e.vars, Unset: []string{"CLAUDECODE"}})
 	var refused []string
 	for _, m := range e.cfg.Models {
-		if err := probeModel(ctx, a, dir, m); err != nil {
+		if err := probeModel(ctx, e, a, dir, m); err != nil {
 			refused = append(refused, fmt.Sprintf("%s: %v", m, err))
 		}
 	}
@@ -57,10 +57,17 @@ func checkClaudeModels(ctx context.Context, e *env) Result {
 
 // probeModel runs the shortest turn on model and returns why Claude Code
 // refused it, nil when the turn ended with a result.
-func probeModel(ctx context.Context, a claude.Agent, dir, model string) error {
+func probeModel(ctx context.Context, e *env, a claude.Agent, dir, model string) error {
 	ctx, cancel := context.WithTimeout(ctx, modelTimeout)
 	defer cancel()
-	events, err := a.Run(ctx, agent.Task{Prompt: modelProbe, Model: model, Dir: dir})
+	t := agent.Task{Prompt: modelProbe, Model: model, Dir: dir}
+	start := a.Run
+	if e.self.Start != nil && e.s != nil {
+		start = func(ctx context.Context, t agent.Task) (<-chan agent.Event, error) {
+			return e.self.Start(ctx, e.s, a, t)
+		}
+	}
+	events, err := start(ctx, t)
 	if err != nil {
 		return err
 	}

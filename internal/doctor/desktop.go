@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/admSla99/BeforeCode/internal/agent"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // Self is the running bfc, for the checks that compare other binaries
@@ -23,6 +26,9 @@ type Self struct {
 	// ConfigDir is the user's config directory (os.UserConfigDir), ""
 	// when there is none.
 	ConfigDir string
+	// Start starts the turns of the model probes, so that bfc can log what
+	// they use. nil starts them directly.
+	Start func(ctx context.Context, s *store.Store, a agent.Agent, t agent.Task) (<-chan agent.Event, error)
 }
 
 // DesktopFile is the per-user file in which the Desktop app records every
