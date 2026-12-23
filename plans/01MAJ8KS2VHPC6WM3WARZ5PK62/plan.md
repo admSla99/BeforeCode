@@ -2,7 +2,7 @@
 
 Issue #322, the first of the five slices of #312, which defines a **Crewmate**: an agent that does one piece of work the First mate gave it, in one kept session and one worktree of its own. In this slice that is always one Task the runner started. The Runner stays the mechanism behind it.
 
-Start this plan after two others are merged: `bfc-efwv`, which moves the Electron app from `desktop/app/` to `desktop/`, and slice 1 of the new design (#330), which brings the list on the left, the conversation and the sheet. The paths below are those after the move. The look is settled by the prototype linked in #330; its code is not reused.
+Start this plan after two others are merged: `bfc-efwv`, which moves the Electron app from `desktop/app/` to `desktop/`, and `bfc-5gmf`, slice 1 of the new design (#330), which brings the list on the left and the conversation. The sheet is new in this plan; slice 3 uses it for the Discussion. The paths below are those after the move. The look is settled by the prototype linked in #330; its code is not reused.
 
 What is there today:
 
