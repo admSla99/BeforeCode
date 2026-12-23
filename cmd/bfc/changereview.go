@@ -677,5 +677,5 @@ func changeReviewTask(short, head, base string, prev *core.ChangeReview, model, 
 }
 
 func reviewFixTask(short string, round int, branch, plan string, findings []core.ReviewFinding, model, dir string) agent.Task {
-	return agent.Task{Prompt: fixPrompt(short, round, branch, plan, findings), AllowedTools: implementTools, PermissionMode: implementMode, Model: model, Dir: dir}
+	return agent.Task{Prompt: fixPrompt(short, round, branch, plan, findings), AllowedTools: implementTools, PermissionMode: implementMode, Model: model, Dir: dir, Env: []string{runMark(short, roleReviewFix)}}
 }

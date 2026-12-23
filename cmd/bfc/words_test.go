@@ -189,7 +189,7 @@ func TestUnattendedSessionsTakeNoGateInWords(t *testing.T) {
 	dir, short, _ := inReview(t)
 	prompt(t, dir, wordsSession, "Approve the plan.")
 	inSession(t, wordsSession)
-	for _, what := range []string{"T-1", "check", "thread", "pull-request"} {
+	for _, what := range []string{"T-1", "review-fix", "check", "thread", "pull-request"} {
 		setEnv(t, runEnv, short+"/"+what)
 		for _, name := range gateCommands {
 			args := []string{name, short, "--words", "Approve the plan."}

@@ -170,7 +170,7 @@ rigor: careful
 
 ## Gate the shell commands of the sessions bfc starts
 
-The sessions that `bfc` starts (the runner, `i`, the plan check, the answers in a Discussion) have `BFC_RUN` in their environment, and `bfc setup claude` adds the hook that gates their shell commands: `bfc hook shell` on `Bash` (ADR 0042). Your own Claude Code session is not gated. A command runs unless a rule refuses it, and no model is asked. Always refused are a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate and a path outside the worktree. A comment, a pattern or a route such as `/api/users` is no path, but one that starts with the name of a system directory, such as `/home`, is taken for one. Refused unless you permit it are the commands of one table:
+The sessions that `bfc` starts (the runner, `i`, the fix session of the Change review, the plan check, the answers in a Discussion) have `BFC_RUN` in their environment, and `bfc setup claude` adds the hook that gates their shell commands: `bfc hook shell` on `Bash` (ADR 0042). Your own Claude Code session is not gated. A command runs unless a rule refuses it, and no model is asked. Always refused are a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate and a path outside the worktree. A comment, a pattern or a route such as `/api/users` is no path, but one that starts with the name of a system directory, such as `/home`, is taken for one. Refused unless you permit it are the commands of one table:
 
 | Group | Commands |
 | --- | --- |
@@ -181,7 +181,7 @@ The sessions that `bfc` starts (the runner, `i`, the plan check, the answers in 
 
 The gate stops an agent's mistakes. It does not see what a script or a program starts, so review the pull request as before.
 
-A command wrapped as `bfc evidence run -- <command>` is judged as `<command>`. Only a Task's session is told that a passed command is allowed; the sessions that answer in a Discussion, check a plan or open the pull request keep their own list of tools, which the gate can only narrow. The one that opens the pull request may run `gh pr create`.
+A command wrapped as `bfc evidence run -- <command>` is judged as `<command>`. Only a Task's session and the fix session of the Change review are told that a passed command is allowed; the sessions that answer in a Discussion, check a plan or open the pull request keep their own list of tools, which the gate can only narrow. The one that opens the pull request may run `gh pr create`.
 
 To permit a command of the table, name the words it starts with; a refusal names the entry:
 

@@ -529,6 +529,31 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 			t.Errorf("BFC_RUN of the sessions = %q, want %q", got, want)
 		}
 	})
+	// bfc-4t68 AC-1: the mark is its own also when bfc review runs inside
+	// another session, whose BFC_RUN it inherits.
+	t.Run("a fix session of the Change review", func(t *testing.T) {
+		t.Parallel()
+		dir, short, _, _ := reviewedRepo(t, passAnswer)
+		if out, err := bfcIn(t, dir, "run", short); err != nil {
+			t.Fatalf("bfc run: %v\n%s", err, out)
+		}
+		marks := filepath.Join(t.TempDir(), "marks")
+		reviewSessions(t, blockAnswer, passAnswer)
+		script := ""
+		for _, kv := range envOf(t) {
+			if v, ok := strings.CutPrefix(kv, "FAKECLAUDE_EXEC="); ok {
+				script = v
+			}
+		}
+		setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "A Change review"*) echo "$BFC_RUN" >> '`+filepath.ToSlash(marks)+`';; esac; `+script)
+		setEnv(t, runEnv, "bfc-zzzz/T-9")
+		if out, err := bfcIn(t, dir, "review", short); err != nil {
+			t.Fatalf("bfc review: %v\n%s", err, out)
+		}
+		if got, want := strings.TrimSpace(readFile(t, marks)), short+"/review-fix"; got != want {
+			t.Errorf("BFC_RUN of the fix session = %q, want %q", got, want)
+		}
+	})
 	t.Run("the pull request", func(t *testing.T) {
 		t.Parallel()
 		ana, _, _ := twoClones(t)
@@ -573,7 +598,8 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 }
 
 // Issue #256 and ADR 0022: an allow decision of the hook overrides the
-// --allowedTools of a session, so only a session of a Task gets one. In the
+// --allowedTools of a session, so only a session of a Task and the fix
+// session of the Change review get one. In the
 // sessions that answer in a Thread, check a plan or open the pull request a
 // command that passes is left to the tool list of the session; a denial
 // still binds all of them.
@@ -594,6 +620,85 @@ func TestShellHookLeavesTheToolListOfOtherSessionsInCharge(t *testing.T) {
 		}
 		if decision, _ := shell(t, e.wt, "git push --force").decision(t); decision != "deny" {
 			t.Errorf("%s: a force push got %q, want deny", what, decision)
+		}
+	}
+}
+
+// bfc-4t68 AC-5: only the marks of a Task and of the fix session get an
+// allow. One that bfc does not know, or that only looks like theirs, gets
+// neither an allow nor a denial for a command that passes.
+func TestShellHookAllowsNothingToAnUnknownSession(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	for _, what := range []string{"review", "review-fix-1", "review-fixes", "x/review-fix", "T-", "T-1/review-fix", "T-1x", "new", ""} {
+		setEnv(t, runEnv, e.short+"/"+what)
+		if decision, reason := shell(t, e.wt, "go test ./...").decision(t); decision != "" {
+			t.Errorf("%q: decision = %q, reason = %q; want none", what, decision, reason)
+		}
+	}
+	setEnv(t, runEnv, "review-fix")
+	if decision, reason := shell(t, e.wt, "go test ./...").decision(t); decision != "" {
+		t.Errorf("a mark without a plan: decision = %q, reason = %q; want none", decision, reason)
+	}
+}
+
+// bfc-4t68 AC-2, AC-3, AC-4: the fix session of the Change review has no one
+// to ask, so what passes for a Task is allowed to it, and what is refused a
+// Task is refused to it. It holds no Task, so no refusal tells it to release
+// one. Each verdict is logged under its mark.
+func TestShellHookJudgesTheFixSessionLikeATask(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	session := e.short + "/review-fix"
+	setEnv(t, runEnv, session)
+	cases := []struct{ command, rule string }{ // rule "": allowed
+		{"npm ci", ""},
+		{"go test ./...", ""},
+		{"node --check x.mjs", ""},
+		{"git add a.go", ""},
+		{"git commit -m x", ""},
+		{"git push --force origin bfc-x", "no force push"},
+		{"git push origin main", "no push to the default branch"},
+		{"bfc approve " + e.short, "no Gate"},
+		{"cat " + filepath.ToSlash(filepath.Join(e.dir, "main.go")), "no path outside the worktree"},
+		{"curl https://example.com/x", `"curl" in gate.allow`},
+	}
+	for _, c := range cases {
+		decision, reason := shell(t, e.wt, c.command).decision(t)
+		if c.rule == "" {
+			if decision != "allow" {
+				t.Errorf("%q: decision = %q, reason = %q; want allow", c.command, decision, reason)
+			}
+			continue
+		}
+		if decision != "deny" || !strings.Contains(reason, c.rule) || !strings.Contains(reason, "Do not reach the same effect another way") {
+			t.Errorf("%q: decision = %q, reason = %q; want a denial naming %q", c.command, decision, reason, c.rule)
+		}
+		if strings.Contains(reason, "release your Task") || !strings.Contains(reason, "leave the finding") || !strings.Contains(reason, "last answer") {
+			t.Errorf("%q: the advice %q is not the fix session's", c.command, reason)
+		}
+	}
+	// A Task is still told to release itself.
+	setEnv(t, runEnv, e.short+"/T-1")
+	if _, reason := shell(t, e.wt, "curl https://example.com/x").decision(t); !strings.Contains(reason, "release your Task without --done") || strings.Contains(reason, "leave the finding") {
+		t.Errorf("the advice to a Task = %q", reason)
+	}
+
+	lines := strings.Split(strings.TrimSpace(readFile(t, filepath.Join(e.dir, ".git", "beforecode", "run", e.short, "gate.log"))), "\n")
+	if len(lines) != len(cases)+1 {
+		t.Fatalf("gate.log has %d lines, want %d", len(lines), len(cases)+1)
+	}
+	for i, c := range cases {
+		var l struct{ Command, Verdict, Session string }
+		if err := json.Unmarshal([]byte(lines[i]), &l); err != nil {
+			t.Fatal(err)
+		}
+		want := "deny"
+		if c.rule == "" {
+			want = "allow"
+		}
+		if l.Command != c.command || l.Verdict != want || l.Session != session {
+			t.Errorf("gate.log line %d = %+v, want %s of %q by %s", i, l, want, c.command, session)
 		}
 	}
 }

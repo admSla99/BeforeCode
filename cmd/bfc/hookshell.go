@@ -58,9 +58,15 @@ config, which the session cannot change. Each verdict is appended to
 }
 
 // denialAdvice ends every denial: an agent that is refused must not look
-// for another way to the same effect (ADR 0042).
-const denialAdvice = " Do not reach the same effect another way, with another command, option or path. " +
-	"If you cannot go on without it, release your Task without --done: it is Blocked in the Inbox with this command and reason."
+// for another way to the same effect (ADR 0042). The fix session of the
+// Change review holds no Task that it could release.
+func denialAdvice(mark string) string {
+	const noOtherWay = " Do not reach the same effect another way, with another command, option or path. If you cannot go on without it, "
+	if fixMark(mark) {
+		return noOtherWay + "leave the finding as it is, and say in your last answer which command was refused and why."
+	}
+	return noOtherWay + "release your Task without --done: it is Blocked in the Inbox with this command and reason."
+}
 
 func runShellHook(cmd *cobra.Command, _ []string) error {
 	mark, _ := lookupEnv(cmd, runEnv)
@@ -94,20 +100,32 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 	g.log(verdict)
 	if verdict.allow {
 		// An allow decision overrides the --allowedTools of the session, so
-		// only a session that works on a Task gets one. The thread, check and
+		// only a session that changes the code gets one. The thread, check and
 		// pull-request sessions keep their own tool list, which is what ADR
 		// 0022 and ADR 0035 promise of them: a command that passes is neither
 		// allowed nor denied here.
-		if taskMark.MatchString(mark) {
+		if allowedMark(mark) {
 			return allow(cmd, "bfc hook shell: "+verdict.reason)
 		}
 		return nil
 	}
-	return deny(cmd, "bfc hook shell denied this command ("+verdict.step+"): "+verdict.reason+"."+denialAdvice)
+	return deny(cmd, "bfc hook shell denied this command ("+verdict.step+"): "+verdict.reason+"."+denialAdvice(mark))
 }
 
 // taskMark matches the BFC_RUN of a session that works on a Task.
 var taskMark = regexp.MustCompile(`^[^/]+/T-[0-9]+$`)
+
+// fixMark reports whether mark is the BFC_RUN of the fix session of a Change
+// review (ADR 0040).
+func fixMark(mark string) bool {
+	short, what, _ := strings.Cut(mark, "/")
+	return short != "" && what == roleReviewFix
+}
+
+// allowedMark reports whether a command that passes is allowed to the session
+// with this BFC_RUN. Every kind of session that is not named here, also a new
+// one, keeps its own tool list.
+func allowedMark(mark string) bool { return taskMark.MatchString(mark) || fixMark(mark) }
 
 // verdict is the decision on one command and what decided it.
 type verdict struct {
