@@ -109,9 +109,12 @@ func TestEverySessionAppendsItsUsage(t *testing.T) {
 		if _, ev := prepareAndRun(t, ana, short); ev.Err != nil {
 			t.Fatalf("the run failed: %v", ev.Err)
 		}
-		got := loggedWork(loggedUsage(t, ana))
-		if len(got) == 0 || got[len(got)-1] != "pull-request "+short {
-			t.Errorf("logged sessions = %q, want the pull request last", got)
+		lines := loggedUsage(t, ana)
+		if got, want := loggedWork(lines), []string{"task " + short + "/T-1", "task " + short + "/T-2", "review " + short, "pull-request " + short}; !slices.Equal(got, want) {
+			t.Fatalf("logged sessions = %q, want %q", got, want)
+		}
+		if l := lines[3]; !l.Reported || l.DurationMS != 2399 || !slices.Equal(l.Models, []usageModel{helloUsage}) {
+			t.Errorf("the pull request: %+v, want what hello.jsonl reports", l)
 		}
 	})
 	t.Run("a plan check", func(t *testing.T) {
@@ -210,6 +213,83 @@ func TestASessionWithoutAReportIsLoggedAsNotReported(t *testing.T) {
 				t.Errorf("line = %+v, want a Task's session that reported nothing", l)
 			}
 		})
+	}
+}
+
+// bfc-h5m2 AC-5: a session counts as not reported from its start, so that it
+// is not missing when bfc itself ends before the session does, as after q in
+// the TUI or Ctrl-C. When the session ends, its one line takes over.
+func TestARunningSessionCountsAsNotReported(t *testing.T) {
+	t.Parallel()
+	log := usageLog(filepath.Join(t.TempDir(), "usage.jsonl"))
+	a := claude.New(claude.Options{Command: fakeClaude(t), Env: []string{"FAKECLAUDE_FIXTURE=" + claudeFixture("hello.jsonl"), "FAKECLAUDE_HANG=1"}})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	events, err := log.start(ctx, a, work{role: roleThread, plan: "bfc-1abc"}, agent.Task{Prompt: "go", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines, unreadable, err := log.read()
+	if err != nil || unreadable != 0 || len(lines) != 1 || lines[0].Reported || lines[0].Role != roleThread || lines[0].Plan != "bfc-1abc" || lines[0].At.IsZero() {
+		t.Errorf("while it runs: %+v, %d unreadable, %v; want one session that reported nothing", lines, unreadable, err)
+	}
+
+	<-events // the text of the turn, after which the fake hangs
+	cancel()
+	for e := range events {
+		_ = e
+	}
+	if n := strings.Count(readFile(t, string(log)), "\n"); n != 1 {
+		t.Errorf("the log has %d lines after the session ended, want 1", n)
+	}
+	if lines, _, err := log.read(); err != nil || len(lines) != 1 {
+		t.Errorf("after it ended: %+v, %v; want it counted once", lines, err)
+	}
+}
+
+// bfc-h5m2 AC-7: a caller that is slow, but did not cancel, gets the last
+// Event however long it takes; one that cancelled is not waited for.
+func TestTheLastEventWaitsForASlowCaller(t *testing.T) {
+	t.Parallel()
+	const wait = 20 * time.Millisecond
+	last := []agent.Event{{Kind: agent.Error, Text: "failed"}, {Kind: agent.Result, Text: "done"}}
+
+	out := make(chan agent.Event)
+	go func() { offer(t.Context(), out, last, wait); close(out) }()
+	time.Sleep(10 * wait)
+	var got []string
+	for e := range out {
+		got = append(got, e.Text)
+	}
+	if !slices.Equal(got, []string{"failed", "done"}) {
+		t.Errorf("a slow caller got %q, want both Events", got)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	ended := make(chan struct{})
+	go func() { offer(ctx, make(chan agent.Event), last, wait); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("a caller that cancelled and left is waited for")
+	}
+}
+
+// A line that a crash cut does not take the next one with it.
+func TestALineAfterACutOneIsKept(t *testing.T) {
+	t.Parallel()
+	log := usageLog(filepath.Join(t.TempDir(), "usage.jsonl"))
+	log.append(usageLine{Role: roleTask, Plan: "bfc-1abc"})
+	writeFile(t, string(log), readFile(t, string(log))+`{"at":"2026-`)
+	log.append(usageLine{Role: roleReview, Plan: "bfc-1abc"})
+	lines, unreadable, err := log.read()
+	if err != nil || unreadable != 1 || len(lines) != 2 || lines[1].Role != roleReview {
+		t.Errorf("lines = %+v, unreadable = %d, %v; want both whole lines", lines, unreadable, err)
+	}
+	if n := strings.Count(readFile(t, string(log)), "\n\n"); n != 0 {
+		t.Errorf("the log has %d empty lines", n)
 	}
 }
 

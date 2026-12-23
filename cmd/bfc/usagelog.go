@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // This file is the usage log (ADR 0050): one line for each session that bfc
-// starts, in the clone. Every session starts through usageLog.start.
+// started, in the clone, and one file for each that has not ended. Every session starts through usageLog.start.
 
 // The roles of the sessions that bfc starts, as the usage log names them.
 const (
@@ -82,10 +84,11 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 	if err != nil {
 		return nil, err
 	}
+	line := usageLine{At: began.UTC().Truncate(time.Second), Role: w.role, Plan: w.plan, Task: w.task}
+	mark := l.open(line)
 	out := make(chan agent.Event)
 	go func() {
 		defer close(out)
-		line := usageLine{At: began.UTC().Truncate(time.Second), Role: w.role, Plan: w.plan, Task: w.task}
 		send := func(e agent.Event) {
 			select {
 			case out <- e:
@@ -109,17 +112,50 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 			line.DurationMS = time.Since(began).Milliseconds()
 		}
 		l.append(line)
-		timer := time.NewTimer(lastEventWait)
-		defer timer.Stop()
-		for _, h := range held {
-			select {
-			case out <- h:
-			case <-timer.C:
-				return
-			}
-		}
+		_ = os.Remove(mark)
+		offer(ctx, out, held, lastEventWait)
 	}()
 	return out, nil
+}
+
+// offer sends the last Events to the caller. Once the caller cancelled it may
+// have stopped reading, so then offer gives up after wait.
+func offer(ctx context.Context, out chan<- agent.Event, last []agent.Event, wait time.Duration) {
+	var timeout <-chan time.Time
+	done := ctx.Done()
+	for len(last) > 0 {
+		select {
+		case out <- last[0]:
+			last = last[1:]
+		case <-done:
+			done, timeout = nil, time.After(wait)
+		case <-timeout:
+			return
+		}
+	}
+}
+
+// openSessions is the directory with one file for each session that has not
+// ended: its line without usage. bfc may end before the session does, as
+// after Ctrl-C, and then the file stays and stands for the line.
+func (l usageLog) openSessions() string {
+	return filepath.Join(filepath.Dir(string(l)), "usage-open")
+}
+
+// open writes the file of a session that starts and returns its path.
+func (l usageLog) open(line usageLine) string {
+	if l == "" {
+		return ""
+	}
+	data, err := json.Marshal(line)
+	if err != nil || os.MkdirAll(l.openSessions(), 0o755) != nil {
+		return ""
+	}
+	path := filepath.Join(l.openSessions(), ulid.Make().String()+".json")
+	if os.WriteFile(path, data, 0o600) != nil {
+		return ""
+	}
+	return path
 }
 
 // add adds what a turn used. A session has one turn, but Claude Code may
@@ -146,9 +182,17 @@ func (l usageLog) append(line usageLine) {
 	if err != nil || os.MkdirAll(filepath.Dir(string(l)), 0o755) != nil {
 		return
 	}
-	f, err := os.OpenFile(string(l), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(string(l), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return
+	}
+	// A crash may have cut the last line; this one must not continue it.
+	last := []byte{'\n'}
+	if info, err := f.Stat(); err == nil && info.Size() > 0 {
+		_, _ = f.ReadAt(last, info.Size()-1)
+	}
+	if last[0] != '\n' {
+		data = append([]byte{'\n'}, data...)
 	}
 	_, _ = f.Write(append(data, '\n'))
 	_ = f.Close()

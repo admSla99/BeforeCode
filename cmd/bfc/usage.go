@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -62,20 +63,26 @@ that you open yourself are not in it.`,
 	return cmd
 }
 
-// read returns the lines of the log, oldest first, and how many could not be
-// read. A clone without a log has none.
+// read returns the lines of the log, oldest first, then those of the sessions
+// that have not ended, and how many could not be read. A clone without a log
+// has none.
 func (l usageLog) read() (lines []usageLine, unreadable int, err error) {
 	if l == "" {
 		return nil, 0, errors.New("the usage log of this clone was not found")
 	}
 	data, err := os.ReadFile(string(l))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, fmt.Errorf("the usage log cannot be read: %w", err)
 	}
-	for _, text := range strings.Split(string(data), "\n") {
+	texts := strings.Split(string(data), "\n")
+	open, _ := os.ReadDir(l.openSessions())
+	for _, f := range open {
+		// A session may end between the two reads; then its file is gone.
+		if data, err := os.ReadFile(filepath.Join(l.openSessions(), f.Name())); err == nil {
+			texts = append(texts, string(data))
+		}
+	}
+	for _, text := range texts {
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
@@ -188,7 +195,7 @@ func (r usageReport) print(out io.Writer) error {
 		_, _ = fmt.Fprintln(out, "\nThe cost is at API list prices, as Claude Code reports it.")
 	}
 	if n := r.Total.NotReported; n > 0 {
-		_, _ = fmt.Fprintf(out, "%d %s reported nothing, so the sums are too low.\n", n, plural(n, "session"))
+		_, _ = fmt.Fprintf(out, "%d %s reported nothing (stopped, or still running), so the sums are too low.\n", n, plural(n, "session"))
 	}
 	if r.Unreadable > 0 {
 		_, _ = fmt.Fprintf(out, "%d %s of the log could not be read.\n", r.Unreadable, plural(r.Unreadable, "line"))
