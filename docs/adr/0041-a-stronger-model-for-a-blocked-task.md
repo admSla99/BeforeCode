@@ -14,7 +14,7 @@ A Task its agent cannot finish is Blocked ([ADR 0037](0037-the-runner.md), #224)
 - The retry is a new session in the Task's worktree, with its commits, briefed with the Task's Handoffs and Questions. It does not continue the old session.
 - At most two steps up per Task. When the last model of the list also leaves the Task Blocked, no retry is offered.
 - Each Handoff records the model its session ran on, in a front-matter field `model`. The field is additive; the data format stays v2.
-- `agent.Task` gains `Model`, which the Claude Code adapter passes as `--model`. The Change review ([ADR 0040](0040-a-change-review-before-the-pull-request.md)) and the shell gate ([ADR 0042](0042-a-gate-on-shell-commands.md)) choose their models from the same list.
+- `agent.Task` gains `Model`, which the Claude Code adapter passes as `--model`. The Change review ([ADR 0040](0040-a-change-review-before-the-pull-request.md)) chooses its model from the same list.
 
 ## Considered options
 

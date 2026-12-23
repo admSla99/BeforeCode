@@ -24,10 +24,6 @@ claude:
     - docs/
     - "**/*.md"
 
-gate:
-  # The model that judges the shell commands of the sessions bfc starts, when no rule decides.
-  model: haiku
-
 run:
   # Sessions the runner has at work at once.
   parallel: 2

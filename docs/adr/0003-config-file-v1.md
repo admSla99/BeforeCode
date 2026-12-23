@@ -160,8 +160,8 @@ An optional `gate` section configures the shell gate of the sessions `bfc` start
 
 | Key | Type | Rule |
 | --- | --- | --- |
-| `gate.allow` | list of strings, optional | Command prefixes that run at once, matched word by word (`go test` matches `go test ./...`, not `go testx`). Missing means the default list of ADR 0042; a list replaces it, and `[]` allows nothing. An empty prefix, an entry that is not a string and a value that is not a list are errors that name the key. |
-| `gate.model` | string, optional | The model that judges every other command. Missing means the first of `claude.models`, else Claude Code's default. An empty name is an error. |
+| `gate.allow` | list of strings, optional | Prefixes of commands that the table of ADR 0042 would refuse and this repository permits, matched word by word (`git stash` matches `git stash pop`, not `git stashx`). Missing and `[]` mean no exception. An empty prefix, an entry that is not a string and a value that is not a list are errors that name the key. |
+| `gate.model` | string, optional | Does nothing since #303, because the gate asks no model; `bfc doctor` says to remove it. An empty name is an error. |
 
 - The section is allowed only in version 9; in an older file it is an error that names version 9.
 - `bfc init` writes version 9 and no `gate` section, so a new repository behaves as the default list says.

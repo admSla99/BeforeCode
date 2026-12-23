@@ -92,40 +92,16 @@ type Config struct {
 	// Models is claude.models (version 8, ADR 0041): the models from the
 	// one that runs Tasks to stronger ones. Empty means not set; use Model.
 	Models []string
-	// Allow is gate.allow (version 9, ADR 0042): the command prefixes that
-	// the shell gate lets run without a reviewer model. nil means not set,
-	// an empty list allows nothing; use GateAllow.
+	// Allow is gate.allow (version 9, ADR 0042): the prefixes of commands
+	// that the shell gate would refuse and that this repository permits.
 	Allow []string
-	// GateModel is gate.model: the model that judges the other commands.
-	// Empty means not set; use GateReviewer.
+	// GateModel is gate.model. It does nothing: the shell gate asks no
+	// model. The key stays valid so that a file that has it still loads.
 	GateModel string
 	// Rigor is the default rigor (version 10, issue #232): the level of a
 	// plan whose Intent sets none. Empty means not set; use
 	// core.RigorInForce.
 	Rigor core.Rigor
-}
-
-// DefaultGateAllow is gate.allow when it is not set (ADR 0042): the command
-// prefixes that the shell gate lets run without a reviewer model.
-var DefaultGateAllow = []string{"bfc", "git status", "git diff", "git log", "git show", "git add", "git commit", "go build", "go vet", "go test"}
-
-// GateAllow returns the command prefixes that the shell gate lets run at
-// once: gate.allow, or DefaultGateAllow when it is not set. A repository's
-// own list replaces the default, so an empty list allows nothing.
-func (c Config) GateAllow() []string {
-	if c.Allow == nil {
-		return DefaultGateAllow
-	}
-	return c.Allow
-}
-
-// GateReviewer returns the model that judges the commands outside
-// gate.allow: gate.model, or Model when it is not set.
-func (c Config) GateReviewer() string {
-	if c.GateModel != "" {
-		return c.GateModel
-	}
-	return c.Model()
 }
 
 // Model returns the model that bfc starts Claude Code with: the first of
@@ -266,7 +242,7 @@ func Parse(data []byte) (Config, error) {
 	case f.Gate != nil && *f.Version < 9:
 		return Config{}, fmt.Errorf("%s: the gate section needs version 9", Path)
 	case f.Gate != nil && f.Gate.Model != nil && strings.TrimSpace(*f.Gate.Model) == "":
-		return Config{}, fmt.Errorf("%s: gate.model must not be empty; leave it out to use the first of claude.models", Path)
+		return Config{}, fmt.Errorf("%s: gate.model must not be empty; remove it, it does nothing", Path)
 	case f.Rigor.Kind != 0 && *f.Version < 10:
 		return Config{}, fmt.Errorf("%s: rigor needs version 10", Path)
 	case f.Done != nil && *f.Version < 6:
@@ -484,7 +460,7 @@ claude:
 	if c.Allow != nil || c.GateModel != "" {
 		b.WriteString("\ngate:\n")
 		if c.Allow != nil {
-			b.WriteString("  # Command prefixes that a session bfc started runs at once. Replaces the default list.\n")
+			b.WriteString("  # Commands that the shell gate refuses by default and this repository permits.\n")
 			if len(c.Allow) == 0 {
 				b.WriteString("  allow: []\n")
 			} else {
@@ -495,7 +471,7 @@ claude:
 			}
 		}
 		if c.GateModel != "" {
-			fmt.Fprintf(&b, "  # The model that judges every other command. Without it, the first of claude.models.\n  model: %s\n", quote(c.GateModel))
+			fmt.Fprintf(&b, "  # Does nothing; remove it.\n  model: %s\n", quote(c.GateModel))
 		}
 	}
 	if c.CheckRequired || c.CheckRun != "" {

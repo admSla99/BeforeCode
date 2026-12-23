@@ -158,7 +158,7 @@ func (g *shellGate) judge() verdict {
 	if err != nil {
 		return verdict{false, "error", err.Error()}
 	}
-	if refusal = shellgate.Refused(line, append(g.permitted(), cfg.GateAllow()...)); refusal == nil {
+	if refusal = shellgate.Refused(line, append(g.permitted(), cfg.Allow...)); refusal == nil {
 		return verdict{true, "allow", "gate.allow permits it"}
 	}
 	return verdict{false, "table", fmt.Sprintf("`%s` %s; only a person can permit it, with the entry %q in gate.allow of the default branch's %s",
