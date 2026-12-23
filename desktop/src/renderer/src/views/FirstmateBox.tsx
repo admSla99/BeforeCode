@@ -50,9 +50,9 @@ export function FirstmateBox({ exchanges, onSend, onStop }: FirstmateProps) {
       {error && <ErrorMessage message={error} />}
       {last && (
         <div className="flex flex-col gap-1 whitespace-pre-wrap">
-          {last.message && <p className="rounded-md bg-primary/10 px-2.5 py-1.5">{last.message}</p>}
+          {last.message && <p className="rounded-md bg-muted px-2.5 py-1.5">{last.message}</p>}
           {last.status === "answered" && (
-            <p className="border-l-2 border-primary pl-2.5" aria-label="First mate's reply">
+            <p className="border-l-2 pl-2.5" aria-label="First mate's reply">
               {last.reply}
             </p>
           )}

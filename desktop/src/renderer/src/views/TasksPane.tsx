@@ -22,11 +22,11 @@ const small = "h-auto px-2 py-px text-xs";
 
 /** The color at the left of a Task or a step, by its state. */
 const marks: Record<string, string> = {
-  claimed: "border-primary",
-  working: "border-primary",
-  completed: "border-success",
-  passed: "border-success",
-  merged: "border-success",
+  claimed: "border-foreground",
+  working: "border-foreground",
+  completed: "border-muted-foreground",
+  passed: "border-muted-foreground",
+  merged: "border-muted-foreground",
   paused: "border-warning",
   blocked: "border-warning",
 };
@@ -67,7 +67,7 @@ export function TasksPane({ work, error = "", now = new Date(), open, over = fal
     return (
       <article key={p.short_id} className="border-t pt-2 pb-2.5 text-[13px] wrap-anywhere">
         <div className="flex items-start gap-2">
-          <button type="button" className="min-w-0 flex-1 text-left text-sm font-semibold hover:text-primary" onClick={() => onOpen(p.short_id)}>
+          <button type="button" className="min-w-0 flex-1 text-left text-sm font-semibold hover:underline" onClick={() => onOpen(p.short_id)}>
             <span className="mono text-xs font-normal text-muted-foreground">{p.short_id}</span> {p.title}
           </button>
           {p.tasks.length > 0 && (
@@ -87,7 +87,7 @@ export function TasksPane({ work, error = "", now = new Date(), open, over = fal
         {p.phase && <p className="my-1">{p.phase.message}</p>}
         {command && (
           <div className="mt-1.5 flex items-center gap-2">
-            <code className="mono min-w-0 flex-1 rounded-sm bg-background px-1.5 py-0.5 text-xs">{command}</code>
+            <code className="mono min-w-0 flex-1 rounded-sm bg-muted px-1.5 py-0.5 text-xs">{command}</code>
             <Button className={small} aria-label={`Copy ${command}`} onClick={() => void copy(p.short_id, command)}>
               {copied === p.short_id ? "Copied" : "Copy"}
             </Button>
@@ -126,11 +126,11 @@ export function TasksPane({ work, error = "", now = new Date(), open, over = fal
           aria-label={`Show the Tasks pane: ${waiting} waiting for you, ${working} working`}
         >
           <span className="text-[13px] font-semibold">Tasks</span>
-          <span className={cn(number, waiting > 0 && "border-primary bg-primary text-card")} title="Waiting for you">
+          <span className={cn(number, waiting > 0 && "bg-warning-background font-semibold text-warning")} title="Waiting for you">
             {waiting}
           </span>
           <span className="text-[11px] text-muted-foreground">for you</span>
-          <span className={cn(number, working > 0 && "border-primary text-primary")} title="Working">
+          <span className={cn(number, working > 0 && "border-foreground")} title="Working">
             {working}
           </span>
           <span className="text-[11px] text-muted-foreground">working</span>

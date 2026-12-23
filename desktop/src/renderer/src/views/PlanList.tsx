@@ -1,14 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import type { Plan } from "@shared/types";
 
-const colors: Record<string, "success" | "primary" | "warning" | "muted"> = {
-  approved: "success",
-  done: "success",
-  "in-review": "primary",
-  "in-progress": "warning",
-  closed: "muted",
-};
-
 const cell = "border-b px-2.5 py-2 text-left";
 
 /** PlanList lists the plans in the order bfc list --json gives them, newest activity first. */
@@ -43,7 +35,7 @@ export function PlanList({ plans, onOpen = () => {} }: { plans: Plan[]; onOpen?:
             <td className={`${cell} mono`}>{plan.short_id}</td>
             <td className={cell}>{plan.title}</td>
             <td className={cell}>
-              <Badge variant={colors[plan.state]}>{plan.state}</Badge>
+              <Badge variant="muted">{plan.state}</Badge>
             </td>
             <td className={cell}>{plan.author.name || plan.author.email}</td>
           </tr>

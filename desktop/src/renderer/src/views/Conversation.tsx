@@ -19,8 +19,8 @@ export function Conversation({ turns }: { turns: FirstmateTurn[] }) {
         return (
           <article key={i} className="flex flex-col gap-1 border-b py-2.5 whitespace-pre-wrap">
             <p className="text-xs text-muted-foreground">{when(turn.at)}</p>
-            <p className="rounded-md bg-primary/10 px-2.5 py-1.5">{turn.message}</p>
-            {turn.reply && <p className="border-l-2 border-primary pl-2.5">{turn.reply}</p>}
+            <p className="rounded-md bg-muted px-2.5 py-1.5">{turn.message}</p>
+            {turn.reply && <p className="border-l-2 pl-2.5">{turn.reply}</p>}
             {turn.error && <ErrorMessage message={turn.error} />}
             {did.length > 0 && (
               <details className="text-muted-foreground">

@@ -5,7 +5,7 @@ export function BfcVersion({ status }: { status: BfcStatus | null }) {
   if (!status) return <span className="text-muted-foreground">Looking for bfc…</span>;
   if (status.found) return <span className="whitespace-nowrap text-muted-foreground">bfc {status.version}</span>;
   return (
-    <span className="text-destructive" role="alert">
+    <span className="text-warning" role="alert">
       {status.error} Install it as the{" "}
       <a href={status.installURL} target="_blank" rel="noreferrer">
         BeforeCode README

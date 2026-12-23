@@ -85,7 +85,7 @@ export function App() {
                       <Button
                         key={id}
                         variant="ghost"
-                        className={cn("rounded-none border-b-2 border-transparent", s.tab === id && "border-primary text-primary")}
+                        className={cn("rounded-none border-b-2 border-transparent", s.tab === id && "border-foreground")}
                         aria-current={s.tab === id ? "page" : undefined}
                         onClick={() => void app.show(id)}
                       >

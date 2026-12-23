@@ -52,7 +52,7 @@ export function QuestionItem({ question, onOpen, onAnswer, onSkip }: Props) {
               <Button key={i} className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal" disabled={busy} onClick={() => decide(() => onAnswer(question.id, option))}>
                 {option}
                 {option === question.recommended && (
-                  <Badge variant="primary" className="text-[11px]">
+                  <Badge variant="muted" className="text-[11px]">
                     recommended
                   </Badge>
                 )}

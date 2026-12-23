@@ -10,12 +10,12 @@ export function Line({ id, kind, label = id, onOpen, className, children }: { id
     <button
       type="button"
       className={cn(
-        "flex w-full flex-wrap items-baseline gap-2.5 rounded-sm bg-card px-2.5 py-2 text-left -outline-offset-2 outline-primary hover:bg-accent hover:outline-2 focus-visible:bg-accent focus-visible:outline-2",
+        "flex w-full flex-wrap items-baseline gap-2.5 rounded-sm bg-card px-2.5 py-2 text-left -outline-offset-2 hover:bg-accent hover:outline-2 focus-visible:bg-accent focus-visible:outline-2",
         className,
       )}
       onClick={() => onOpen(id)}
     >
-      {kind && <span className="min-w-16 text-primary">{kind}</span>}
+      {kind && <span className="min-w-16 text-muted-foreground">{kind}</span>}
       <span className="mono">{label}</span>
       {children}
     </button>

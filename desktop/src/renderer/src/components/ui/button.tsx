@@ -5,18 +5,20 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50",
   {
     variants: {
       variant: {
-        default: "border border-primary bg-primary text-primary-foreground enabled:hover:bg-primary/90",
-        outline: "border bg-card enabled:hover:bg-accent",
+        default: "bg-primary text-primary-foreground enabled:hover:bg-primary/85",
+        outline: "bg-muted enabled:hover:bg-[image:linear-gradient(var(--accent),var(--accent))]",
         ghost: "enabled:hover:bg-accent",
-        link: "text-primary underline-offset-4 enabled:hover:underline",
+        link: "font-normal text-muted-foreground underline-offset-3 enabled:hover:text-foreground enabled:hover:underline",
       },
       size: {
         default: "h-8 px-3",
-        sm: "h-6 px-2 text-xs",
+        sm: "h-6 rounded-md px-2 text-xs",
+        // A square for one icon, which needs an aria-label.
+        icon: "size-7 rounded-full",
         // As large as its text.
         text: "text-xs",
       },

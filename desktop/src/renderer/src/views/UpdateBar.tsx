@@ -35,7 +35,7 @@ export function UpdateBar({ update, onInstall, onRestart }: { update: UpdateStat
       )}
       {phase === "restarting" && <span role="status">Restarting…</span>}
       {error && (
-        <span className="text-destructive" role="alert">
+        <span className="text-warning" role="alert">
           {error} The installed version stays.{" "}
           <a href={releaseURL} target="_blank" rel="noreferrer">
             Release page
