@@ -1,65 +1,106 @@
 ## Context
 
-Issue #302, part of #299. Each role's `agent.Task` is filled by one function beside its owner in `cmd/bfc` (ADR 0044, decision 7); `internal/agent/claude/claude.go` turns it into the command line. Only the First mate sets `Tools`. `TestAgentPresetsCommandLine` owns the command line of every role.
+Issue #302, part of #299. Each role's `agent.Task` is filled by one function beside its owner in `cmd/bfc` (ADR 0044, decision 7); `internal/agent/claude/claude.go` turns it into the command line. Only the First mate sets `Tools`. `TestAgentPresetsCommandLine` owns the command line of every role. The names of the roles are those of the usage log (`cmd/bfc/usagelog.go`).
 
-Measured on 2026-12-23 in this repository, with Claude Code 2.1.356, Haiku and the prompt "Reply with exactly: ok". The numbers are the tokens of the first request.
+Measured on 2026-12-23 in this repository with Claude Code 2.1.356: the tokens of the first request.
 
 | Setup | First mate | Task |
 | --- | --- | --- |
 | Today | 48,070 | 42,837 |
-| Without MCP servers (`--strict-mcp-config`) | 13,797 | 45,302 |
-| Without MCP servers, with only the tools of the role (`--tools`) | 13,797 | 14,378 |
+| Without MCP servers (`--strict-mcp-config`), with only the tools of the role (`--tools`) | 13,797 | 14,378 |
 | The same without the developer's settings and skills | 13,396 | 13,980 |
 
+| Skills, First mate | Tokens |
+| --- | --- |
+| None | 13,427 |
+| Claude Code's own Skill tool: the repository's, the developer's and all plugins' (83) | 24,504 |
+| Two skills of the repository, listed by `bfc` in the prompt | 13,548 |
+
+- With the list in the prompt, the First mate read the file of the skill that fits and followed it, in English and in Slovak, and read none when none fitted.
 - `--tools` limits only the built-in tools. The tools of MCP servers came in beside them, also for the First mate.
-- Leaving out the developer's settings saves only about 400 tokens more. It would lose their login (a proxy or an `apiKeyHelper`), their `CLAUDE_CODE_GIT_BASH_PATH`, their hooks and the rules of their own `CLAUDE.md`, such as which git identity to use. So this plan keeps the settings, which the issue wanted to leave out (its AC-2), and the login needs no work of its own (its AC-3).
-- The effort comes from the developer's settings today. `--effort` sets it for one session.
+- Leaving out the developer's settings saves only about 400 tokens more. It would lose their login (a proxy or an `apiKeyHelper`), their `CLAUDE_CODE_GIT_BASH_PATH`, their hooks and the rules of their own `CLAUDE.md`, such as which git identity to use. So this plan keeps the settings, which the issue wanted to leave out (its AC-2, AC-3).
+- A headless session with `acceptEdits` may not write to `.claude/skills/`, also with a permission for it: Claude Code protects the directory. It may write to `.agents/skills/`, which several agents read.
+- `--mcp-config` with one server of two loads only that one.
 
-Assumed for the two questions that the issue leaves open; approving this plan decides them:
+Decided by the maintainer on 2026-12-23: these things can be set in the config; the First mate reads the standard places for skills, and that can be turned off.
 
-- A repository does not set the effort in its config. The defaults stand in the code, and a key can come when somebody needs one.
-- A session gets no MCP server at all, also not one from the repository's `.mcp.json`. Today a headless session could see such tools but not use them without a permission. A Task that needs one gets its own issue.
+Assumed; approving this plan decides it:
+
+- The setting is one of the repository, like `claude.models`. `bfc` reads it from the developer's checkout, so a changed line works from the next session, before it is committed.
+- The First mate still edits nothing and runs only `bfc` commands (ADR 0044). A skill gives it knowledge and a way to work, not more rights. What needs a command becomes a plan.
 
 ## Approach
 
-`agent.Task` gets an `Effort`, which the adapter passes as `--effort`, and the adapter always passes `--strict-mcp-config`. Every role names its built-in tools and its effort in one table in `cmd/bfc`, which the functions that fill the Tasks read:
+**Lean defaults.** `agent.Task` gets an `Effort`, passed as `--effort`, and the adapter always passes `--strict-mcp-config`. Every role has its defaults in one table in `cmd/bfc`:
 
-| Role | Tools | Effort |
-| --- | --- | --- |
-| Task, review fix | Bash, Read, Edit, Write, Grep, Glob | medium |
-| Change review | Bash, Read, Grep, Glob | high |
-| Grill, write-plan | Bash, Read, Grep, Glob | high |
-| Plan check, Thread, First mate | Bash, Read, Grep, Glob | medium |
-| Pull request | Bash | low |
-| Model probe of `bfc doctor` | none | low |
+| Role | Tools | Effort | Skills |
+| --- | --- | --- | --- |
+| `task`, `review-fix` | Bash, Read, Edit, Write, Grep, Glob | medium | project |
+| `review` | Bash, Read, Grep, Glob | high | off |
+| `grill`, `write-plan` | Bash, Read, Grep, Glob | high | project |
+| `firstmate`, `thread` | Bash, Read, Grep, Glob | medium | project |
+| `plan-check` | Bash, Read, Grep, Glob | medium | off |
+| `pull-request` | Bash | low | off |
+| `doctor` | none | low | off |
 
-The two roles where a mistake costs most later, planning and the independent review, think more. `AllowedTools` and the permission modes stay as they are, so no role may do more than today. A Task loses the tools it could only see or not use alone: the web, notebooks and subagents. Subagents of a Task would spend tokens that nobody planned.
+Planning and the independent review think more, because a mistake there costs most later. The review and the plan check read no skills, so that they judge by the plan alone.
 
-The table and its reasons go into a new ADR 0051.
+**The config.** Version 12 has a section `roles`. Every key is optional:
+
+```yaml
+version: 12
+
+roles:
+  firstmate:
+    effort: low
+    skills: project         # off, project, all, or a list of names
+    tools: [WebSearch]      # beside the tools of the role
+  task:
+    mcp: [playwright]       # servers of the repository's .mcp.json
+```
+
+`tools` and `mcp` add to the defaults and allow what they add, because a headless session cannot ask. A tool that writes files (Edit, Write, NotebookEdit) can be added to no role that lacks it. A file of an older version stays valid, so nobody must update `bfc` before they use the section.
+
+**Skills.** With `project`, or a list of names, `bfc` finds the skills in `.claude/skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` of the directory the session works in. It ends the prompt with one line for each: the name, the description and the path, and the instruction to read the file before doing what the skill is for. It leaves out the `beforecode` skill, which `bfc setup claude` writes for the developer's own sessions, and those with `disable-model-invocation`. The list stands in every turn, so a kept session of the First mate knows a new skill at once. With `all`, the session gets Claude Code's own Skill tool instead, with the developer's and all plugins' skills. `off` gives none.
+
+**Creating a skill.** The `firstmate` skill says what to do when the developer wants to teach it something: write a plan whose Task adds `.agents/skills/<name>/SKILL.md`, with the developer's words in the Intent. A developer may also write the file by hand or in their own session, in either directory.
+
+`bfc doctor` names the skills each role gets, and warns about a name in the config that no file or no server of `.mcp.json` has, and about a `SKILL.md` without a name or a description.
+
+New ADR 0051 holds the table, the measurements and the reasons.
 
 ## Affected areas
 
-- `internal/agent/agent.go`, `internal/agent/claude/claude.go`, `internal/doctor/models.go`.
-- `cmd/bfc`: a new file with the table, and the functions that fill the Tasks.
-- New `docs/adr/0051-…`, `docs/design.md`, `docs/guide.md`.
+- `internal/agent/agent.go`, `internal/agent/claude/claude.go`, `internal/config`, `internal/doctor`.
+- `cmd/bfc`: a new file with the table and the skills, and the functions that fill the Tasks.
+- `.beforecode/skills/firstmate/SKILL.md`, the built-in copy and the repository's.
+- New `docs/adr/0051-…`, notes in ADR 0003 and 0044, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Role**).
 
 ## Out of scope
 
 - The developer's settings, hooks, plugins and `CLAUDE.md` stay in force, except for the effort.
-- A config key for the effort or the tools, and MCP servers for a Task.
-- The model of each role.
-- Shorter texts of `bfc prime` and the skills.
+- More commands for the First mate, and any change to the shell gate.
+- Switches in the Desktop app, and a setting of one developer that the repository does not see.
+- The model of each role, and removing tools of a role.
+- This repository's own config stays at version 11.
 
 ## Tasks
 
 - T-1: Add `Effort` to `agent.Task`, pass `--effort` and `--strict-mcp-config`, and give every role its tools and effort from one table. Tests first.
-- T-2: Write ADR 0051 and update `docs/design.md` and `docs/guide.md`. Do the real run of AC-5 and AC-6 and open the pull request with `Closes #302`.
+- T-2: Add config version 12 with `roles` (`effort`, `skills`, `tools`, `mcp`) and use `effort`, `tools` and `mcp` in every role. Let `bfc doctor` check them. Tests first.
+- T-3: List the skills of a role in its prompt, with `off`, `project`, `all` and names, let `bfc doctor` name them, and teach the `firstmate` skill how a new skill comes to be. Tests first.
+- T-4: Write ADR 0051 and update the docs. Do the real runs of AC-5, AC-6 and AC-11 and open the pull request with `Closes #302`.
 
 ## Acceptance criteria
 
-- AC-1: The command line of every role has `--strict-mcp-config`, its tools and its effort from the table, also when it resumes a session. `TestAgentPresetsCommandLine` checks them for each role.
-- AC-2: A role that is not in the table cannot start: a test fails when a role of the usage log has no tools or no effort.
-- AC-3: `AllowedTools`, the permission mode and the model of every role are the same as before.
-- AC-4: The hooks that `bfc setup claude` writes still run: in the real run the gate log has the commands of the Task, and an edit outside the worktree is refused by the test that covers it today.
-- AC-5: In this repository the first request of the First mate and of a Task has at most 17,000 tokens. The pull request has a table of every role before and after.
-- AC-6: A real run of the plan of #301's test (one Task, its Change review, two turns of the First mate) ends with a completed Task and a passing review. The pull request compares `bfc usage` with the run of #311: $0.2111 for the Task, $0.1171 for the review and $0.2355 for the First mate. The First mate costs at most half.
+- AC-1: Without a `roles` section, the command line of every role has `--strict-mcp-config` and its tools and effort of the table, also when it resumes a session. `TestAgentPresetsCommandLine` checks each role.
+- AC-2: A test fails when a role of the usage log has no entry in the table.
+- AC-3: Without a `roles` section, the permission mode, the model and `AllowedTools` of every role are the same as before.
+- AC-4: The hooks that `bfc setup claude` writes still run in every role.
+- AC-5: In this repository the first request of the First mate and of a Task has at most 17,000 tokens. The pull request has the numbers of every role before and after.
+- AC-6: A real run of one Task, its Change review and two turns of the First mate ends with a completed Task and a passing review. The pull request compares `bfc usage` with the run of #311 ($0.2111, $0.1171 and $0.2355). The First mate costs at most half.
+- AC-7: In a version 12 config, `effort` replaces the effort of the role, and `tools` and `mcp` add to it and are allowed. Only the named servers of `.mcp.json` are loaded. An unknown role, effort or value of `skills`, a writing tool for a role that has none, and the section in an older version are errors that name the key.
+- AC-8: With `skills: project`, the prompt of each turn ends with the name, the description and the path of every skill in `.claude/skills` and `.agents/skills`, without `beforecode`; with a list, of those named. A skill added between two turns stands in the next one. Without any skill the prompt is the same as before.
+- AC-9: With `skills: off` the prompt has no list, and the Skill tool is not offered. With `all` the Skill tool is offered and allowed.
+- AC-10: `bfc doctor` names the skills of each role that has some, and warns about a missing skill or server and about a broken `SKILL.md`. A session starts without what is missing.
+- AC-11: In a real run, the developer asks the First mate to learn a procedure; it writes a plan for `.agents/skills/<name>/SKILL.md`, the runner implements it, and after the merge the First mate follows the skill in its next turn. With `skills: off` it does not.
