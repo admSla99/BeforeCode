@@ -61,6 +61,16 @@ export function spawnOptions(dir: string): SpawnOptionsWithStdioTuple<StdioNull,
 
 type Child = ChildProcessByStdio<null, Readable, Readable>;
 
+/**
+ * onceExited calls then when child has exited, at once when it has already.
+ * What bfc started may hold its pipes open, so "close" may come much later;
+ * for a call that is stopped, the exit is the end.
+ */
+function onceExited(child: Child, then: () => void): void {
+  if (child.exitCode !== null || child.signalCode !== null) then();
+  else child.once("exit", then);
+}
+
 /** Bfc runs one bfc executable. */
 export class Bfc {
   private readonly running = new Set<Promise<unknown>>();
@@ -78,8 +88,7 @@ export class Bfc {
         let stderr = "";
         child.stderr.setEncoding("utf8").on("data", (data: string) => (stderr += data));
         const timer = setTimeout(() => {
-          // What bfc started may hold its pipes open, so its exit is the end.
-          child.once("exit", () => settle.fail(new Error(`bfc ${args.join(" ")} took longer than ${timeout / 1000}s`)));
+          onceExited(child, () => settle.fail(new Error(`bfc ${args.join(" ")} took longer than ${timeout / 1000}s`)));
           child.kill("SIGKILL");
         }, timeout);
         return { stderr: () => stderr, end: () => clearTimeout(timer) };
@@ -115,11 +124,10 @@ export class Bfc {
         // there this kills bfc at once.
         let timer: NodeJS.Timeout | undefined;
         const stop = () => {
+          onceExited(child, () => settle.fail(new Stopped()));
           child.kill("SIGINT");
-          timer = setTimeout(() => child.kill("SIGKILL"), this.options.grace ?? interruptGrace);
+          if (child.exitCode === null) timer = setTimeout(() => child.kill("SIGKILL"), this.options.grace ?? interruptGrace);
         };
-        // As in run, its exit is the end.
-        child.once("exit", () => signal.aborted && settle.fail(new Stopped()));
         signal.addEventListener("abort", stop, { once: true });
         return {
           stderr: () => {

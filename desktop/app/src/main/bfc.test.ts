@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fakeBfc, tempDir, write } from "../../test/fake";
-import { Bfc, BfcError, NotFoundError, spawnOptions, Stopped } from "./bfc";
+import { Bfc, type BfcOptions, BfcError, NotFoundError, spawnOptions, Stopped } from "./bfc";
 
 // The cases of desktop/internal/bfccli/bfccli_test.go and console_windows_test.go.
 describe("run", () => {
@@ -72,6 +72,38 @@ describe("run", () => {
       .then(() => (done = true));
     await bfc.idle();
     expect(done).toBe(true);
+  });
+});
+
+// bfc has ended, but a process it started still holds its pipes, so neither
+// "exit" nor "close" comes any more.
+describe("a bfc that ended before its pipes did", () => {
+  // It runs elsewhere, so that it does not hold the directory of the test.
+  const leaves = `import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], { cwd: tmpdir(), stdio: ["ignore", "inherit", "inherit"], detached: true, windowsHide: true }).unref();
+console.error("gone");
+`;
+  const leaving = (options: BfcOptions = {}) => {
+    const dir = tempDir();
+    write(dir, { "leaves.mjs": leaves });
+    return { dir, bfc: new Bfc({ path: process.execPath, prefix: ["leaves.mjs"], ...options }) };
+  };
+
+  it("ends at the time limit", async () => {
+    const { dir, bfc } = leaving({ timeout: 1500 });
+    const start = Date.now();
+    await expect(bfc.run(dir, [])).rejects.toThrow("took longer than 1.5s");
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+
+  it("ends when stopped", async () => {
+    const { dir, bfc } = leaving();
+    const stop = new AbortController();
+    const start = Date.now();
+    setTimeout(() => stop.abort(), 1500);
+    await expect(bfc.stream(dir, [], () => {}, stop.signal)).rejects.toBeInstanceOf(Stopped);
+    expect(Date.now() - start).toBeLessThan(3000);
   });
 });
 
