@@ -179,6 +179,30 @@ func TestUpdateWithoutADesktopDownload(t *testing.T) {
 	}
 }
 
+// bfc-4z9e: a roll back to a release without a Desktop download, such as
+// one from before the Desktop app, updates bfc alone too, but does not
+// send anyone there for a new app or call the installed one old.
+func TestUpdateRollsBackWithoutADesktopDownload(t *testing.T) {
+	t.Parallel()
+	releasesWithoutDesktop(t)
+	exe := installed(t, "bfc v0.4.0")
+	app := withDesktop(t, exe, "app v0.4.0")
+	out, err := bfcUpdateOn(t, "linux/amd64", "v0.4.0", exe, nil, "v0.2.0")
+	if err != nil {
+		t.Fatalf("bfc update v0.2.0: %v\n%s", err, out)
+	}
+	if want := "note: bfc v0.2.0 has no download of the Desktop app, so " + app + " is unchanged"; !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+	for _, w := range []string{"new Desktop app", "delete"} {
+		if strings.Contains(out, w) {
+			t.Errorf("output has %q:\n%s", w, out)
+		}
+	}
+	wantFile(t, exe, "bfc v0.2.0")
+	wantFile(t, app, "app v0.4.0")
+}
+
 // bfc-4z9e AC-3: a Desktop download that is there but cannot be fetched
 // or checked changes neither.
 func TestUpdateBrokenDesktopDownloadChangesNothing(t *testing.T) {

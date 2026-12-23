@@ -200,8 +200,12 @@ func runUpdate(cmd *cobra.Command, current string, args []string, opt updateOpti
 			// changes with bfc.
 			doDesktop = false
 			desk.Version = target
-			note = fmt.Sprintf("the Desktop app %s is not updated any more; the new Desktop app is on the release page, %s, and you may delete the old one",
-				filepath.Join(filepath.Dir(exe), bfcupdate.DesktopApp(goos)), page)
+			old := filepath.Join(filepath.Dir(exe), bfcupdate.DesktopApp(goos))
+			note = fmt.Sprintf("the Desktop app %s is not updated any more; the new Desktop app is on the release page, %s, and you may delete the old one", old, page)
+			if comparable && semver.Compare(target, current) < 0 {
+				// A roll back, perhaps to before there was a Desktop app.
+				note = fmt.Sprintf("bfc %s has no download of the Desktop app, so %s is unchanged", target, old)
+			}
 		case noDownload:
 			return fmt.Errorf("bfc update --desktop: %w; %s; see the release page, %s", err, unchanged, page)
 		case err != nil:
