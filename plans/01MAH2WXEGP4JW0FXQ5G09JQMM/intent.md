@@ -15,7 +15,9 @@ A lean default alone takes something away: a repository could no longer give the
 
 > "first mate by mal vediet citat standartne ai agents veci ako .claude/skills a pod ale mala by byt moznost to vypnut zapnut"
 
-The developer wants to set these things per role, add and create skills for the First mate, have it read the standard places for skills, and turn that on and off.
+> "súhlasím s oboma, doplň príkazy do #302"
+
+The last one is about commands: the First mate gets commands that only read (`git`, `gh`, `bfc usage`), and the config can give it more. The developer wants to set these things per role, add and create skills for the First mate, have it read the standard places for skills, and turn that on and off.
 
 ## Who it is for
 
