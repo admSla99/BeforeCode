@@ -66,3 +66,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0048-worktrees-outside-the-git-directory.md`](adr/0048-worktrees-outside-the-git-directory.md): the worktrees of Tasks live in `~/.beforecode/worktrees/<clone>`, outside `.git`, where Claude Code refuses to write.
 - [`adr/0049-gates-in-the-developers-words.md`](adr/0049-gates-in-the-developers-words.md): an agent carries out a Gate that the developer asked for in words, which `bfc` checks; one step approves one's own draft.
 - [`adr/0050-usage-stays-in-the-clone.md`](adr/0050-usage-stays-in-the-clone.md): each session `bfc` starts leaves a line with its tokens and cost in a log of the clone, never in the Plans ref.
+- [`adr/0052-the-desktop-app-on-electron.md`](adr/0052-the-desktop-app-on-electron.md): the Desktop app is built on Electron with React, in `desktop/app/`, in place of Wails with Svelte.

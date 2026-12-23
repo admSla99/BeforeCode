@@ -1,6 +1,6 @@
 # ADR 0027: A Desktop app for reviewing plans, in place of the web view of phase 6
 
-Date: 2026-12-08. Status: accepted. Decided by the maintainer in plan bfc-58ge (GitHub #83, #164). Amended by [ADR 0033](0033-desktop-app-submits-plans.md) on 2026-12-15: decision 3, the Desktop app also offers submit; withdraw, close and done stay in the TUI and the CLI. Amended by [ADR 0044](0044-the-first-mate.md) on 2026-12-18: decisions 2 and 3, the Desktop app is also where the developer talks to the First mate and decides what waits on them.
+Date: 2026-12-08. Status: accepted. Decided by the maintainer in plan bfc-58ge (GitHub #83, #164). Amended by [ADR 0033](0033-desktop-app-submits-plans.md) on 2026-12-15: decision 3, the Desktop app also offers submit; withdraw, close and done stay in the TUI and the CLI. Amended by [ADR 0044](0044-the-first-mate.md) on 2026-12-18: decisions 2 and 3, the Desktop app is also where the developer talks to the First mate and decides what waits on them. Amended by [ADR 0052](0052-the-desktop-app-on-electron.md) on 2026-12-23: decision 5, Electron with React in place of Wails with Svelte.
 
 ## Context
 
