@@ -36,7 +36,7 @@ export function Composer({ placeholder, submitLabel = "Comment", onSubmit, onCan
 
   return (
     <form className="flex flex-col gap-1.5" onSubmit={submit}>
-      <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} rows={3} aria-label={placeholder} />
+      <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} rows={2} aria-label={placeholder} />
       {showAsk && <Input className="h-7 text-xs" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask (optional): email addresses" aria-label="Ask" />}
       {disabledReason && <div className="text-xs text-muted-foreground">{disabledReason}</div>}
       {error && <ErrorMessage message={error} className="text-xs" />}

@@ -81,6 +81,9 @@ export function App() {
               onAskClaude={app.askClaude}
               onApprove={app.approve}
               onSubmit={app.submit}
+              work={s.work?.plans.find((p) => p.short_id === s.current?.short_id)}
+              now={s.now}
+              onCopy={app.copyText}
             />
           </div>
         ) : (

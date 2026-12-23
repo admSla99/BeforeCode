@@ -5,8 +5,8 @@ import { useAction } from "@/lib/action";
 import type { PlanDetail } from "@shared/types";
 import { ErrorMessage } from "./ErrorMessage";
 
-const box = "flex flex-col gap-1.5 border-t bg-card px-8 py-2.5";
-const remark = "border-t px-8 py-2 text-[13px] text-muted-foreground";
+const box = "flex flex-col gap-1.5 border-t px-7 py-3";
+const remark = "border-t px-7 py-2 text-muted-foreground";
 
 /**
  * ApproveBox holds the Gates of the Desktop app: submit for a draft (ADR 0033)
@@ -36,7 +36,7 @@ export function ApproveBox({ plan, onApprove, onSubmit = async () => {} }: { pla
               void run(onSubmit);
             }}
           >
-            <strong>Submit for review</strong>
+            <strong className="font-semibold">Submit for review</strong>
             <div className="flex items-center gap-3">
               <span className="flex-1 text-xs text-muted-foreground">The Approvals the review needs come from the repository's config. Submitting as {viewer}</span>
               <Button type="submit" variant="default" disabled={busy}>
@@ -75,7 +75,7 @@ export function ApproveBox({ plan, onApprove, onSubmit = async () => {} }: { pla
           });
         }}
       >
-        <strong>Approve this plan</strong>
+        <strong className="font-semibold">Approve this plan</strong>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Note (optional)" aria-label="Note" />
         <div className="flex items-center gap-3">
           <span className="flex-1 text-xs text-muted-foreground">

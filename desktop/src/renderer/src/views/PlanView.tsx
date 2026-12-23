@@ -4,10 +4,12 @@ import { Button } from "@/components/ui/button";
 import { nearestRef, type ClaudeActions } from "@/lib/claude";
 import { activeHeading, render, withoutFrontMatter } from "@/lib/markdown";
 import { counts } from "@/lib/threads";
-import type { Message, PlanDetail, Ref } from "@shared/types";
+import { cn } from "@/lib/utils";
+import type { Message, PlanDetail, Ref, WorkPlan } from "@shared/types";
 import { ApproveBox } from "./ApproveBox";
 import { Discussion, type AskTarget } from "./Discussion";
 import { Outline } from "./Outline";
+import { Copy, PhaseLine, TaskList } from "./PlanWork";
 
 type Doc = "plan" | "intent";
 
@@ -44,40 +46,45 @@ function decorate(article: HTMLElement, messages: Message[], refs: Ref[]): void 
   }
 }
 
+/** still says that the person asked the system for less motion. */
+const still = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 const find = (article: HTMLElement | null, id: string) => article?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`) ?? null;
 
 interface Props {
   plan: PlanDetail;
   onBack: () => void;
-  backLabel?: string;
   openURL: (url: string) => void;
   onSend?: (ref: string, body: string, to: string[]) => Promise<void>;
   onReply?: (id: string, body: string, to: string[]) => Promise<void>;
-  syncStatus?: string;
-  onRefresh?: () => void;
   claude?: ClaudeActions;
   onAskClaude?: (ref: string, body: string) => Promise<void>;
   onApprove?: (note: string) => Promise<void>;
   onSubmit?: () => Promise<void>;
+  /** What goes on with the plan, from bfc work; null when bfc does not say. */
+  work?: WorkPlan | null;
+  now?: Date;
+  onCopy?: (text: string) => Promise<void>;
 }
 
 /**
- * PlanView shows one plan for reading: header, the Plan document or the
- * Intent, an outline and the Discussion. Nothing here edits the plan.
+ * PlanView is the page of one plan: what goes on with it, its Tasks, the Plan
+ * document or the Intent with an outline, the Discussion and its Gates.
+ * Nothing here edits the plan.
  */
 export function PlanView({
   plan,
   onBack,
-  backLabel = "Plans",
   openURL,
   onSend = ok,
   onReply = ok,
-  syncStatus = "",
-  onRefresh,
   claude = noClaude,
   onAskClaude = ok,
   onApprove = ok,
   onSubmit = ok,
+  work = null,
+  now = new Date(),
+  onCopy = ok,
 }: Props) {
   const { messages, refs } = plan;
   const [askTarget, setAskTarget] = useState<AskTarget | null>(null);
@@ -97,6 +104,7 @@ export function PlanView({
   );
   const html = useMemo(() => ({ __html: rendered.html }), [rendered]);
 
+  const scroller = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLElement>(null);
   const [active, setActive] = useState("");
   useEffect(() => setActive(rendered.headings[0]?.id ?? ""), [rendered]);
@@ -109,7 +117,7 @@ export function PlanView({
   const [target, setTarget] = useState<{ id: string } | null>(null);
   useEffect(() => {
     if (!target) return;
-    find(article.current, target.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    find(article.current, target.id)?.scrollIntoView({ behavior: still() ? "auto" : "smooth", block: "start" });
     setActive(target.id);
   }, [target]);
   const select = (id: string) => setTarget({ id });
@@ -125,7 +133,7 @@ export function PlanView({
 
   function scrolled() {
     const el = article.current!;
-    const base = el.getBoundingClientRect().top;
+    const base = scroller.current!.getBoundingClientRect().top;
     const tops = rendered.headings.flatMap((h) => {
       const heading = find(el, h.id);
       return heading ? [{ id: h.id, top: heading.getBoundingClientRect().top - base }] : [];
@@ -144,8 +152,8 @@ export function PlanView({
     setSelection({
       ref: nearestRef(el, range.startContainer, doc, refs),
       quote,
-      x: rect.left - box.left + el.scrollLeft,
-      y: rect.bottom - box.top + el.scrollTop + 4,
+      x: Math.max(0, Math.min(rect.left - box.left, box.width - 100)),
+      y: rect.bottom - box.top + 4,
     });
   }
 
@@ -169,86 +177,88 @@ export function PlanView({
   const created = plan.created ? new Date(plan.created).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
 
   const tab = (name: Doc, label: string) => (
-    <Button role="tab" aria-selected={doc === name} variant={doc === name ? "default" : "outline"} className="h-7 flex-1 px-1.5 text-xs" onClick={() => setShown(name)}>
+    <Button role="tab" aria-selected={doc === name} variant={doc === name ? "outline" : "ghost"} className={cn("h-7 flex-1 px-1.5 text-xs", doc !== name && "font-normal text-muted-foreground")} onClick={() => setShown(name)}>
       {label}
     </Button>
   );
 
+  const person = plan.author.name || plan.author.email;
+  const quiet = "h-auto bg-transparent px-1 py-0 font-normal";
+
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-start gap-4 border-b bg-card px-5 py-3">
-        <Button aria-label={backLabel === "Plans" ? "Back to the plans" : "Back to the Inbox"} onClick={onBack}>
-          ← {backLabel}
-        </Button>
-        <div>
-          <h2 className="mb-1 text-lg font-bold">{plan.title}</h2>
-          <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted-foreground">
-            <span className="mono">{plan.short_id}</span>
-            <Badge>{plan.state}</Badge>
-            <span>
-              by {plan.author.name || plan.author.email}
-              {you && (
-                <>
-                  {" "}
-                  <strong>(You)</strong>
-                </>
-              )}
-            </span>
-            {created && <span>created {created}</span>}
-            {(plan.state === "in-review" || plan.state === "approved") && (
-              <span>
-                {plan.approvals} of {plan.required_approvals} approvals
-              </span>
-            )}
-          </div>
-        </div>
-        <span className="flex-1" />
-        {syncStatus && (
-          <span className="self-center text-xs text-muted-foreground" role="status">
-            {syncStatus}
-          </span>
-        )}
-        {onRefresh && (
-          <Button aria-label="Sync now" onClick={onRefresh}>
-            ⟳
+      <header className="flex flex-none flex-col gap-2 border-b px-7 pt-4 pb-3">
+        <div className="flex items-start gap-2">
+          <Button variant="ghost" size="icon" className="-ml-4 shrink-0" aria-label="Back to the First mate" title="Back to the First mate" onClick={onBack}>
+            <svg width="9" height="13" viewBox="0 0 9 13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M7 1.500l-5 5 5 5" />
+            </svg>
           </Button>
-        )}
+          <h2 className="min-w-0 text-xl font-semibold tracking-tight wrap-anywhere">{plan.title}</h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
+          <Badge variant="muted">{plan.state}</Badge>
+          <span>
+            by {person}
+            {you && (
+              <>
+                {" "}
+                <strong className="font-medium">(You)</strong>
+              </>
+            )}
+          </span>
+          {created && <span>created {created}</span>}
+          {(plan.state === "in-review" || plan.state === "approved") && (
+            <span>
+              {plan.approvals} of {plan.required_approvals} approvals
+            </span>
+          )}
+          <Copy text={plan.short_id} label={`Copy ${plan.short_id}`} onCopy={onCopy} className={quiet}>
+            {plan.short_id}
+          </Copy>
+        </div>
+        {work?.phase && <PhaseLine plan={work} phase={work.phase} viewer={plan.viewer} onCopy={onCopy} />}
       </header>
-      <div className="flex min-h-0 flex-1">
-        <aside className="w-60 flex-none overflow-y-auto border-r p-3">
-          <div className="mb-3 flex gap-1" role="tablist">
+      {/* A narrow window has the outline above the Discussion, a wide one has it at the left. */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_18.5rem] grid-rows-[fit-content(35%)_minmax(0,1fr)] min-[1400px]:grid-cols-[13rem_minmax(0,1fr)_20rem] min-[1400px]:grid-rows-[minmax(0,1fr)]">
+        <aside aria-label="Document" className="col-start-2 row-start-1 min-h-0 overflow-y-auto border-b border-l p-3 min-[1400px]:col-start-1 min-[1400px]:border-0">
+          <div className="mb-2 flex gap-1" role="tablist">
             {hasPlan && tab("plan", "Plan document")}
             {tab("intent", "Intent")}
           </div>
           <Outline headings={rendered.headings} active={active} onSelect={select} />
         </aside>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <article ref={article} className="relative flex-1 overflow-y-auto px-8 pt-2 pb-16" onScroll={scrolled} onClick={click} onMouseUp={mouseUp}>
-            <div className="markdown" dangerouslySetInnerHTML={html} />
-            {selection && (
-              <Button
-                variant="default"
-                size="sm"
-                className="absolute z-2"
-                style={{ left: selection.x, top: selection.y }}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseUp={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAskTarget({ ref: selection.ref, quote: selection.quote });
-                  setSelection(null);
-                }}
-              >
-                Ask Claude
-              </Button>
-            )}
-          </article>
+        <div className="col-start-1 row-span-2 row-start-1 flex min-h-0 min-w-0 flex-col min-[1400px]:col-start-2 min-[1400px]:row-span-1">
+          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={scrolled}>
+            {work && work.tasks.length > 0 && (work.phase || work.state === "done") && <TaskList plan={work} viewer={plan.viewer} now={now} />}
+            <article ref={article} className="relative mx-auto max-w-3xl px-7 pt-1 pb-12 text-base" onClick={click} onMouseUp={mouseUp}>
+              <div className="markdown" dangerouslySetInnerHTML={html} />
+              {selection && (
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="absolute z-2"
+                  style={{ left: selection.x, top: selection.y }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAskTarget({ ref: selection.ref, quote: selection.quote });
+                    setSelection(null);
+                  }}
+                >
+                  Ask Claude
+                </Button>
+              )}
+            </article>
+          </div>
           <ApproveBox plan={plan} onApprove={onApprove} onSubmit={onSubmit} />
         </div>
-        <aside className="min-h-0 w-85 flex-none overflow-y-auto border-l bg-card">
+        <aside className="col-start-2 row-start-2 min-h-0 overflow-y-auto border-l min-[1400px]:col-start-3 min-[1400px]:row-start-1">
           <Discussion
             messages={messages}
             refs={refs}
+            viewer={plan.viewer.email}
             selectedRef={selectedRef}
             onSelectRef={setSelectedRef}
             onRef={showRef}

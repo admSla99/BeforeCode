@@ -26,8 +26,11 @@ export function groupOf(plan: WorkPlan, viewer: Person): Group {
   if (phase.name === "queued") return "queued";
   // Nobody has started it; one in progress that is ready has stalled.
   if (phase.name === "ready" && plan.state === "approved") return "backlog";
-  return (phase.waits_on ?? []).some((p) => same(p, viewer)) ? "you" : "others";
+  return waitsOn(plan, viewer) ? "you" : "others";
 }
+
+/** waitsOn says whether the plan waits for this person, as bfc decided. */
+export const waitsOn = (plan: Pick<WorkPlan, "phase">, person: Person): boolean => !!plan.phase?.waits_on.some((p) => same(p, person));
 
 /** plansOf are the plans of a group in bfc's order. */
 export function plansOf(work: Work | null, group: Group): WorkPlan[] {

@@ -15,6 +15,8 @@ export interface AskTarget {
 interface Props {
   messages: Message[];
   refs: Ref[];
+  /** The email of the developer, whose open Questions stand out. */
+  viewer?: string;
   /** The part a comment is about, "" for the whole plan. */
   selectedRef?: string;
   onSelectRef?: (ref: string) => void;
@@ -31,18 +33,18 @@ interface Props {
  * Discussion is the panel next to the plan: every Thread with its replies, and
  * a box to comment on the plan or on the selected part.
  */
-export function Discussion({ messages, refs, selectedRef = "", onSelectRef = () => {}, onRef, onSend, onReply, claude, askTarget = null, onAskTarget = () => {}, onAskClaude }: Props) {
+export function Discussion({ messages, refs, viewer = "", selectedRef = "", onSelectRef = () => {}, onRef, onSend, onReply, claude, askTarget = null, onAskTarget = () => {}, onAskClaude }: Props) {
   const busy = otherTurn(claude);
   const tree = useMemo(() => threads(messages), [messages]);
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label="Discussion">
-      <h3 className="px-3.5 pt-3 pb-1.5 font-bold">Discussion</h3>
-      <div className="flex-1 overflow-y-auto px-3.5">
+      <h3 className="px-3.5 pt-3 pb-1.5 font-semibold">Discussion</h3>
+      <div className="min-h-36 flex-1 overflow-y-auto px-3.5">
         {tree.length === 0 && <p className="text-muted-foreground">Discuss this plan with your team and ask Claude about any part of it.</p>}
         {tree.map((node) => (
-          <div key={node.message.id} className="border-b">
-            <MessageItem node={node} refs={refs} onRef={onRef} onReply={onReply} claude={claude} />
+          <div key={node.message.id} className="border-b last:border-b-0">
+            <MessageItem node={node} refs={refs} viewer={viewer} onRef={onRef} onReply={onReply} claude={claude} />
           </div>
         ))}
       </div>
@@ -54,7 +56,7 @@ export function Discussion({ messages, refs, selectedRef = "", onSelectRef = () 
               ×
             </Button>
           </div>
-          {askTarget.quote && <blockquote className="mt-1 mb-1.5 max-h-20 overflow-y-auto border-l-3 px-2 py-1 text-xs whitespace-pre-wrap text-muted-foreground">{askTarget.quote}</blockquote>}
+          {askTarget.quote && <blockquote className="mt-1 mb-1.5 max-h-20 overflow-y-auto border-l-2 px-2 py-1 text-xs whitespace-pre-wrap text-muted-foreground">{askTarget.quote}</blockquote>}
           <Composer
             placeholder="Your question to Claude"
             submitLabel="Ask Claude"

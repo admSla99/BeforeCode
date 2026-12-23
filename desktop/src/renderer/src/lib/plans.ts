@@ -2,7 +2,7 @@
 // in, the one short word its row says, and the search. bfc decides the Plan
 // phase and what waits for the developer; nothing here works it out again.
 import type { InboxData, Person, Plan, Work, WorkPlan } from "@shared/types";
-import { completed } from "./work";
+import { completed, waitsOn } from "./work";
 
 export type GroupId = "working" | "you" | "others" | "drafts" | "done";
 
@@ -32,12 +32,10 @@ export interface PlanSources {
 /** How long a done plan stays in the list, as in bfc work. */
 const doneDays = 7;
 
-const same = (a: Person, b: Person) => a.email.toLowerCase() === b.email.toLowerCase();
-
 /** groupOf is the one rule for the group of a plan; waits says that the Inbox has an item of it. */
 function groupOf({ state, phase }: Pick<WorkPlan, "state" | "phase">, viewer: Person, waits: boolean): GroupId {
   if (state === "done") return "done";
-  if (waits || phase?.waits_on.some((p) => same(p, viewer))) return "you";
+  if (waits || waitsOn({ phase }, viewer)) return "you";
   if (phase ? ["working", "reviewing", "queued"].includes(phase.name) : state === "in-progress") return "working";
   return state === "draft" ? "drafts" : "others";
 }

@@ -12,7 +12,7 @@ export function Outline({ headings, active, onSelect }: { headings: Heading[]; a
             <a
               href={`#${h.id}`}
               className={cn(
-                "block truncate rounded-sm px-2 py-0.5 text-muted-foreground no-underline hover:text-foreground",
+                "block truncate rounded-md px-2 py-0.5 text-muted-foreground no-underline hover:text-foreground",
                 h.id === active && "active bg-accent font-medium text-foreground",
               )}
               aria-current={h.id === active ? "location" : undefined}

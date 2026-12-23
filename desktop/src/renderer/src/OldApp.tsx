@@ -63,12 +63,9 @@ export function App() {
               key={s.current.short_id}
               plan={s.current}
               onBack={() => void app.back()}
-              backLabel={s.tab === "inbox" ? "Inbox" : "Plans"}
               openURL={app.openURL}
               onSend={app.send}
               onReply={app.reply}
-              syncStatus={syncStatus}
-              onRefresh={() => app.refresh()}
               claude={{ turn: s.turn, ...app.claude }}
               onAskClaude={app.askClaude}
               onApprove={app.approve}

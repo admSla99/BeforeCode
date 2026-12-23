@@ -184,6 +184,9 @@
     padding: 8px 0;
     border-top: 1px solid var(--border);
   }
+  .markdown li.criterion:first-child {
+    border-top: 0;
+  }
   .markdown li.criterion p {
     display: inline;
   }

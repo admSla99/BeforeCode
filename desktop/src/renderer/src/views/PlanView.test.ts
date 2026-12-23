@@ -66,7 +66,7 @@ describe("PlanView", () => {
   it("goes back to the list", async () => {
     const onBack = vi.fn();
     render(PlanView, { plan: detail(), onBack, openURL: noop });
-    await fireEvent.click(screen.getByRole("button", { name: "Back to the plans" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Back to the First mate" }));
     expect(onBack).toHaveBeenCalled();
   });
 

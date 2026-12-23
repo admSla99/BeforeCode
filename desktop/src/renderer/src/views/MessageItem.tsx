@@ -11,20 +11,21 @@ import { Composer } from "./Composer";
 interface Props {
   node: Node;
   refs: Ref[];
+  /** The email of the developer. */
+  viewer?: string;
   onRef: (ref: string) => void;
   onReply: (id: string, body: string, to: string[]) => Promise<void>;
   claude: ClaudeActions;
 }
 
-const colors = { open: "default", answered: "muted", skipped: "muted" } as const;
-
 /** otherTurn says why Claude cannot be asked now, "" when it can. */
 export const otherTurn = (claude: ClaudeActions) => (claude.turn?.status === "running" ? "Claude is answering another Question on this plan." : "");
 
 /** MessageItem shows one Message and, nested, the replies to it. */
-export function MessageItem({ node, refs, onRef, onReply, claude }: Props) {
+export function MessageItem({ node, refs, viewer = "", onRef, onReply, claude }: Props) {
   const m = node.message;
   const status = questionStatus(m);
+  const mine = status === "open" && !!viewer && m.to.some((to) => to.toLowerCase() === viewer.toLowerCase());
   const refShown = refState(m.ref, refs);
   const [replying, setReplying] = useState(false);
   const [askingAgain, setAskingAgain] = useState(false);
@@ -41,15 +42,15 @@ export function MessageItem({ node, refs, onRef, onReply, claude }: Props) {
         </span>
         {m.to.length > 0 && <span className="text-muted-foreground">to {m.to.join(", ")}</span>}
         {status && (
-          <Badge variant={colors[status]} className={`status-${status} px-1.5 text-[11px]`}>
-            {status}
+          <Badge variant={mine ? "warning" : "muted"} className={`status-${status}`}>
+            {mine ? "waits for you" : status}
           </Badge>
         )}
       </div>
       {m.ref && (
         <Button
           size="sm"
-          className={cn("mono my-1 h-auto max-w-full rounded-full text-left text-[11px] whitespace-normal", refShown === "stale" && "line-through")}
+          className={cn("mono my-1 h-auto max-w-full rounded-md text-left text-xs whitespace-normal", refShown === "stale" && "line-through")}
           disabled={refShown !== "current"}
           title={refShown === "stale" ? "This part is no longer in the plan" : "Show in the document"}
           onClick={() => onRef(m.ref)}
@@ -60,11 +61,11 @@ export function MessageItem({ node, refs, onRef, onReply, claude }: Props) {
       )}
       <div className="body markdown" dangerouslySetInnerHTML={body} />
       {m.options.length > 0 && (
-        <ul className="my-1 list-disc pl-4.5 text-[13px]">
+        <ul className="my-1 list-disc pl-4.5 text-sm">
           {m.options.map((option, i) => (
             <li key={i} className={cn(option === m.recommended && "recommended font-semibold")}>
               {option}
-              {option === m.recommended && <span className="text-[11px] text-muted-foreground"> recommended</span>}
+              {option === m.recommended && <span className="text-xs text-muted-foreground"> recommended</span>}
             </li>
           ))}
         </ul>
@@ -137,7 +138,7 @@ export function MessageItem({ node, refs, onRef, onReply, claude }: Props) {
       {node.replies.length > 0 && (
         <div className="ml-3 border-l-2 pl-2.5">
           {node.replies.map((reply) => (
-            <MessageItem key={reply.message.id} node={reply} refs={refs} onRef={onRef} onReply={onReply} claude={claude} />
+            <MessageItem key={reply.message.id} node={reply} refs={refs} viewer={viewer} onRef={onRef} onReply={onReply} claude={claude} />
           ))}
         </div>
       )}
