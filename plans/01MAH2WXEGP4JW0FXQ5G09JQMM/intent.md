@@ -1,20 +1,30 @@
 ---
-title: Start the sessions of bfc with only the tools and the effort their role needs
+title: "Roles of bfc: lean sessions, with effort, skills, tools and MCP servers set in the config"
 labels: [autonomy]
 ---
 
 ## Problem
 
-Every Claude Code session that `bfc` starts begins with what the developer uses in their own sessions: all their MCP servers, about 80 skills, every built-in tool, and their effort level. Before it does anything, the First mate has about 48,000 tokens and a Task about 43,000, and with `effortLevel: xhigh` in the developer's settings even the First mate thinks at that level. The first short answer of the First mate cost $0.21, as much as a whole small Task. Issue #302, part of #299.
+Every Claude Code session that `bfc` starts begins with what the developer uses in their own sessions: all their MCP servers, about 80 skills, every built-in tool, and their effort level. Before it does anything, the First mate has about 48,000 tokens and a Task about 43,000, and with `effortLevel: xhigh` in the developer's settings even the First mate thinks at that level. The first short answer of the First mate cost $0.21, as much as a whole small Task.
+
+A lean default alone takes something away: a repository could no longer give the First mate a skill, or a Task the one MCP server it needs. Issue #302, part of #299.
+
+## The ask
+
+> "chcem aby tieto nastavenia boli mozne aj konfigurovat napr pridat skill pre first mate a pod. vytvarat prenho skilly"
+
+> "first mate by mal vediet citat standartne ai agents veci ako .claude/skills a pod ale mala by byt moznost to vypnut zapnut"
+
+The developer wants to set these things per role, add and create skills for the First mate, have it read the standard places for skills, and turn that on and off.
 
 ## Who it is for
 
-The developer whose account the sessions use, above all in many short turns of the First mate.
+The developer whose account the sessions use, above all in many short turns of the First mate, and who wants to teach it their way of working.
 
 ## How we know it worked
 
-In this repository a session of the First mate or of a Task starts with at most 17,000 tokens, and each role runs at its own effort whatever the developer's settings say.
+In this repository a session of the First mate or of a Task starts with at most 17,000 tokens. A skill put into the repository is used by the First mate in its next turn, and one line in the config turns that off.
 
 ## Out of scope
 
-The models of the roles. How often the First mate wakes (#304). The paths that the shell gate reads wrong.
+The models of the roles. How often the First mate wakes (#304). The paths that the shell gate reads wrong. Switches in the Desktop app.
