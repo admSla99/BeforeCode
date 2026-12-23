@@ -2,7 +2,16 @@
 
 This app replaces the Wails app in `desktop/` (ADR 0052, tracking issue #316). It does what `desktop/README.md` describes, with the same screens, against the same `bfc`. It is not released yet: until plan `bfc-efwv` adds installers and updates, a release has the Wails app alone, and this one runs from the source.
 
-It reaches plans only by running `bfc … --json` (ADR 0027): the `bfc` next to its executable (on macOS also the one beside the `.app`), else the one on `PATH`. On Windows only a `bfc.exe` counts on `PATH`, because Node.js cannot start a `.cmd` without a shell.
+It reaches plans only by running `bfc … --json` (ADR 0027). Run from the source, it takes the `bfc` next to its executable (on macOS also the one beside the `.app`), else the one on `PATH`. On Windows only a `bfc.exe` counts on `PATH`, because Node.js cannot start a `.cmd` without a shell.
+
+## The shared `bfc`
+
+An installed app brings the `bfc` of its release in its resources, and never runs it from there (`src/main/shared.ts`). At its start:
+
+- It looks for `bfc` on `PATH`, then in the directory of the install scripts (`%LOCALAPPDATA%\Programs\bfc`, else `~/.local/bin`).
+- With none it installs its own there. On Windows it adds the directory to the user `Path`; elsewhere it says how, as `install.sh` does.
+- An older release is replaced as `bfc update` does it. A newer one and a `dev` build are left alone.
+- When the Wails app (`bfc-desktop.exe`, or `bfc-desktop` on Linux) lies beside that `bfc`, it offers once to remove that file.
 
 ## Run
 
@@ -52,6 +61,7 @@ In the user config directory (`%AppData%`, `~/Library/Application Support`, `$XD
 
 - `BeforeCode/settings.json`: the repository chosen last and whether the Tasks pane is hidden. The Wails app uses the same file.
 - `BeforeCode/chromium/`: what Chromium keeps for itself.
+- `BeforeCode/old-app-offered`: written when the app has offered to remove the Wails app.
 - `bfc/desktop.json`: every `bfc` a Desktop app has used, for `bfc doctor`.
 
 ## Closing

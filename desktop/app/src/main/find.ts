@@ -1,6 +1,6 @@
-import { realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { Bfc, NotFoundError } from "./bfc";
+import { NotFoundError } from "./bfc";
 
 /**
  * isExecutable says whether path is a regular file that this system can run:
@@ -14,7 +14,7 @@ function isExecutable(path: string): boolean {
 const nameOn = (platform: NodeJS.Platform) => (platform === "win32" ? "bfc.exe" : "bfc");
 
 /** firstIn is the first of dirs that holds bfc, with bfc's name. */
-function firstIn(dirs: string[], platform: NodeJS.Platform): string | null {
+export function firstIn(dirs: string[], platform: NodeJS.Platform): string | null {
   return dirs.map((dir) => join(dir, nameOn(platform))).find((path) => {
     try {
       return isExecutable(path);
@@ -46,21 +46,4 @@ export function find(exe: string, platform: NodeJS.Platform, look: () => string 
   const found = firstIn(dirs, platform) ?? look();
   if (!found) throw new NotFoundError([...dirs, "PATH"]);
   return found;
-}
-
-/** findBfc finds the bfc of this app. Without one path is "" and every call of bfc says where it looked. */
-export function findBfc(): { bfc: Bfc; path: string } {
-  let exe = process.execPath;
-  try {
-    exe = realpathSync(exe);
-  } catch {
-    // the path as it is
-  }
-  try {
-    const path = find(exe, process.platform, () => lookPath(process.env.PATH, process.platform));
-    return { bfc: new Bfc({ path }), path };
-  } catch (e) {
-    if (!(e instanceof NotFoundError)) throw e;
-    return { bfc: new Bfc({ notFound: e }), path: "" };
-  }
 }
