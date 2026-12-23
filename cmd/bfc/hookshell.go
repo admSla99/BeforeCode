@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -259,15 +260,19 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	}
 	root := realPath(g.root)
 	// The First mate's own bfc commands take IDs and texts, such as a message
-	// that starts with /login, and no path. A line that only the config lets
+	// that starts with /tmp, and no path. A line that only the config lets
 	// through may name one anywhere, as in bfc export -o or after a >, so
 	// there every word is judged, as for a Task.
 	own := g.mark == firstmateMark && firstmateRefusal(line, nil) == ""
-	for _, words := range line.Commands() {
+	commands := line.Commands()
+	for i, words := range commands {
 		if own && words[0] == "bfc" {
 			continue
 		}
-		for _, w := range words {
+		for j, w := range words {
+			if j == 0 && opensComment(w, commands[i:]) {
+				continue
+			}
 			if where, outside := outsideRoot(root, g.cwd, w); outside {
 				return &shellgate.Denial{
 					Rule:   shellgate.RuleOutside,
@@ -279,37 +284,81 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	return nil, nil
 }
 
+// opensComment reports whether w, the first word of the first of the
+// commands, is the /* or /** of a comment in the text of a heredoc: a later
+// word closes it with */. As the argument of a command, as in rm -rf /*, it
+// is a pattern of the shell for all of the root.
+func opensComment(w string, commands [][]string) bool {
+	if !strings.HasPrefix(w, "/*") || strings.Trim(w[1:], "*") != "" {
+		return false
+	}
+	for i, words := range commands {
+		if i == 0 {
+			words = words[1:]
+		}
+		if slices.ContainsFunc(words, func(later string) bool { return strings.HasSuffix(later, "*/") }) {
+			return true
+		}
+	}
+	return false
+}
+
 // ignorablePaths are the names of the devices a command may always use.
 var ignorablePaths = []string{"/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/tty", "NUL"}
 
-// drivePath matches a path with a Windows drive, also in the form /c/dir
-// that the shell of Git for Windows uses.
+// systemDirs are the directories at the root of a system that always name a
+// path: of Linux, of macOS and of the shell of Git for Windows, which has an
+// /etc and a /tmp that Go does not see on the disk.
+var systemDirs = []string{
+	"bin", "boot", "dev", "etc", "home", "lib", "lib64", "media", "mnt", "opt", "private", "proc", "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var",
+	"Applications", "Library", "System", "Users", "Volumes",
+	"cmd", "cygdrive", "mingw32", "mingw64", "clang64", "clangarm64", "ucrt64",
+}
+
+// winDrive matches a path with a Windows drive, msysDrive the form /c/dir of
+// it that the shell of Git for Windows uses. networkPath matches a path on a
+// server or a device, as //server/share and //?/C:/dir, and homePath one in a
+// home directory, ~ or ~name. expansion matches a variable or a command that
+// the shell puts the value of in its place.
 var (
-	winDrive  = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
-	msysDrive = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
+	winDrive    = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
+	msysDrive   = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
+	networkPath = regexp.MustCompile(`^//([.?]|[A-Za-z0-9][A-Za-z0-9$._-]*)/[^/ ]`)
+	homePath    = regexp.MustCompile(`^~([A-Za-z_][A-Za-z0-9._-]*)?(/|$)`)
+	expansion   = regexp.MustCompile("[$][A-Za-z0-9_{(@*]|`")
 )
 
 // outsideRoot reports whether the word names a path that, links followed,
-// is outside root, and where it leads. A word is a path when it starts with
-// /, \, ~ or a drive, or has a .. segment; so is the value of a --flag=value.
-// A relative path is relative to cwd.
+// is outside root, and where it leads. A word is a path when it has a drive
+// or a .. segment, is ~ or ~name or in one of them, or starts with / or \ and
+// leads somewhere; so is the value of a --flag=value. Every other word is
+// text or a path inside. A relative path is relative to cwd.
 func outsideRoot(root, cwd, word string) (string, bool) {
 	for _, c := range []string{word, afterEquals(word)} {
 		if c == "" || strings.Contains(c, "://") || slices.Contains(ignorablePaths, c) {
 			continue
 		}
 		slash := strings.ReplaceAll(c, `\`, "/")
+		dotdot := slices.Contains(strings.Split(slash, "/"), "..")
 		var abs string
 		switch {
-		case strings.HasPrefix(c, "~"):
+		case homePath.MatchString(slash):
 			return c, true // the home directory is never the worktree
-		case runtime.GOOS == "windows" && msysDrive.MatchString(slash):
-			abs = filepath.FromSlash(strings.ToUpper(slash[1:2]) + ":" + slash[2:])
-		case winDrive.MatchString(c), filepath.IsAbs(c):
+		case winDrive.MatchString(c):
 			abs = c
 		case strings.HasPrefix(slash, "/"):
-			return c, true // rooted, but not at a drive of this system
-		case slices.Contains(strings.Split(slash, "/"), ".."):
+			if !dotdot && !leadsSomewhere(c, slash) {
+				continue
+			}
+			switch {
+			case runtime.GOOS != "windows", filepath.VolumeName(c) != "" && strings.EqualFold(filepath.VolumeName(c), filepath.VolumeName(root)):
+				abs = c
+			case c[0] == '/' && msysDrive.MatchString(slash):
+				abs = filepath.FromSlash(strings.ToUpper(slash[1:2]) + ":" + slash[2:])
+			default:
+				return c, true // rooted, but not at the drive or the share of root
+			}
+		case dotdot:
 			abs = filepath.Join(cwd, c)
 		default:
 			continue
@@ -321,6 +370,73 @@ func outsideRoot(root, cwd, word string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// leadsSomewhere reports whether the word c, with its backslashes turned in
+// slash, can be a path from the root of a machine: / alone, also as /. or as
+// the /: of a mount, or one whose first part names a known system directory, a
+// drive or a server on Windows, or on another system what exists there. The
+// first part may be a pattern of the shell for such a name, or hold a variable
+// or a command, which may be empty: rm -rf "/$DIR". //, /api and /func main/
+// are text.
+func leadsSomewhere(c, slash string) bool {
+	if slash == "/" {
+		return true
+	}
+	first, _, _ := strings.Cut(strings.TrimLeft(slash, "/"), "/")
+	if first == "" {
+		return false
+	}
+	if first == "." || first == ":" {
+		return c[0] == '/' // \. is a pattern
+	}
+	name, _, _ := strings.Cut(first, ":")                // as in -v /etc:/mnt
+	if slices.Contains(systemDirs, name) || c == "/$" || // the lexer cuts /$(ls) at the (
+		!strings.Contains(c, `\`) && (expansion.MatchString(first) || matchesRoot(first)) {
+		return true
+	}
+	if runtime.GOOS != "windows" {
+		_, err := os.Lstat("/" + name)
+		return name != "" && err == nil
+	}
+	if networkPath.MatchString(slash) {
+		return true
+	}
+	return c[0] == '/' && driveExists(name) // \d and \b are patterns, not drives
+}
+
+// driveExists reports whether name is the letter of a drive of this system.
+func driveExists(name string) bool {
+	if runtime.GOOS != "windows" || len(name) != 1 {
+		return false
+	}
+	_, err := os.Stat(name + `:\`)
+	return err == nil
+}
+
+// matchesRoot reports whether first, the first part of a rooted word, is a
+// pattern of the shell (*, ?, [a-z] or {a,b}) for a name in the root.
+func matchesRoot(first string) bool {
+	if !strings.ContainsAny(first, "*?[{") {
+		return false
+	}
+	names := systemDirs
+	if entries, err := os.ReadDir("/"); err == nil && runtime.GOOS != "windows" {
+		names = slices.Clone(names)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+	}
+	for _, alt := range strings.FieldsFunc(first, func(r rune) bool { return strings.ContainsRune("{},", r) }) {
+		pattern := strings.ReplaceAll(alt, "[!", "[^")
+		if ok, _ := path.Match(pattern, ".."); ok && alt[0] == '.' {
+			return true // /.* is also /.., the root itself
+		}
+		if driveExists(alt) || slices.ContainsFunc(names, func(name string) bool { ok, _ := path.Match(pattern, name); return ok }) {
+			return true
+		}
+	}
+	return false
 }
 
 // afterEquals is the value of a --flag=value word, "" for any other word.

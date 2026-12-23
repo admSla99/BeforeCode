@@ -170,7 +170,7 @@ rigor: careful
 
 ## Gate the shell commands of the sessions bfc starts
 
-The sessions that `bfc` starts (the runner, `i`, the plan check, the answers in a Discussion) have `BFC_RUN` in their environment, and `bfc setup claude` adds the hook that gates their shell commands: `bfc hook shell` on `Bash` (ADR 0042). Your own Claude Code session is not gated. A command runs unless a rule refuses it, and no model is asked. Always refused are a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate and a path outside the worktree. Refused unless you permit it are the commands of one table:
+The sessions that `bfc` starts (the runner, `i`, the plan check, the answers in a Discussion) have `BFC_RUN` in their environment, and `bfc setup claude` adds the hook that gates their shell commands: `bfc hook shell` on `Bash` (ADR 0042). Your own Claude Code session is not gated. A command runs unless a rule refuses it, and no model is asked. Always refused are a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate and a path outside the worktree. A comment, a pattern or a route such as `/api/users` is no path, but one that starts with the name of a system directory, such as `/home`, is taken for one. Refused unless you permit it are the commands of one table:
 
 | Group | Commands |
 | --- | --- |
