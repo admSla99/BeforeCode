@@ -19,6 +19,10 @@ export interface Calls {
   Bfc(): Promise<BfcStatus>;
   LastRepository(): Promise<string>;
   ChooseRepository(): Promise<string>;
+  /** The repositories opened last, the newest first. */
+  Repositories(): Promise<string[]>;
+  /** Puts an opened repository first among them and returns them. */
+  RememberRepository(dir: string): Promise<string[]>;
   TasksPaneOpen(): Promise<boolean>;
   SetTasksPaneOpen(open: boolean): Promise<void>;
   OpenRepository(dir: string): Promise<void>;
@@ -59,6 +63,8 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   Bfc: [],
   LastRepository: [],
   ChooseRepository: [],
+  Repositories: [],
+  RememberRepository: ["string"],
   TasksPaneOpen: [],
   SetTasksPaneOpen: ["boolean"],
   OpenRepository: ["string"],

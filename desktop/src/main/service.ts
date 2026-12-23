@@ -15,6 +15,9 @@ import { WorkReader } from "./work";
 /** Where the README says how to install bfc. */
 export const installURL = "https://github.com/admSla99/BeforeCode#getting-started";
 
+/** How many repositories the menu offers. */
+const keptRepositories = 5;
+
 /** The intervals of the app, in ms. */
 export const timing = {
   /** How often the app syncs while its window is focused, like the TUI. */
@@ -84,6 +87,17 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     const repository = await this.options.choose();
     if (repository) changeSettings(this.options.settings, { repository });
     return repository;
+  }
+
+  async Repositories(): Promise<string[]> {
+    return readSettings(this.options.settings).repositories;
+  }
+
+  /** RememberRepository is called for a repository that did open, so that the list has no other folder. */
+  async RememberRepository(dir: string): Promise<string[]> {
+    const repositories = [dir, ...(await this.Repositories()).filter((other) => other !== dir)].slice(0, keptRepositories);
+    changeSettings(this.options.settings, { repository: dir, repositories });
+    return repositories;
   }
 
   async TasksPaneOpen(): Promise<boolean> {

@@ -124,6 +124,8 @@ export interface InboxData {
   /** The drafts that wait only for the developer to submit them (#265). */
   submits: InboxSubmit[];
   merges: InboxMerge[];
+  /** The Paused Tasks that wait on a person (#235). */
+  blocked: InboxPlan[];
   questions: InboxQuestion[];
   work: InboxWork;
 }

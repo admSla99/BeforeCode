@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "../../../../test/ren
 import type { InboxData } from "@shared/types";
 import { Inbox } from "./Inbox";
 
-const emptyInbox = (): InboxData => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], submits: [], merges: [], questions: [], work: { yours: [], ready: [], paused: [], alone: true } });
+const emptyInbox = (): InboxData => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], submits: [], merges: [], blocked: [], questions: [], work: { yours: [], ready: [], paused: [], alone: true } });
 const ref = { plan: "01", short_id: "bfc-pn69", title: "Desktop Inbox" };
 const task = { id: "T-1", text: "Add Inbox", state: "claimed", holder: { name: "Ada", email: "ada@example.com" }, agent: "claude-code" };
 afterEach(cleanup);

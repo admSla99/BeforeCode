@@ -9,7 +9,7 @@ import type { FirstmateEvent } from "@shared/types";
 afterEach(cleanup);
 const ev = (kind: FirstmateEvent["kind"], id: number, over: Partial<FirstmateEvent> = {}): FirstmateEvent => ({ id, repository: "repo", kind, wake: false, message: "", reply: "", error: "", ...over });
 const ok = async () => {};
-const emptyInbox = () => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], submits: [], merges: [], questions: [], work: { yours: [], ready: [], paused: [], alone: true } });
+const emptyInbox = () => ({ identity: { name: "Ada", email: "ada@example.com" }, findings: [], reviews: [], submits: [], merges: [], blocked: [], questions: [], work: { yours: [], ready: [], paused: [], alone: true } });
 
 describe("applyFirstmate (#264 AC-2)", () => {
   it("follows a message from queued to its reply", () => {
@@ -60,7 +60,7 @@ describe("FirstmateBox", () => {
   // when the turn ends, and only a mark with Stop while it runs.
   it("shows the message with a working mark and Stop, then the reply", async () => {
     const onStop = vi.fn(ok);
-    const running: Exchange = { id: 1, message: "Add an export", wake: false, status: "working", reply: "", error: "" };
+    const running: Exchange = { id: 1, at: "", message: "Add an export", wake: false, status: "working", reply: "", error: "" };
     const { rerender } = render(FirstmateBox, { exchanges: [running], onSend: ok, onStop });
     expect(screen.getByText("Add an export")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("First mate is working");
@@ -74,7 +74,7 @@ describe("FirstmateBox", () => {
 
   // Answer 1: only the latest exchange stays on the Inbox.
   it("shows only the latest exchange", () => {
-    const x = (id: number, message: string): Exchange => ({ id, message, wake: false, status: "answered", reply: `re: ${message}`, error: "" });
+    const x = (id: number, message: string): Exchange => ({ id, at: "", message, wake: false, status: "answered", reply: `re: ${message}`, error: "" });
     render(FirstmateBox, { exchanges: [x(1, "old one"), x(2, "new one")], onSend: ok, onStop: ok });
     expect(screen.getByText("re: new one")).toBeTruthy();
     expect(screen.queryByText("old one")).toBeNull();
@@ -82,7 +82,7 @@ describe("FirstmateBox", () => {
   });
 
   it("shows the first line of a failed turn and a queued message", () => {
-    const failed: Exchange = { id: 1, message: "hi", wake: false, status: "failed", reply: "", error: "a First mate turn is running in this clone" };
+    const failed: Exchange = { id: 1, at: "", message: "hi", wake: false, status: "failed", reply: "", error: "a First mate turn is running in this clone" };
     render(FirstmateBox, { exchanges: [failed], onSend: ok, onStop: ok });
     expect(screen.getByRole("alert").textContent).toBe("a First mate turn is running in this clone");
     cleanup();
