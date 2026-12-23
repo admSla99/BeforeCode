@@ -194,7 +194,7 @@ jobs:
       # npm installs no Electron binary by itself.
       - run: npx install-electron
       # The sandbox of Chromium needs its helper owned by root where Ubuntu
-      # restricts user namespaces. The app never runs with --no-sandbox.
+      # restricts user namespaces. These tests never run it with --no-sandbox.
       - if: runner.os == 'Linux'
         run: |
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
@@ -212,7 +212,10 @@ jobs:
         run: |
           mkdir -p desktop/build/bfc
           go build -ldflags "-X main.version=v0.0.1" -o desktop/build/bfc/ ./cmd/bfc
-      - run: npx electron-builder --publish never -c.extraMetadata.version=0.0.1
+      # bash, because PowerShell splits the argument at its first period.
+      - name: Build the packages
+        shell: bash
+        run: npx electron-builder --publish never -c.extraMetadata.version=0.0.1
       - name: Check the packages
         shell: bash
         run: node scripts/release.mjs check v0.0.1 release "${{ runner.os == 'Windows' && 'win32' || 'linux' }}"
@@ -222,6 +225,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           BFC_PACKAGED=release/BeforeCode-linux-x86_64.AppImage xvfb-run --auto-servernum npx playwright test packaged
+          sudo apt-get update
           sudo apt-get install -y ./release/BeforeCode-0.0.1-linux-amd64.deb
           BFC_PACKAGED=/usr/bin/beforecode xvfb-run --auto-servernum npx playwright test packaged
 
