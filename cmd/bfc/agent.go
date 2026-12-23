@@ -98,3 +98,6 @@ const runEnv = "BFC_RUN"
 // ID shortID: what the session works on is a Task ("T-2"), or the work of
 // bfc that is not one: "pull-request", "check" or "thread".
 func runMark(shortID, what string) string { return runEnv + "=" + shortID + "/" + what }
+
+// pullRequestWork is the work of the session that opens the pull request.
+const pullRequestWork = "pull-request"

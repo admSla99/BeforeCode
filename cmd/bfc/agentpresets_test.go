@@ -34,7 +34,6 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 		{"Change-review", changeReviewTask(short, "head", "base", nil, model, ""), []string{"Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)", "Bash(bfc show:*)"}, ""},
 		{"review-fix", reviewFixTask(short, 1, "fix", "plan", nil, model, ""), []string{"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)"}, "acceptEdits"},
 		{"pull-request", pullRequestTask(short, "plan", model, ""), []string{"Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(bfc show:*)"}, ""},
-		{"shell-gate", shellGateTask("judge command", model, ""), nil, "plan"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

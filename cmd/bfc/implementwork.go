@@ -577,8 +577,8 @@ func (w *implementWork) retryPrompt(prompt, task string) string {
 }
 
 // questionLines is a Question that a Handoff names and its answer as the
-// prompts print them, for a new session of the Task and for the reviewer of
-// the shell gate. The further lines of each text are indented.
+// prompt of a new session of the Task prints them. The further lines of each
+// text are indented.
 func questionLines(q core.AnsweredQuestion) (question, answer string) {
 	indent := func(s string) string { return strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") }
 	question = "- Question " + q.Question.ID.String() + ": " + indent(q.Question.Body)
@@ -923,5 +923,5 @@ func (w *implementWork) autoCheck() {
 func osPath(p string) string { return strings.ReplaceAll(p, "/", string(os.PathSeparator)) }
 
 func pullRequestTask(short, branch, model, dir string) agent.Task {
-	return agent.Task{Prompt: pullRequestPrompt(short, branch), AllowedTools: pullRequestTools, Model: model, Dir: dir, Env: []string{runMark(short, "pull-request")}}
+	return agent.Task{Prompt: pullRequestPrompt(short, branch), AllowedTools: pullRequestTools, Model: model, Dir: dir, Env: []string{runMark(short, pullRequestWork)}}
 }

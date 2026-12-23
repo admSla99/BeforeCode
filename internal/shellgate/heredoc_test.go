@@ -44,7 +44,7 @@ func TestParseReadsTheHeredocOfABfcCommandAsData(t *testing.T) {
 		if d := shellgate.Fixed(l, facts); d != nil {
 			t.Errorf("%s: denied by %q: %s", c.name, d.Rule, d.Reason)
 		}
-		if !l.AllowedBy(defaults) {
+		if !plain(l, defaults) {
 			t.Errorf("%s: not allowed by the prefix bfc", c.name)
 		}
 	}
@@ -86,7 +86,7 @@ func TestParseJudgesTheHeredocOfAnyOtherCommandAsCommands(t *testing.T) {
 			if d := shellgate.Fixed(l, facts); d == nil || d.Rule != b.rule {
 				t.Errorf("%q with %q: denial = %+v, want %q", line, b.text, d, b.rule)
 			}
-			if l.AllowedBy([]string{"bfc", "git", "sh", "bash", "cat", "EOF"}) {
+			if plain(l, []string{"bfc", "git", "sh", "bash", "cat", "EOF"}) {
 				t.Errorf("%q with %q took the fast path", line, b.text)
 			}
 		}
@@ -139,7 +139,7 @@ func TestParseJudgesAnUncertainHeredocAsCommands(t *testing.T) {
 		if shellgate.Fixed(l, facts) == nil && !strings.Contains(strings.Join(l.Words(), " "), gate) {
 			t.Errorf("%s: the Gate is not judged: %q", name, l.Parts)
 		}
-		if l.AllowedBy([]string{"bfc", "EOF", "x", "b", "a", "Z", "E-F"}) {
+		if plain(l, []string{"bfc", "EOF", "x", "b", "a", "Z", "E-F"}) {
 			t.Errorf("%s: took the fast path: %q", name, l.Parts)
 		}
 	}
@@ -149,7 +149,7 @@ func TestParseJudgesAnUncertainHeredocAsCommands(t *testing.T) {
 func TestParseLeavesAQuotedHeredocOperatorAlone(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{"git commit -m 'a << b'", "git commit -m \"a <<EOF\nb\"", "git log --grep=\\<\\<"} {
-		if !shellgate.Parse(command).AllowedBy(defaults) {
+		if !plain(shellgate.Parse(command), defaults) {
 			t.Errorf("%q does not take the fast path", command)
 		}
 	}
