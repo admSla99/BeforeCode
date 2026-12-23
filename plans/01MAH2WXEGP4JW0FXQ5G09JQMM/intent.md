@@ -17,7 +17,9 @@ A lean default alone takes something away: a repository could no longer give the
 
 > "súhlasím s oboma, doplň príkazy do #302"
 
-The last one is about commands: the First mate gets commands that only read (`git`, `gh`, `bfc usage`), and the config can give it more. The developer wants to set these things per role, add and create skills for the First mate, have it read the standard places for skills, and turn that on and off.
+> "nastavenia v 302 by malo hovorit o nastavenia pre usra a pre tim. kedze to sa moze lisit"
+
+The settings of one developer and of the team are kept apart, because they may differ. The one before that is about commands: the First mate gets commands that only read (`git`, `gh`, `bfc usage`), and the config can give it more. The developer wants to set these things per role, add and create skills for the First mate, have it read the standard places for skills, and turn that on and off.
 
 ## Who it is for
 
@@ -25,7 +27,7 @@ The developer whose account the sessions use, above all in many short turns of t
 
 ## How we know it worked
 
-In this repository a session of the First mate or of a Task starts with at most 17,000 tokens. A skill put into the repository is used by the First mate in its next turn, and one line in the config turns that off.
+In this repository a session of the First mate or of a Task starts with at most 17,000 tokens. A skill put into the repository is used by the First mate in its next turn, and one personal setting turns that off without a change for the team.
 
 ## Out of scope
 
