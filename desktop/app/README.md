@@ -1,6 +1,6 @@
 # BeforeCode Desktop app on Electron
 
-This app replaces the Wails app in `desktop/` (ADR 0052, tracking issue #316). It does what `desktop/README.md` describes, with the same screens, against the same `bfc`. It is not released yet: until plan `bfc-efwv` adds installers and updates, a release has the Wails app alone, and this one runs from the source.
+This app replaces the Wails app in `desktop/` (ADR 0052, tracking issue #316). It does what `desktop/README.md` describes, with the same screens, against the same `bfc`. A release has it as an installer for Windows x64 and as an AppImage and a `.deb` for Linux x64; there is no macOS download.
 
 It reaches plans only by running `bfc … --json` (ADR 0027). Run from the source, it takes the `bfc` next to its executable (on macOS also the one beside the `.app`), else the one on `PATH`. On Windows only a `bfc.exe` counts on `PATH`, because Node.js cannot start a `.cmd` without a shell.
 
@@ -30,6 +30,19 @@ npm run build && npm start          # the built app
 sudo chown root:root node_modules/electron/dist/chrome-sandbox
 sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
+
+## Package
+
+`electron-builder.yml` has the packages of a release, and `scripts/release.mjs` what the release workflow does around them. The packed app must bring a `bfc` of its own version, so build one first (`bfc.exe` on Windows):
+
+```
+cd desktop/app
+go build -C ../.. -ldflags "-X main.version=v0.0.0" -o desktop/app/build/bfc/bfc ./cmd/bfc
+npm run build && npx electron-builder --publish never    # into release/
+```
+
+- The Windows installer is for one user, needs no administrator and is not signed.
+- The AppImage needs no `libfuse2`. Where `unshare -Ur true` fails, its start script adds `--no-sandbox` itself, so Chromium's sandbox is off there. The `.deb` sets the sandbox up when it is installed.
 
 ## Test
 

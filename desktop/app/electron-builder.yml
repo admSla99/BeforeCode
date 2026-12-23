@@ -1,0 +1,57 @@
+# The packages of the Desktop app (plan bfc-efwv). The release workflow builds
+# them with the version of the tag; scripts/release.mjs expects these names.
+appId: io.github.admsla99.beforecode
+productName: BeforeCode
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# The bfc of the tag, which the app installs beside itself, not into itself
+# (src/main/shared.ts). `release.mjs unpack` puts it there.
+extraResources:
+  - from: build/bfc
+    to: .
+afterPack: scripts/release.mjs
+# Writes app-update.yml into the app, and latest*.yml beside the packages.
+publish:
+  provider: github
+  owner: admSla99
+  repo: BeforeCode
+# Always latest.yml, also for a tag such as v1.0.0-rc.1, which GitHub marks as
+# a pre-release and the app therefore never takes.
+detectUpdateChannel: false
+# The beta runtime of AppImage needs no libfuse2, which Ubuntu 24.04 has not.
+toolsets:
+  appimage: "1.0.3"
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+  # Without a certificate; electron-updater still checks the SHA-512.
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  artifactName: BeforeCode-${version}-windows-x64.${ext}
+
+linux:
+  target:
+    - target: AppImage
+      arch: x64
+    - target: deb
+      arch: x64
+  executableName: beforecode
+  category: Development
+  maintainer: admSla99 <188631245+admSla99@users.noreply.github.com>
+appImage:
+  # No version in the name: electron-updater then replaces the file in place.
+  artifactName: BeforeCode-linux-${arch}.${ext}
+  # The default is --no-sandbox in the menu entry.
+  executableArgs: []
+deb:
+  packageName: beforecode
+  artifactName: BeforeCode-${version}-linux-${arch}.${ext}

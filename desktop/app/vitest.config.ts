@@ -12,7 +12,7 @@ export default defineConfig({
     projects: [
       {
         resolve: { alias },
-        test: { name: "main", environment: "node", include: ["src/{main,shared}/**/*.test.ts"] },
+        test: { name: "main", environment: "node", include: ["src/{main,shared}/**/*.test.ts", "scripts/**/*.test.ts"] },
       },
       {
         resolve: { alias },
