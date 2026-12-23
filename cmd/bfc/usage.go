@@ -27,7 +27,8 @@ plan, its sessions per role. With --json and a plan, each session too.
 
 The cost is at the list prices of the API, as Claude Code reports it, also
 when a subscription pays for it. The numbers come from
-.git/beforecode/usage.jsonl, which stays in this clone (ADR 0050). Sessions
+.git/beforecode/usage.jsonl, and those of sessions that have not ended from
+usage-open beside it; both stay in this clone (ADR 0050). Sessions
 that you open yourself are not in it.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -70,19 +71,21 @@ func (l usageLog) read() (lines []usageLine, unreadable int, err error) {
 	if l == "" {
 		return nil, 0, errors.New("the usage log of this clone was not found")
 	}
+	// The open sessions first: one that ends meanwhile is then in both, and
+	// its line wins.
+	var open []string
+	files, _ := os.ReadDir(l.openSessions())
+	for _, f := range files {
+		if data, err := os.ReadFile(filepath.Join(l.openSessions(), f.Name())); err == nil {
+			open = append(open, string(data))
+		}
+	}
 	data, err := os.ReadFile(string(l))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, fmt.Errorf("the usage log cannot be read: %w", err)
 	}
-	texts := strings.Split(string(data), "\n")
-	open, _ := os.ReadDir(l.openSessions())
-	for _, f := range open {
-		// A session may end between the two reads; then its file is gone.
-		if data, err := os.ReadFile(filepath.Join(l.openSessions(), f.Name())); err == nil {
-			texts = append(texts, string(data))
-		}
-	}
-	for _, text := range texts {
+	ended := map[string]bool{}
+	for _, text := range append(strings.Split(string(data), "\n"), open...) {
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
@@ -91,6 +94,10 @@ func (l usageLog) read() (lines []usageLine, unreadable int, err error) {
 			unreadable++
 			continue
 		}
+		if u.ID != "" && ended[u.ID] {
+			continue
+		}
+		ended[u.ID] = true
 		lines = append(lines, u)
 	}
 	return lines, unreadable, nil

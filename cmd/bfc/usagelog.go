@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -37,6 +38,8 @@ type work struct{ role, plan, task string }
 // usageLine is one line of the usage log. It holds no prompt, command or
 // answer, and names no person.
 type usageLine struct {
+	// ID ties the line to the file of the open session.
+	ID   string    `json:"id"`
 	At   time.Time `json:"at"`
 	Role string    `json:"role"`
 	Plan string    `json:"plan,omitempty"`
@@ -84,7 +87,7 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 	if err != nil {
 		return nil, err
 	}
-	line := usageLine{At: began.UTC().Truncate(time.Second), Role: w.role, Plan: w.plan, Task: w.task}
+	line := usageLine{ID: ulid.Make().String(), At: began.UTC().Truncate(time.Second), Role: w.role, Plan: w.plan, Task: w.task}
 	mark := l.open(line)
 	out := make(chan agent.Event)
 	go func() {
@@ -111,8 +114,9 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 		if !line.Reported {
 			line.DurationMS = time.Since(began).Milliseconds()
 		}
-		l.append(line)
-		_ = os.Remove(mark)
+		if l.append(line) {
+			_ = os.Remove(mark)
+		}
 		offer(ctx, out, held, lastEventWait)
 	}()
 	return out, nil
@@ -151,7 +155,7 @@ func (l usageLog) open(line usageLine) string {
 	if err != nil || os.MkdirAll(l.openSessions(), 0o755) != nil {
 		return ""
 	}
-	path := filepath.Join(l.openSessions(), ulid.Make().String()+".json")
+	path := filepath.Join(l.openSessions(), line.ID+".json")
 	if os.WriteFile(path, data, 0o600) != nil {
 		return ""
 	}
@@ -172,19 +176,19 @@ func (l *usageLine) add(u *agent.Usage) {
 }
 
 // append writes line in one write, so that two sessions never mix their
-// lines. The log is for the developer's information only: what goes wrong
+// lines, and reports whether it did. The log is for the developer's information only: what goes wrong
 // here never reaches the session.
-func (l usageLog) append(line usageLine) {
+func (l usageLog) append(line usageLine) bool {
 	if l == "" {
-		return
+		return false
 	}
 	data, err := json.Marshal(line)
 	if err != nil || os.MkdirAll(filepath.Dir(string(l)), 0o755) != nil {
-		return
+		return false
 	}
 	f, err := os.OpenFile(string(l), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
-		return
+		return false
 	}
 	// A crash may have cut the last line; this one must not continue it.
 	last := []byte{'\n'}
@@ -194,6 +198,6 @@ func (l usageLog) append(line usageLine) {
 	if last[0] != '\n' {
 		data = append([]byte{'\n'}, data...)
 	}
-	_, _ = f.Write(append(data, '\n'))
-	_ = f.Close()
+	_, err = f.Write(append(data, '\n'))
+	return errors.Join(err, f.Close()) == nil
 }

@@ -173,9 +173,11 @@ func startLogged(t *testing.T, log usageLog, stop bool, env ...string) []agent.E
 		time.AfterFunc(500*time.Millisecond, cancel)
 	}
 	var out []agent.Event
+	info, err := os.Stat(string(log))
+	writable := log != "" && !strings.Contains(string(log), "blocked") && (err != nil || !info.IsDir())
 	for e := range events {
-		if last := e.Kind == agent.Result || e.Kind == agent.Error; last && log != "" {
-			if _, err := os.Stat(string(log)); err != nil && !strings.Contains(string(log), "blocked") {
+		if last := e.Kind == agent.Result || e.Kind == agent.Error; last && writable {
+			if _, err := os.Stat(string(log)); err != nil {
 				t.Errorf("the %s came before the line was written", e.Kind)
 			}
 		}
@@ -245,6 +247,34 @@ func TestARunningSessionCountsAsNotReported(t *testing.T) {
 	}
 	if lines, _, err := log.read(); err != nil || len(lines) != 1 {
 		t.Errorf("after it ended: %+v, %v; want it counted once", lines, err)
+	}
+}
+
+// A session counts once also when its file could not be removed after its line
+// was written, and it keeps the file when the line could not be written.
+func TestASessionCountsOnceWhateverHappensToItsFile(t *testing.T) {
+	t.Parallel()
+	log := usageLog(filepath.Join(t.TempDir(), "usage.jsonl"))
+	line := usageLine{ID: "01JEKQ00000000000000000001", Role: roleTask, Plan: "bfc-1abc"}
+	mark := log.open(line)
+	line.Reported = true
+	if !log.append(line) {
+		t.Fatal("the line was not written")
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatal(err)
+	}
+	if lines, _, err := log.read(); err != nil || len(lines) != 1 || !lines[0].Reported {
+		t.Errorf("with a file left behind: %+v, %v; want its line alone", lines, err)
+	}
+
+	blocked := usageLog(filepath.Join(t.TempDir(), "usage.jsonl"))
+	if err := os.Mkdir(string(blocked), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	startLogged(t, blocked, false, "FAKECLAUDE_FIXTURE="+claudeFixture("hello.jsonl"))
+	if open, err := os.ReadDir(blocked.openSessions()); err != nil || len(open) != 1 {
+		t.Errorf("open sessions = %v, %v; want the one whose line could not be written", open, err)
 	}
 }
 

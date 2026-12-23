@@ -196,7 +196,7 @@ gate:
 
 ## See what the sessions cost
 
-Every Claude Code session that `bfc` starts in your clone leaves a line in `.git/beforecode/usage.jsonl`: its role, plan and Task, and the tokens and the cost of each model (ADR 0050). The file stays in your clone and holds no prompt and no answer.
+Every Claude Code session that `bfc` starts in your clone leaves a line in `.git/beforecode/usage.jsonl`: its role, plan and Task, and the tokens and the cost of each model (ADR 0050). A session that still runs, or that `bfc` did not outlive, has a file in `usage-open` beside it instead. Both stay in your clone and hold no prompt and no answer.
 
 ```
 bfc usage                       # per plan and per role, the most expensive first
