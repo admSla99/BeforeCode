@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/admSla99/BeforeCode/internal/agent"
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/config"
 	"github.com/admSla99/BeforeCode/internal/tui"
 )
@@ -271,12 +272,17 @@ func TestConfigSetRefuses(t *testing.T) {
 			t.Errorf("bfc config %q: %v, want an error with %q\n%s", args, err, want, out)
 		}
 	}
-	setEnv(t, agentEnv, "1")
-	for _, args := range [][]string{{"set", "firstmate.commands", "all"}, {"unset", "grill.effort"}} {
-		if out, err := bfcIn(t, dir, append([]string{"config"}, args...)...); err == nil || !strings.Contains(out, "refuses to run inside an agent") {
-			t.Errorf("bfc config %q in an agent: %v\n%s", args, err, out)
+	// Each mark is enough: a session that bfc started may lose one of them.
+	for _, mark := range []string{agentEnv, runEnv, claude.StartedEnv} {
+		setEnv(t, mark, "1")
+		for _, args := range [][]string{{"set", "firstmate.commands", "all"}, {"unset", "grill.effort"}} {
+			if out, err := bfcIn(t, dir, append([]string{"config"}, args...)...); err == nil || !strings.Contains(out, "refuses to run inside an agent") {
+				t.Errorf("bfc config %q with %s: %v\n%s", args, mark, err, out)
+			}
 		}
+		setEnv(t, mark, "")
 	}
+	setEnv(t, agentEnv, "1")
 	if out, err := bfcIn(t, dir, "config"); err != nil {
 		t.Errorf("an agent may read the settings: %v\n%s", err, out)
 	}

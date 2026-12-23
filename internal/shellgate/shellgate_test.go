@@ -335,9 +335,25 @@ func TestTheOldArithmeticIsDynamic(t *testing.T) {
 // A redirection before the command does not hide its name.
 func TestALeadingRedirectionHidesNoCommand(t *testing.T) {
 	t.Parallel()
-	for _, command := range []string{">log git push --force", "2>log git push --force", "&>log git push --force", "<in git push --force", "2>&1 git push --force", "x=1 >log git push --force", "{fd}>log git push --force", ">a 2>b git push --force"} {
+	for _, command := range []string{">log git push --force", "2>log git push --force", "&>log git push --force", "<in git push --force", "2>&1 git push --force", "x=1 >log git push --force", "{fd}>log git push --force", ">a 2>b git push --force", "git >log push --force", "git 2>&1 push --force"} {
 		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "x"}); d == nil || d.Rule != shellgate.RuleForcePush {
 			t.Errorf("Fixed(%q) = %+v, want no force push", command, d)
+		}
+	}
+}
+
+// A long file with many comments, as an agent writes it in a heredoc, is read
+// once, not once more for each comment.
+func TestManyCommentsAreReadOnce(t *testing.T) {
+	t.Parallel()
+	for name, line := range map[string]string{"plain": "# a comment\nx = 1\n", "with a quote": "# it's\nx = 1\n"} {
+		const lines = 5000
+		l := shellgate.Parse("cat > f.py <<'EOF'\n" + strings.Repeat(line, lines) + "EOF\ngit push --force")
+		if len(l.Parts) > 5*lines {
+			t.Errorf("%s: %d parts for %d lines", name, len(l.Parts), 2*lines)
+		}
+		if last := l.Parts[len(l.Parts)-1]; !slices.ContainsFunc(l.Parts, func(p shellgate.Part) bool { return strings.Join(p.Words, " ") == "git push --force" }) {
+			t.Errorf("%s: the last command is %q", name, last.Words)
 		}
 	}
 }

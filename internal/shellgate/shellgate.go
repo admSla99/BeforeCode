@@ -54,7 +54,7 @@ func Parse(command string) Line {
 		return l
 	}
 	if rest, ok := withoutHeredocs(command); ok {
-		if data, _, _ := parse(rest); !data.Dynamic && data.onlyBfc() {
+		if data, _, _ := parse([]rune(rest), 0, map[int]bool{}); !data.Dynamic && data.onlyBfc() {
 			return data
 		}
 	}
@@ -69,23 +69,17 @@ func Parse(command string) Line {
 // the shell runs, whatever quotes a comment holds.
 func readings(command string) (l Line, heredoc bool) {
 	rs := []rune(command)
-	l, comments, heredoc := parse(command)
-	seen := map[int]bool{}
+	fresh := map[int]bool{}
+	l, comments, heredoc := parse(rs, 0, fresh)
 	for len(comments) > 0 {
 		next := comments[0]
 		comments = comments[1:]
 		for next < len(rs) && rs[next] != '\n' {
 			next++
 		}
-		if next == len(rs) || seen[next] {
-			continue
-		}
-		seen[next] = true
-		rest, more, _ := parse(string(rs[next:]))
+		rest, more, _ := parse(rs, next, fresh)
 		l.add(rest)
-		for _, c := range more {
-			comments = append(comments, next+c)
-		}
+		comments = append(comments, more...)
 	}
 	return l, heredoc
 }
@@ -102,7 +96,11 @@ func (l *Line) add(r Line) {
 // are the places of each # that may start a comment, which makes the line
 // Dynamic; here it is text. heredoc is set when the line has a << outside
 // quotes.
-func parse(command string) (l Line, comments []int, heredoc bool) {
+//
+// It reads from the rune at from. fresh has the ends of the lines where an
+// earlier reading was outside quotes: from there on this one would find the
+// same, so it stops, which keeps a long text with many comments cheap.
+func parse(rs []rune, from int, fresh map[int]bool) (l Line, comments []int, heredoc bool) {
 	var words []string
 	var word []rune
 	inWord := false
@@ -130,9 +128,10 @@ func parse(command string) (l Line, comments []int, heredoc bool) {
 		flushWord()
 		if len(words) > 0 {
 			l.Parts = append(l.Parts, Part{words})
-			// A redirection may stand before the name of the command, as in
-			// >log git push, which is then judged without it too.
-			if n := slices.IndexFunc(words, func(w string) bool { return !assignment.MatchString(w) }); n >= 0 && redirected[n] {
+			// A redirection may stand before a word of the command, as in
+			// >log git push or git >log push, which is then judged without it
+			// too.
+			if n := slices.Index(redirected, true); n >= 0 && slices.Contains(redirected[n:], false) {
 				var rest []string
 				for i, w := range words {
 					if !redirected[i] {
@@ -145,9 +144,10 @@ func parse(command string) (l Line, comments []int, heredoc bool) {
 			}
 		}
 		words, redirected = nil, nil
+		target, file = false, false
 	}
-	rs := []rune(command)
-	for i := 0; i < len(rs); i++ {
+scan:
+	for i := from; i < len(rs); i++ {
 		c := rs[i]
 		switch {
 		case c == '\\':
@@ -206,7 +206,13 @@ func parse(command string) (l Line, comments []int, heredoc bool) {
 			flushPart()
 		case c == ' ' || c == '\t' || c == '\r':
 			flushWord()
-		case c == '\n' || c == ';':
+		case c == '\n':
+			flushPart()
+			if fresh[i] {
+				break scan
+			}
+			fresh[i] = true
+		case c == ';':
 			flushPart()
 		case c == '|':
 			flushPart()

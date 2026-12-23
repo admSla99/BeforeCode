@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/config"
 )
 
@@ -69,7 +70,9 @@ the team's list, and [] takes away what the team added.`,
 // editConfig changes the developer's own file. Only a person may: a First mate
 // that could would give itself more commands.
 func editConfig(cmd *cobra.Command, name string, edit func(data []byte, role, key string) ([]byte, error)) error {
-	if insideAgent(cmd) != "" {
+	mark, _ := lookupEnv(cmd, runEnv)
+	started, _ := lookupEnv(cmd, claude.StartedEnv)
+	if insideAgent(cmd) != "" || mark != "" || started != "" {
 		return fmt.Errorf("bfc config %s is for people and refuses to run inside an agent; run it in your own terminal", cmd.Name())
 	}
 	i := strings.LastIndex(name, ".")

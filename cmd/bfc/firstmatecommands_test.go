@@ -100,6 +100,7 @@ func TestTheCommandsThatTheConfigAdds(t *testing.T) {
 	})
 	mayRun(t, dir, refusedAlways)
 	setEnv(t, runEnv, "")
+	setEnv(t, claude.StartedEnv, "")
 	if got := tell(t, dir, args)["--allowedTools"]; !slices.Contains(got, "Bash(go test:*)") || slices.Contains(got, "Bash") {
 		t.Errorf("allowed %q", got)
 	}
@@ -109,6 +110,7 @@ func TestTheCommandsThatTheConfigAdds(t *testing.T) {
 	mayRun(t, dir, map[string]string{"go vet ./...": "go test, git push"})
 
 	setEnv(t, runEnv, "")
+	setEnv(t, claude.StartedEnv, "")
 	mustBfc(t, dir, "config", "set", "firstmate.commands", "all")
 	mayRun(t, dir, map[string]string{
 		"go vet ./... > vet.txt":       "",
@@ -132,6 +134,7 @@ func TestTheCommandsThatTheConfigAdds(t *testing.T) {
 	})
 	mayRun(t, dir, refusedAlways)
 	setEnv(t, runEnv, "")
+	setEnv(t, claude.StartedEnv, "")
 	if got := tell(t, dir, args)["--allowedTools"]; got[len(got)-1] != "Bash" {
 		t.Errorf("allowed %q", got)
 	}
