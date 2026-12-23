@@ -149,6 +149,8 @@ func TestShellHookDeniesTheFixedCommandsWhateverTheConfigAllows(t *testing.T) {
 		{"echo x > .git/refs/beforecode/plans", "no write to refs/beforecode/"},
 		{"bfc approve " + e.short, "no Gate"},
 		{"bfc evidence run -- git push -f", "no force push"},
+		{"v=${line%% #*}; git push --force origin x", "no force push"},
+		{"git log # it's\ngit push --force origin x\n#'", "no force push"},
 		{"bfc evidence run --rejects -- bfc done " + e.short, "no Gate"},
 	}
 	for _, c := range cases {

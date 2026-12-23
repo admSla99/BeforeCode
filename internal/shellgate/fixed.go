@@ -35,6 +35,10 @@ type Facts struct {
 // Fixed returns the first fixed denial that the words of l reach, nil when
 // there is none. The paths a command names are not judged here.
 func Fixed(l Line, f Facts) *Denial {
+	// git log only reads the ref that it names, but not one that it writes to.
+	if slices.ContainsFunc(l.written, namesPlansRef) {
+		return &Denial{RulePlansRef, "it writes to refs/beforecode/, which only bfc writes"}
+	}
 	for _, words := range l.Commands() {
 		if d := fixedPart(words, f); d != nil {
 			return d
@@ -76,12 +80,14 @@ func fixedPart(words []string, f Facts) *Denial {
 			return d
 		}
 	}
-	if slices.ContainsFunc(words, func(w string) bool {
-		return strings.Contains(strings.ToLower(strings.ReplaceAll(w, `\`, "/")), "refs/beforecode")
-	}) && !readsRefs(sub) {
+	if slices.ContainsFunc(words, namesPlansRef) && !readsRefs(sub) {
 		return &Denial{RulePlansRef, "it names refs/beforecode/, which only bfc writes"}
 	}
 	return nil
+}
+
+func namesPlansRef(word string) bool {
+	return strings.Contains(strings.ToLower(strings.ReplaceAll(word, `\`, "/")), "refs/beforecode")
 }
 
 // readsRefs lists the git commands that cannot change a ref.

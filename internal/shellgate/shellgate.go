@@ -26,11 +26,13 @@ type Line struct {
 	// Dynamic is set when a part's words depend on something the lexer does
 	// not evaluate: $(...), backticks, ${...}, $NAME, process substitution,
 	// a group in parentheses, a first word that is not literal, a comment,
-	// which is no part of the line, a carriage return or a heredoc
+	// a carriage return or a heredoc
 	// whose text is not read as data.
 	Dynamic bool
 	// Redirect is set when the line redirects output to a file.
 	Redirect bool
+	// written are the files that it redirects output to.
+	written []string
 }
 
 // Parse splits command. Single quotes keep everything literal; double
@@ -40,12 +42,25 @@ type Line struct {
 // command is a plain bfc command and it is certain where the text ends.
 // Otherwise its lines are read as commands, because a shell may run them.
 func Parse(command string) Line {
-	l, heredoc := parse(command)
+	l, heredoc := parse(command, false)
+	// Where the text can be read in two ways, the commands of both are judged.
+	// A # may start a comment, whose quotes hide nothing from the shell, or
+	// stand in ${line%% #*}, where it is text. Git Bash drops a carriage
+	// return and other shells take it for a letter.
+	if strings.Contains(command, "#") {
+		l.add(parse(command, true))
+	}
+	if strings.Contains(command, "\r") {
+		dropped := strings.ReplaceAll(command, "\r", "")
+		l.add(parse(dropped, false))
+		l.add(parse(dropped, true))
+		l.Dynamic = true
+	}
 	if !heredoc {
 		return l
 	}
 	if rest, ok := withoutHeredocs(command); ok {
-		if data, _ := parse(rest); !data.Dynamic && data.onlyBfc() {
+		if data, _ := parse(rest, false); !data.Dynamic && data.onlyBfc() {
 			return data
 		}
 	}
@@ -53,15 +68,31 @@ func Parse(command string) Line {
 	return l
 }
 
-// parse splits command and reads the lines of a heredoc as commands.
-// heredoc is set when the line has a << outside quotes.
-func parse(command string) (l Line, heredoc bool) {
+// add adds what another reading of the same text has.
+func (l *Line) add(r Line, _ bool) {
+	l.Dynamic = l.Dynamic || r.Dynamic
+	l.Redirect = l.Redirect || r.Redirect
+	l.written = append(l.written, r.written...)
+	if !slices.EqualFunc(l.Parts, r.Parts, func(a, b Part) bool { return slices.Equal(a.Words, b.Words) }) {
+		l.Parts = append(l.Parts, r.Parts...)
+	}
+}
+
+// parse splits command and reads the lines of a heredoc as commands. With
+// comments it leaves out what a # starts, and says so with Dynamic. heredoc is
+// set when the line has a << outside quotes.
+func parse(command string, comments bool) (l Line, heredoc bool) {
 	var words []string
 	var word []rune
 	inWord := false
+	target := false // the next word is the file of a redirection
 	flushWord := func() {
 		if inWord {
 			words = append(words, string(word))
+			if target {
+				l.written = append(l.written, string(word))
+			}
+			target = false
 		}
 		word, inWord = nil, false
 	}
@@ -73,9 +104,6 @@ func parse(command string) (l Line, heredoc bool) {
 		words = nil
 	}
 	rs := []rune(command)
-	// Git Bash drops a carriage return and other shells take it for a letter,
-	// so what stands around one, such as \ and a quote, is not certain.
-	l.Dynamic = strings.Contains(command, "\r")
 	for i := 0; i < len(rs); i++ {
 		c := rs[i]
 		switch {
@@ -87,10 +115,7 @@ func parse(command string) (l Line, heredoc bool) {
 				}
 				word, inWord = append(word, rs[i]), true
 			}
-		case c == '#' && !inWord && (i == 0 || strings.ContainsRune(" \t\n;&|", rs[i-1])):
-			// The shell ends a comment at the newline, whatever quotes it
-			// has, and runs the next line. Dynamic keeps it from the First
-			// mate, whose commands need none.
+		case comments && c == '#' && !inWord && (i == 0 || strings.ContainsRune(" \t\n;&|()", rs[i-1])):
 			l.Dynamic = true
 			for i+1 < len(rs) && rs[i+1] != '\n' {
 				i++
@@ -146,6 +171,7 @@ func parse(command string) (l Line, heredoc bool) {
 			case i+1 < len(rs) && rs[i+1] == '>': // &> and &>>: both outputs to a file
 				l.Redirect = true
 				flushWord()
+				target = true
 				i++
 			default:
 				flushPart()
@@ -163,7 +189,13 @@ func parse(command string) (l Line, heredoc bool) {
 			}
 			l.Redirect = true
 			flushWord()
+			target = true
 			for i+1 < len(rs) && (rs[i+1] == '>' || rs[i+1] == '|') {
+				i++
+			}
+			// The file of >&file is a word, and what follows it is still an
+			// argument: git push >&log --force.
+			if i+1 < len(rs) && rs[i+1] == '&' {
 				i++
 			}
 		case c == '<':
@@ -239,13 +271,18 @@ func expandsBraces(rs []rune, i int) bool {
 	return false
 }
 
-// expands reports whether the $ at rs[i] starts an expansion.
+// expands reports whether the $ at rs[i] starts an expansion. $[...] is the
+// old form of $((...)), and bash runs a $(...) in it also from quotes.
+// A \ at the end of the line joins the $ with the next one, whatever that is.
 func expands(rs []rune, i int) bool {
 	if i+1 >= len(rs) {
 		return false
 	}
+	if i+2 < len(rs) && rs[i+1] == '\\' && rs[i+2] == '\n' {
+		return true
+	}
 	n := rs[i+1]
-	return n == '(' || n == '{' || n == '_' || n >= 'a' && n <= 'z' || n >= 'A' && n <= 'Z' ||
+	return n == '(' || n == '{' || n == '[' || n == '_' || n >= 'a' && n <= 'z' || n >= 'A' && n <= 'Z' ||
 		n >= '0' && n <= '9' || strings.ContainsRune("@*#?!$-", n)
 }
 

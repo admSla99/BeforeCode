@@ -251,39 +251,77 @@ func TestADescriptorEndsWhereItsWordEnds(t *testing.T) {
 	}
 }
 
-// Plan bfc-p4jw AC-12: a comment ends at its line, so a quote in it hides no
-// command, and only a # that starts a word starts one.
-func TestACommentHidesNoCommand(t *testing.T) {
+// Plan bfc-p4jw AC-12: where a # or a carriage return can be read in two ways,
+// the commands of both are there, so neither hides one, and the line is
+// Dynamic.
+func TestNoReadingHidesACommand(t *testing.T) {
 	t.Parallel()
-	for command, want := range map[string]string{
-		"git log # it's\nrm -rf src #'":    "git log|rm -rf src",
-		"# don't\ngit push --force":        "git push --force",
-		"git log;# \"\nrm x":               "git log|rm x",
-		"git log # a \\\nrm x":             "git log|rm x",
-		"git show HEAD#1 a\\ #b '#c' \\#d": "git show HEAD#1 a #b #c #d",
-		"git log \r#; rm x":                "git log #|rm x",
-		"echo $(ls)#x; rm x":               "echo $|ls|#x|rm x",
+	for command, hidden := range map[string]string{
+		"git log # it's\nrm -rf src #'":             "rm -rf src",
+		"# don't\ngit push --force\n#'":             "git push --force",
+		"git log;# \"\nrm x\n#\"":                   "rm x",
+		"(# it's\nrm x\n#')":                        "rm x",
+		"v=${line%% #*}; git push --force origin x": "git push --force origin x",
+		"echo $(( 2 #1 )); rm x":                    "rm x",
+		"echo $(ls)#x; rm x":                        "rm x",
+		"git log \\\r'$\nrm x":                      "rm x",
+		"git log \"\\\r\"\nrm x\"\nrm y":            "rm y",
+		"git log \r#; rm x":                         "rm x",
 	} {
-		var parts []string
-		for _, p := range shellgate.Parse(command).Parts {
-			parts = append(parts, strings.Join(p.Words, " "))
+		l := shellgate.Parse(command)
+		if !l.Dynamic {
+			t.Errorf("Parse(%q) is sure of the line", command)
 		}
-		if got := strings.Join(parts, "|"); got != want {
-			t.Errorf("Parse(%q) = %q, want %q", command, got, want)
+		if !slices.ContainsFunc(l.Parts, func(p shellgate.Part) bool { return strings.Join(p.Words, " ") == hidden }) {
+			t.Errorf("Parse(%q) = %q, which hides %q", command, l.Parts, hidden)
 		}
 	}
-	if !shellgate.Parse("git log # why").Dynamic || shellgate.Parse("git log HEAD#1").Dynamic {
-		t.Error("only a comment makes the line dynamic")
+	for _, command := range []string{"git show HEAD#1", "git show 'a #b'", "git show a\\ #b \\#d"} {
+		if l := shellgate.Parse(command); l.Dynamic || len(l.Parts) != 1 {
+			t.Errorf("Parse(%q) = %+v, want one plain command", command, l)
+		}
 	}
 }
 
-// Git Bash drops a carriage return, so that the quote after \ and one is
-// escaped there and hides nothing.
-func TestACarriageReturnMakesTheLineDynamic(t *testing.T) {
+// What follows the file of a redirection is still an argument.
+func TestARedirectionDoesNotEndTheCommand(t *testing.T) {
 	t.Parallel()
-	for _, command := range []string{"git log \\\r'$\nrm x", "git log \"\\\r\"\nrm x\"", "git log\r\n"} {
-		if !shellgate.Parse(command).Dynamic {
-			t.Errorf("Parse(%q) is sure of the line", command)
+	for _, command := range []string{"git push >&log --force", "git push >&2x --force", "git push &>log --force", "git push >>log --force"} {
+		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "x"}); d == nil || d.Rule != shellgate.RuleForcePush {
+			t.Errorf("Fixed(%q) = %+v, want no force push", command, d)
+		}
+	}
+}
+
+// Plan bfc-p4jw AC-12: a command that only reads a ref may still write to it.
+func TestARedirectionToThePlansRefIsRefused(t *testing.T) {
+	t.Parallel()
+	for command, refused := range map[string]bool{
+		"git log -1 --format=%H > .git/refs/beforecode/plans": true,
+		"git log -1 >>.git/refs/beforecode/plans":             true,
+		"git log -1 &>.git/refs/beforecode/plans":             true,
+		"git log -1 >& '.git/refs/beforecode/plans'":          true,
+		"git log > x; bfc list >| .git/refs/beforecode/plans": true,
+		"git log refs/beforecode/plans > log.txt":             false,
+		"git log > log.txt refs/beforecode/plans":             false,
+		"git log refs/beforecode/plans 2>&1":                  false,
+	} {
+		d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{})
+		if (d != nil) != refused || d != nil && d.Rule != shellgate.RulePlansRef {
+			t.Errorf("Fixed(%q) = %+v, want refused %v", command, d, refused)
+		}
+	}
+}
+
+func TestTheOldArithmeticIsDynamic(t *testing.T) {
+	t.Parallel()
+	for command, dynamic := range map[string]bool{
+		"git log $[a['$(touch x)']]": true, "git log \"-n$[1+1]\"": true,
+		"git log $\\\n[a['$(touch x)']]": true, "git log \"$\\\n(touch x)\"": true,
+		"grep 'x$[a-z]' f": false, "grep \"x$\" f": false,
+	} {
+		if got := shellgate.Parse(command).Dynamic; got != dynamic {
+			t.Errorf("Parse(%q).Dynamic = %v, want %v", command, got, dynamic)
 		}
 	}
 }
