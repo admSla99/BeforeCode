@@ -1,6 +1,6 @@
 # ADR 0042: A gate on the shell commands of the sessions bfc starts
 
-Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #255. Amends the PreToolUse hook of [ADR 0011](0011-gates-for-people-and-the-edit-hook.md). Changed by the maintainer on 2026-12-23 (#303): a short table replaces the allow list and the reviewer model.
+Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #255. Amends the PreToolUse hook of [ADR 0011](0011-gates-for-people-and-the-edit-hook.md). Changed by the maintainer on 2026-12-23 (#303): a short table replaces the allow list and the reviewer model; and again on that day (#314): only a word that can lead somewhere is a path.
 
 ## Context
 
@@ -22,6 +22,12 @@ The first version let a list of prefixes run and asked a model about every other
      | Changes what the clone shares with the developer | `git stash`, `git clean`, `git gc`, `git update-ref`, `git worktree`, `git remote` and `git branch`, except to show or list |
      | Publishes | `npm publish`, `cargo publish`, `docker push` |
 
+- **Which words name a path** (#314). The gate sees words, not what a program does with them, so a comment, a pattern or a route can look like a path. A word, or the value of a `--flag=value`, is a path when
+  - it has a drive (`C:/x`) or a `..` segment;
+  - it is `~`, `~/…`, `~name` or `~name/…`; `~5 files` is text;
+  - it is `/` alone, or it starts with a slash and its first part, after any number of slashes, is one of these: a system directory of Linux, macOS or the shell of Git for Windows (a fixed list, such as `/etc`, `/home`, `/tmp`, `/usr`, `/Users`, `/mingw64`); on Linux and macOS, a name that exists in `/`; on Windows, a drive that exists (`/c/x`), or a server or device (`//server/share`).
+
+  A backslash counts like a slash, but names no drive: `\d` and `\b` are patterns. Every other word is text: `//`, `/api/users`, `/func main/`. The list is fixed because on Windows Go does not see the `/etc` and `/tmp` of the shell of Git. A path is refused when it leads outside the worktree, links followed, whether the file exists or not.
 - The session that opens the pull request may also run `gh pr create`.
 - Each command of a line is judged, by both rules: split at `;`, `&`, `&&`, `||`, `|` and newlines, in a loop or a condition, behind `env` or `NAME=value`, in `bash -c "…"` and behind `bfc evidence run --`.
 - `gate.allow` in `.beforecode/config.yaml` lists exceptions to the table by the words a command starts with; it is empty by default. The gate reads it from the default branch's committed copy, which the session cannot change. `gate.model` does nothing; the key stays valid so that no new config version is needed, and `bfc doctor` says to remove it.
@@ -41,6 +47,8 @@ The first version let a list of prefixes run and asked a model about every other
 ## Consequences
 
 - A harmful command that is not in the table runs. So does one that the gate does not see: started by a script or a program such as `xargs`, `timeout` or `python`, behind an option of `time` or `command`, or in backticks or a substitution inside double quotes. An agent can already write any code in its worktree and run it with `go test`, so a model that reads the command line guarded little more. The gate stops an agent's mistakes, not one that tries to get around it. What is left against that is the worktree, the Change review and the pull request that a person merges.
+- The rule for paths does not see a new file directly in the root (`/x`), an unusual directory in the root of Git for Windows, a directory of the root of a Windows drive without the drive (`\Windows`), or a first part that the shell expands (`/*`, which is also how a CSS comment starts, or `/e*/passwd`). Such a command runs.
+- A pattern or a route that starts with the name of a system directory, such as `/home`, is refused although it is harmless: the gate cannot tell it from the path.
 - A line of text that starts with a command of the table is refused when it stands in the heredoc of a command other than `bfc`. The agent writes such a file with the Write tool.
 - A repository that needs a command of the table, such as `curl` against its own server, lists it in `gate.allow` through a pull request.
 - `gate.allow` and `gate.model` came with config version 9.
