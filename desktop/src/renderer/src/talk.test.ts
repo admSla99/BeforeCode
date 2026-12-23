@@ -250,6 +250,7 @@ describe("a Question", () => {
     await settle();
     expect(screen.getByRole("alert").textContent).toBe("01 is already answered or skipped");
     expect(screen.getByDisplayValue("Both")).toBeTruthy();
+    expect(document.activeElement).not.toBe(box());
     await fireEvent.click(button("Dismiss"));
     expect(cards(/^Question/)).toEqual([]);
   });

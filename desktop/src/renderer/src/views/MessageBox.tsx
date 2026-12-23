@@ -9,7 +9,7 @@ interface Props {
   waiting: number;
   onSend: (text: string) => Promise<void>;
   onStop: () => Promise<void>;
-  /** Whether nothing else is to do in the window, so that the box takes the focus. */
+  /** Whether nothing else is to do when the box comes, so that it takes the focus. */
   first?: boolean;
 }
 
@@ -26,9 +26,10 @@ export function MessageBox({ working, waiting, onSend, onStop, first = false }: 
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const { error, run } = useAction();
+  const start = useRef(first);
   useEffect(() => {
-    if (first) box.current?.focus();
-  }, [first]);
+    if (start.current) box.current?.focus();
+  }, []);
 
   function send() {
     if (!text.trim()) return;

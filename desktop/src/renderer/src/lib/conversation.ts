@@ -38,20 +38,18 @@ const fromApp = (x: Exchange): Item => ({ key: `message ${x.id}`, at: x.at, mess
 
 /**
  * conversation is the log with the exchanges of the app that it does not have.
- * An exchange is in the log when a turn that began after it has its message;
- * bfc and the app read the same clock. One that ended without a turn in the
- * log stays at its place, and one that waits comes last.
+ * A turn of the log belongs to the last exchange with its message whose run
+ * began before it; bfc and the app read the same clock. One that ended without
+ * a turn in the log, such as one stopped on Windows, stays at its place, and
+ * one that waits comes last.
  */
 export function conversation(turns: FirstmateTurn[], exchanges: Exchange[]): Item[] {
   const items = turns.map(fromLog);
-  const taken = new Set<number>();
-  const ended: Item[] = [];
-  const last: Item[] = [];
-  for (const x of exchanges) {
-    const logged = turns.findIndex((t, i) => !taken.has(i) && t.message === (x.wake ? wakeMessage : x.message) && Date.parse(t.at) >= Date.parse(x.at));
-    if (x.status !== "queued" && logged >= 0) taken.add(logged);
-    else (x.status === "queued" || x.status === "working" ? last : ended).push(fromApp(x));
-  }
+  const ran = exchanges.filter((x) => x.status !== "queued").toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const logged = new Set(turns.map((t) => ran.find((x) => t.message === (x.wake ? wakeMessage : x.message) && Date.parse(t.at) >= Date.parse(x.at))));
+  const left = exchanges.filter((x) => !logged.has(x));
+  const last = left.filter((x) => x.status === "queued" || x.status === "working").map(fromApp);
+  const ended = left.filter((x) => x.status !== "queued" && x.status !== "working").map(fromApp);
   for (const item of ended) {
     const next = items.findIndex((other) => Date.parse(other.at) > Date.parse(item.at));
     items.splice(next < 0 ? items.length : next, 0, item);

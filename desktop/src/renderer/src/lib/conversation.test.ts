@@ -36,6 +36,18 @@ describe("conversation", () => {
     ]);
   });
 
+  // Every wake has the same message, and a developer may send the same again.
+  it.each([
+    ["a stopped wake", true, "stopped", ""],
+    ["a failed wake", true, "failed", "a First mate turn is running in this clone"],
+    ["a stopped message", false, "stopped", ""],
+  ] as const)("does not give the turn after %s to it", (_, wake, status, error) => {
+    const message = wake ? "" : "yes";
+    const list = [exchange(2, status, { message, wake, error }), exchange(4, "answered", { message, wake, reply: "R" }), exchange(6, "answered", { message, wake, reply: "S" })];
+    const log = [{ at: at(4), message: wake ? wakeMessage : "yes", reply: "R" }, { at: at(6), message: wake ? wakeMessage : "yes", reply: "S" }];
+    expect(shown(conversation(turns(...log), list))).toEqual([`${message}|${error}|${status}`, `${message}|R|done`, `${message}|S|done`]);
+  });
+
   it("says Stopped for a turn that the developer interrupted", () => {
     expect(shown(conversation(turns({ at: at(1), message: "one", error: "context canceled" }), []))).toEqual(["one||stopped"]);
   });
@@ -55,11 +67,11 @@ describe("conversation", () => {
   });
 });
 
-it("gives an exchange the time it came", () => {
+it("gives an exchange the time its run began", () => {
   const event: FirstmateEvent = { id: 1, at: at(7), repository: "", kind: "queued", wake: false, message: "hi", reply: "", error: "" };
   const list = applyFirstmate([], event);
   expect(list[0].at).toBe(at(7));
-  expect(applyFirstmate(list, { ...event, kind: "started" })[0].at).toBe(at(7));
+  expect(applyFirstmate(list, { ...event, kind: "started", at: at(8) })[0].at).toBe(at(8));
 });
 
 describe("cardsOf", () => {

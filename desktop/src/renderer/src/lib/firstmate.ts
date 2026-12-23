@@ -6,7 +6,7 @@ import type { FirstmateEvent } from "@shared/types";
  */
 export interface Exchange {
   id: number;
-  /** When the message came, or when the wake began. */
+  /** When its run began, or when it came while it waits. */
   at: string;
   message: string;
   wake: boolean;
@@ -24,7 +24,7 @@ export function applyFirstmate(list: Exchange[], ev: FirstmateEvent): Exchange[]
   const base: Exchange = { id: ev.id, at: ev.at, message: ev.message, wake: ev.wake, status: "queued", reply: "", error: "" };
   const status = { queued: "queued", started: "working", answered: "answered", failed: "failed", stopped: "stopped" }[ev.kind] as Exchange["status"] | undefined;
   if (!status) return list;
-  const next = { ...(list.find((x) => x.id === ev.id) ?? base), status, reply: ev.reply, error: ev.error };
+  const next = { ...(list.find((x) => x.id === ev.id) ?? base), at: ev.at, status, reply: ev.reply, error: ev.error };
   const out = known ? list.map((x) => (x.id === ev.id ? next : x)) : [...list, next];
   return out.slice(-kept);
 }

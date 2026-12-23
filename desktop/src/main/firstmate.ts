@@ -89,7 +89,7 @@ export class Firstmate {
   }
 
   private async run(job: Job, signal: AbortSignal, name: (turn: string) => void): Promise<void> {
-    if (job.wake) job.at = new Date().toISOString();
+    job.at = new Date().toISOString();
     // shown says that "started" went out.
     let shown = false;
     const start = () => {
