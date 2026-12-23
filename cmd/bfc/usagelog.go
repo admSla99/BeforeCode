@@ -78,10 +78,15 @@ func usageLogOf(ctx context.Context, s *store.Store) usageLog {
 // cancelled and may have stopped reading.
 const lastEventWait = 5 * time.Second
 
-// start runs t on a as a.Run does and appends the session's line to the log
+// start gives t the settings of its role, runs it on a as a.Run does and appends the session's line to the log
 // when the session has ended. The last Result or Error reaches the caller
 // only after that, because a caller may end the process with it.
 func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task) (<-chan agent.Event, error) {
+	settings, err := settingsOf(w.role)
+	if err != nil {
+		return nil, err
+	}
+	t = settings.equip(t)
 	began := time.Now()
 	in, err := a.Run(ctx, t)
 	if err != nil {

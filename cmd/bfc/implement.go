@@ -274,7 +274,11 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	if err != nil {
 		return tui.ImplementRun{}, err
 	}
-	line := su.agent.CommandLine(su.sessionTask("T-<n>", su.root))
+	role, err := settingsOf(roleTask)
+	if err != nil {
+		return tui.ImplementRun{}, err
+	}
+	line := su.agent.CommandLine(role.equip(su.sessionTask("T-<n>", su.root)))
 	shown := make([]string, 0, len(line))
 	for _, a := range line[:len(line)-1] { // the prompt is too long to show
 		shown = append(shown, shellQuote(a))

@@ -83,12 +83,18 @@ func newFirstmateCmd() *cobra.Command {
 
 // dontAsk keeps a denied command from becoming a permission prompt outside
 // this one-turn command; the preset grants only ADR 0044's commands.
-func firstmateTask(prompt, session, model, root string) agent.Task {
+//
+// A wake is no message of the developer, so it runs at low effort.
+func firstmateTask(prompt, session, model, root string, wake bool) agent.Task {
 	allowed := []string{"Read", "Grep", "Glob"}
 	for _, name := range firstmateCommands {
 		allowed = append(allowed, "Bash(bfc "+name+":*)")
 	}
-	return agent.Task{Prompt: prompt, Session: session, Model: model, Dir: root, Tools: []string{"Bash", "Read", "Grep", "Glob"}, AllowedTools: allowed, PermissionMode: "dontAsk", Env: []string{runEnv + "=" + firstmateMark, claude.StartedEnv + "=" + firstmateMark}}
+	effort := ""
+	if wake {
+		effort = effortLow
+	}
+	return agent.Task{Prompt: prompt, Session: session, Model: model, Effort: effort, Dir: root, AllowedTools: allowed, PermissionMode: "dontAsk", Env: []string{runEnv + "=" + firstmateMark, claude.StartedEnv + "=" + firstmateMark}}
 }
 
 type firstmateEvent struct {
@@ -214,7 +220,7 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 	}
 	turn := firstmateTurn{At: time.Now().UTC(), Message: message, Events: []firstmateEvent{}}
 	for attempt := 0; attempt < 2; attempt++ {
-		task := firstmateTask(prompt, session, model, s.Root())
+		task := firstmateTask(prompt, session, model, s.Root(), wake)
 		events, startErr := usage.start(ctx, a, work{role: roleFirstmate}, task)
 		acted, result := false, false
 		var failure error

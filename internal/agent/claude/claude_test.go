@@ -128,7 +128,7 @@ func TestAResumedTurnPassesTheSessionToolsAndDirectoryAndReportsTheToolUse(t *te
 	if !sameDir(t, strings.TrimPrefix(firstLine, "dir="), dir) {
 		t.Errorf("claude ran in %s, want %s", firstLine, dir)
 	}
-	want := "-p\n--output-format\nstream-json\n--verbose\n" +
+	want := "-p\n--output-format\nstream-json\n--verbose\n--strict-mcp-config\n" +
 		"--resume\n" + session + "\n" +
 		"--allowedTools\nRead\nBash(bfc show:*)\n" +
 		"--\nRead notes.txt with the Read tool and tell me its first word.\n"
@@ -296,7 +296,7 @@ func TestAPermissionModeIsPassedBeforeTheTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, gotArgs, _ := strings.Cut(string(data), "\n")
-	want := "-p\n--output-format\nstream-json\n--verbose\n" +
+	want := "-p\n--output-format\nstream-json\n--verbose\n--strict-mcp-config\n" +
 		"--permission-mode\nacceptEdits\n" +
 		"--allowedTools\nBash(bfc:*)\nBash(git:*)\n" +
 		"--\ngo\n"
@@ -309,7 +309,7 @@ func TestTheCommandLineIsWhatRunStarts(t *testing.T) {
 	t.Parallel()
 	a := claude.New(claude.Options{Command: "claude"})
 	got := a.CommandLine(agent.Task{Prompt: "go", PermissionMode: "acceptEdits", AllowedTools: []string{"Bash(bfc:*)"}})
-	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(bfc:*)", "--", "go"}
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(bfc:*)", "--", "go"}
 	if !slices.Equal(got, want) {
 		t.Errorf("CommandLine = %q, want %q", got, want)
 	}
@@ -357,8 +357,8 @@ func TestAModelIsPassedAsTheModelFlag(t *testing.T) {
 		model string
 		want  string
 	}{
-		"named": {"sonnet", "-p\n--output-format\nstream-json\n--verbose\n--model\nsonnet\n--\ngo\n"},
-		"empty": {"", "-p\n--output-format\nstream-json\n--verbose\n--\ngo\n"},
+		"named": {"sonnet", "-p\n--output-format\nstream-json\n--verbose\n--strict-mcp-config\n--model\nsonnet\n--\ngo\n"},
+		"empty": {"", "-p\n--output-format\nstream-json\n--verbose\n--strict-mcp-config\n--\ngo\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -381,7 +381,7 @@ func TestACommandLineNamesTheModel(t *testing.T) {
 	t.Parallel()
 	a := claude.New(claude.Options{Command: "claude"})
 	got := a.CommandLine(agent.Task{Prompt: "go", Model: "opus", PermissionMode: "acceptEdits"})
-	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--model", "opus", "--permission-mode", "acceptEdits", "--", "go"}
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "opus", "--permission-mode", "acceptEdits", "--", "go"}
 	if !slices.Equal(got, want) {
 		t.Errorf("CommandLine = %q, want %q", got, want)
 	}
@@ -394,5 +394,17 @@ func TestAModelThatClaudeRefusesEndsWithAnError(t *testing.T) {
 	got := collect(t.Context(), t, a, agent.Task{Prompt: "go", Model: "nosuch", Dir: t.TempDir()})
 	if len(got) != 1 || got[0].Kind != agent.Error || !strings.Contains(got[0].Text, "nosuch") {
 		t.Errorf("events = %+v, want one Error naming nosuch", got)
+	}
+}
+
+// Plan bfc-p4jw: an Effort is passed as --effort, and no session loads the
+// developer's MCP servers.
+func TestACommandLineNamesTheEffort(t *testing.T) {
+	t.Parallel()
+	a := claude.New(claude.Options{Command: "claude"})
+	got := a.CommandLine(agent.Task{Prompt: "go", Session: "s1", Model: "opus", Effort: "high", PermissionMode: "dontAsk"})
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--resume", "s1", "--model", "opus", "--effort", "high", "--permission-mode", "dontAsk", "--", "go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandLine = %q, want %q", got, want)
 	}
 }

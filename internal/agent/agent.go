@@ -41,7 +41,8 @@ type Task struct {
 	// the Result of the previous turn. Empty starts a new one.
 	Session string
 	// Tools restricts the built-in tools offered by the harness. Empty keeps
-	// its default set; AllowedTools separately controls permission to use them.
+	// its default set, and NoTools offers none; AllowedTools separately
+	// controls permission to use them.
 	Tools []string
 	// AllowedTools are the tools the agent may use without asking, in the
 	// harness's own notation (Claude Code: "Read", "Bash(bfc ask:*)").
@@ -54,12 +55,18 @@ type Task struct {
 	// (Claude Code: "sonnet"). Empty names none: the harness uses its own
 	// default (ADR 0041).
 	Model string
+	// Effort is how hard the model thinks, in the harness's own notation
+	// (Claude Code: "medium"). Empty keeps the developer's setting.
+	Effort string
 	// Dir is the working directory of the agent.
 	Dir string
 	// Env is added, as NAME=value, to the environment of this turn after
 	// the adapter's own.
 	Env []string
 }
+
+// NoTools are the Tools of a Task that offers no built-in tool.
+var NoTools = []string{""}
 
 // Kind is the type of an Event.
 type Kind string

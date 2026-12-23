@@ -151,6 +151,14 @@ func TestFirstmateWakeAndDelta(t *testing.T) {
 	if !strings.Contains(a, "Question "+q+" answered") || !strings.HasPrefix(a[strings.LastIndex(a, "\n--\n")+4:], "Changes in the Plans ref") {
 		t.Fatal(a)
 	}
+	// Plan bfc-p4jw AC-14: only a message of the developer is worth more.
+	if !strings.Contains(a, "\n--effort\nlow\n") {
+		t.Fatal("a wake does not run at low effort: ", a)
+	}
+	mustBfc(t, dir, "firstmate", "-m", "Anything else?")
+	if a := readFile(t, args); !strings.Contains(a, "\n--effort\nmedium\n") {
+		t.Fatal("a message does not run at the effort of the role: ", a)
+	}
 	if out := mustBfc(t, dir, "firstmate", "wake", "--json"); strings.TrimSpace(out) != `{"woke":false}` {
 		t.Fatal(out)
 	}
