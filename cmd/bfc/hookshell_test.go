@@ -291,6 +291,9 @@ func TestShellHookTellsAPatternOfTheRootFromAComment(t *testing.T) {
 		"rm -rf /", "find / -delete", "cp x /", "rm -rf ~/*",
 		"rm -rf /**", "rm -rf /./x", "rm -rf /.*", "rm -rf /[!x]*", "rm -rf /[a-e]*/x", "rm -rf /{etc,usr}", "rm -rf /{e,u}*",
 		"docker run -v /:/mnt x", "docker run -v /etc:/mnt x",
+		// A variable that is not set leaves the root.
+		"rm -rf /$DIR", `rm -rf "/$DIR"`, `rm -rf "/${DIR}/x"`, `rm -rf /"$DIR"/*`, "rm -rf /$1",
+		"cat /$(echo etc)/passwd", `cat "/$(echo etc)/passwd"`, "cat /`echo etc`/passwd",
 		// No comment: the word is an argument, or nothing closes it.
 		"rm -rf /* tmp*/", "rm -rf /*; ls -d */", "rm -rf $(ls) /*",
 	}
@@ -311,6 +314,8 @@ func TestShellHookTellsAPatternOfTheRootFromAComment(t *testing.T) {
 		`grep -rn '/\*' .`,
 		`grep -rn '\.' .`,
 		"rg '/foo*' .",
+		"sed -n '/foo$/p' main.go",
+		"sed '/^$/d' main.go",
 		"rg '/{id}/' .",
 		"rg '/:id' .",
 	} {

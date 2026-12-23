@@ -246,12 +246,14 @@ var systemDirs = []string{
 // winDrive matches a path with a Windows drive, msysDrive the form /c/dir of
 // it that the shell of Git for Windows uses. networkPath matches a path on a
 // server or a device, as //server/share and //?/C:/dir, and homePath one in a
-// home directory, ~ or ~name.
+// home directory, ~ or ~name. expansion matches a variable or a command that
+// the shell puts the value of in its place.
 var (
 	winDrive    = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 	msysDrive   = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
 	networkPath = regexp.MustCompile(`^//([.?]|[A-Za-z0-9][A-Za-z0-9$._-]*)/[^/ ]`)
 	homePath    = regexp.MustCompile(`^~([A-Za-z_][A-Za-z0-9._-]*)?(/|$)`)
+	expansion   = regexp.MustCompile("[$][A-Za-z0-9_{(@*]|`")
 )
 
 // outsideRoot reports whether the word names a path that, links followed,
@@ -302,8 +304,9 @@ func outsideRoot(root, cwd, word string) (string, bool) {
 // slash, can be a path from the root of a machine: / alone, also as /. or as
 // the /: of a mount, or one whose first part names a known system directory, a
 // drive or a server on Windows, or on another system what exists there. The
-// first part may be a pattern of the shell for such a name. //, /api and
-// /func main/ are text.
+// first part may be a pattern of the shell for such a name, or hold a variable
+// or a command, which may be empty: rm -rf "/$DIR". //, /api and /func main/
+// are text.
 func leadsSomewhere(c, slash string) bool {
 	if slash == "/" {
 		return true
@@ -315,8 +318,9 @@ func leadsSomewhere(c, slash string) bool {
 	if first == "." || first == ":" {
 		return c[0] == '/' // \. is a pattern
 	}
-	name, _, _ := strings.Cut(first, ":") // as in -v /etc:/mnt
-	if slices.Contains(systemDirs, name) || !strings.Contains(c, `\`) && matchesRoot(first) {
+	name, _, _ := strings.Cut(first, ":")                    // as in -v /etc:/mnt
+	if slices.Contains(systemDirs, name) || slash == "/$" || // the lexer cuts /$(ls) at the (
+		!strings.Contains(c, `\`) && (expansion.MatchString(first) || matchesRoot(first)) {
 		return true
 	}
 	if runtime.GOOS != "windows" {
