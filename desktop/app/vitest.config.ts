@@ -17,7 +17,7 @@ export default defineConfig({
       {
         resolve: { alias },
         plugins: [react()],
-        test: { name: "renderer", environment: "jsdom", include: ["src/renderer/**/*.test.{ts,tsx}"] },
+        test: { name: "renderer", environment: "jsdom", include: ["src/renderer/**/*.test.{ts,tsx}"], setupFiles: ["test/renderer.setup.ts"] },
       },
     ],
   },
