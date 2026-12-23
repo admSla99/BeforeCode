@@ -14,6 +14,7 @@ import (
 
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/doctor"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
@@ -205,6 +206,14 @@ func (r roleSettings) equip(t agent.Task) agent.Task {
 	for _, prefix := range r.Commands {
 		t.AllowedTools = append(t.AllowedTools, bashPrefix(prefix))
 	}
+	switch {
+	case r.Skills == config.SkillsAll: // Claude Code's own tool, with the developer's and all plugins' skills
+		t.Tools = append(t.Tools, "Skill")
+		t.AllowedTools = append(t.AllowedTools, "Skill")
+	case r.Skills != config.SkillsOff && t.Dir != "":
+		skills, _ := roleSkills(t.Dir)
+		t.Prompt += skillList(r.skillsFor(skills))
+	}
 	if len(t.Tools) == 0 {
 		t.Tools = agent.NoTools
 	}
@@ -255,7 +264,7 @@ func (x sessions) role(ctx context.Context, role string) (roleSettings, error) {
 }
 
 // roleProblems says what the settings of the file name that is not there.
-func roleProblems(file string, all map[string]config.Role, servers map[string]json.RawMessage) []string {
+func roleProblems(file string, all map[string]config.Role, servers map[string]json.RawMessage, skills []roleSkill) []string {
 	var out []string
 	for _, role := range config.RoleNames() {
 		for _, name := range all[role].MCP {
@@ -263,27 +272,51 @@ func roleProblems(file string, all map[string]config.Role, servers map[string]js
 				out = append(out, fmt.Sprintf("%s: roles.%s.%s names %q, which %s does not have; the session starts without it", file, role, config.KeyMCP, name, mcpFile))
 			}
 		}
+		for _, name := range all[role].SkillNames {
+			if !slices.ContainsFunc(skills, func(s roleSkill) bool { return s.name == name }) {
+				out = append(out, fmt.Sprintf("%s: roles.%s.%s names %q, and no file in %s has such a skill for an agent; the session starts without it", file, role, config.KeySkills, name, strings.Join(skillDirs, " or ")))
+			}
+		}
 	}
 	return out
 }
 
-// checkRoles is what bfc doctor asks about the settings of the roles: what the
-// team's section of the default branch and of this checkout, and the
-// developer's own file name that is not there.
-func checkRoles(ctx context.Context, s *store.Store) (problems []string, err error) {
+// checkRoles is what bfc doctor asks about the settings of the roles: the
+// skills that each role gets in this checkout, and what the team's section of
+// the default branch and of this checkout, and the developer's own file name
+// that is not there.
+func checkRoles(ctx context.Context, s *store.Store) (found doctor.Roles, err error) {
 	git := repoGit{ctx, s.Root(), s.Environ()}
 	team, err := teamRoles(ctx, s)
 	if err != nil {
-		return nil, err
+		return found, err
 	}
 	personal, err := personalRoles(ctx, s)
 	if err != nil {
-		return nil, err
+		return found, err
 	}
-	add := func(found []string) {
-		for _, p := range found {
-			if !slices.Contains(problems, p) {
-				problems = append(problems, p)
+	skills, broken := roleSkills(s.Root())
+	found.Problems = broken
+	for _, name := range config.RoleNames() {
+		r, err := settingsOf(name, team, personal)
+		if err != nil {
+			return found, err
+		}
+		var names []string
+		for _, skill := range r.skillsFor(skills) {
+			names = append(names, skill.name)
+		}
+		switch {
+		case r.Skills == config.SkillsAll:
+			found.Skills = append(found.Skills, name+": every skill of Claude Code")
+		case len(names) > 0:
+			found.Skills = append(found.Skills, name+": "+strings.Join(names, ", "))
+		}
+	}
+	add := func(problems []string) {
+		for _, p := range problems {
+			if !slices.Contains(found.Problems, p) {
+				found.Problems = append(found.Problems, p)
 			}
 		}
 	}
@@ -291,8 +324,8 @@ func checkRoles(ctx context.Context, s *store.Store) (problems []string, err err
 	if err != nil {
 		add([]string{"the default branch's " + err.Error()})
 	}
-	add(roleProblems(config.Path, team, servers))
-	add(roleProblems(".git/"+config.PersonalPath, personal, servers))
+	add(roleProblems(config.Path, team, servers, skills))
+	add(roleProblems(".git/"+config.PersonalPath, personal, servers, skills))
 	// The checkout has what a pull request would bring; its config is valid,
 	// or the config check has said so.
 	if cfg, found, err := readConfig(s); err == nil && found {
@@ -301,7 +334,7 @@ func checkRoles(ctx context.Context, s *store.Store) (problems []string, err err
 		if err != nil {
 			add([]string{err.Error()})
 		}
-		add(roleProblems(config.Path, cfg.Roles, here))
+		add(roleProblems(config.Path, cfg.Roles, here, skills))
 	}
-	return problems, nil
+	return found, nil
 }
