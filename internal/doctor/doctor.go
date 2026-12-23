@@ -281,10 +281,15 @@ func checkConfig(_ context.Context, e *env) Result {
 		return fail("correct "+config.Path+" (see docs/adr/0003-config-file-v1.md), or run bfc update if it is newer", "%v", err)
 	}
 	e.cfgFound = true
+	if e.cfg.SyncEnabled {
+		e.remote = e.cfg.Remote
+	}
+	if e.cfg.GateModel != "" {
+		return warn("%s is valid, but its gate.model does nothing, because the shell gate asks no model; remove it", config.Path)
+	}
 	if !e.cfg.SyncEnabled {
 		return pass("%s is valid; local mode", config.Path)
 	}
-	e.remote = e.cfg.Remote
 	return pass("%s is valid; syncs with %s", config.Path, e.remote)
 }
 

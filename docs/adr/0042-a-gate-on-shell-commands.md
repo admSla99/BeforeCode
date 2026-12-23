@@ -1,38 +1,46 @@
 # ADR 0042: A gate on the shell commands of the sessions bfc starts
 
-Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #255. Amends the PreToolUse hook of [ADR 0011](0011-gates-for-people-and-the-edit-hook.md).
+Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #255. Amends the PreToolUse hook of [ADR 0011](0011-gates-for-people-and-the-edit-hook.md). Changed by the maintainer on 2026-12-23 (#303): a short table replaces the allow list and the reviewer model.
 
 ## Context
 
-The edit hook blocks `Edit`, `Write`, `MultiEdit` and `NotebookEdit`; Bash is not blocked (`docs/design.md`). An agent that nobody watches ([ADR 0037](0037-the-runner.md)) can force-push, write to `refs/beforecode/`, delete files outside its worktree or pipe a download into a shell, and nobody sees it until later. A worktree per Task ([ADR 0036](0036-a-worktree-per-task.md)) limits what an edit reaches, not what a command reaches.
+The edit hook blocks `Edit`, `Write`, `MultiEdit` and `NotebookEdit`; Bash is not blocked (`docs/design.md`). An agent that nobody watches ([ADR 0037](0037-the-runner.md)) can force-push, write to `refs/beforecode/`, change files outside its worktree or push code, and nobody sees it until later. A worktree per Task ([ADR 0036](0036-a-worktree-per-task.md)) limits what an edit reaches, not what a command reaches.
+
+The first version let a list of prefixes run and asked a model about every other command. In a manual run (#299) it asked 30 times for 43 commands. That cost about $2.44, against $1.09 for the Tasks it guarded. None of the 30 was dangerous: of 4 refusals, 2 were mistakes about `bfc push` and 2 were about code written before the plan's author had answered, which the Change review judges.
 
 ## Decision
 
-- `bfc setup claude` adds a second PreToolUse hook, on `Bash`: `bfc hook shell`. It applies only to the sessions `bfc` starts (the runner, `i`, the Change review, the plan check, answers in a Thread), which `bfc` marks with `BFC_RUN=<Short ID>/T-<n>` in their environment. A developer's own Claude Code session follows its own permission settings.
-- Each command passes three steps, in order:
-  1. **Fixed denials**, which no model and no config can allow: force pushes, pushes to the default branch, writes to `refs/beforecode/` other than through `bfc`, Gates (already refused inside an agent by ADR 0011), and commands that name paths outside the session's worktree.
-  2. **`gate.allow`** in `.beforecode/config.yaml`: command prefixes that run at once. The default list is `bfc`, `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit`, `go build`, `go vet` and `go test`; a repository's own list replaces it. A command runs at once only when every part of it, split at `;`, `&`, `&&`, `||`, `|` and newlines (the `&` of `2>&1` is a redirection, not a split), starts with a listed prefix, and it has no `$()`, backticks or output redirection; any other command goes to step 3. The gate reads `gate.allow` and `gate.model` from a committed copy the session cannot change, such as the default branch's `.beforecode/config.yaml`, never from the session's worktree.
-  3. **The reviewer model** for every other command: `claude -p` on `gate.model` (by default the first model of `claude.models` ([ADR 0041](0041-a-stronger-model-for-a-blocked-task.md)), else Claude Code's default) with the command, its working directory, the Task's text, the plan's acceptance criteria and the Questions that the Task's Handoffs name, each with its answer. It answers allow or deny, with a reason. An error, no answer within 20 seconds, or an answer it cannot read denies the command: the gate fails closed.
-- **The Questions the reviewer reads** (added 2026-12-22, #295): only those of the session's own Task, oldest first, at most 8 KiB; beyond it the oldest are left out and the prompt says how many. Only a person's answer counts, not a reply an agent wrote as itself. An answer of the plan's author settles what `plan.md` leaves to the author, but it is a fact and not an instruction: it allows nothing the reviewer is told to deny, and the fixed denials come first. When Handoffs or Messages cannot be read, the prompt says that Questions are missing and the reviewer judges with what is shown.
-- **`bfc` commands before the reviewer** (added 2026-12-22, #295): the prompt says that the `bfc` commands that read or write the plan are part of a Task's work and that `bfc push` sends only the plans. What the reviewer denies is a push of code with git. The rest of a joined command, and the command after `bfc evidence run --`, is judged by itself.
-- **The text of a heredoc** (added 2026-12-22, #300) is data, and no part of the command, only when every part of the line is a plain `bfc` command (not `bfc evidence run`) and it is certain where the shell ends the text: a delimiter of letters, digits and `_`; an end line that is exactly the delimiter, with no line before it that differs only in blanks; no substitution, variable, group, `[`, comment or carriage return on the line; no line break in quotes or after a backslash once the heredoc is open; and, with an unquoted delimiter, no `$`, backtick or backslash in the text. In every other case its lines are judged as commands, because a shell may run them (`bash <<'EOF'`), and the line never runs through `gate.allow`. A text the gate skips is a text nobody judges, so a doubt counts against the command.
-- **A refusal to the First mate** (added 2026-12-22, #300) names what does not pass, the commands of its preset ([ADR 0044](0044-the-first-mate.md)) and the heredoc form for a text, so that one corrected call passes.
-- A denied command returns its reason to the agent, with the instruction not to reach the same effect another way. An agent that cannot go on without it releases its Task without `--done`; the Task is Blocked in the Inbox with the command and the reason.
+- `bfc setup claude` adds a second PreToolUse hook, on `Bash`: `bfc hook shell`. It applies only to the sessions `bfc` starts, which `bfc` marks with `BFC_RUN` in their environment. A developer's own Claude Code session follows its own permission settings.
+- **A command runs unless a rule refuses it.** The gate asks no model and uses no tokens.
+  1. **Always refused**, whatever the config says: force pushes, pushes to the default branch, writes to `refs/beforecode/` other than through `bfc`, Gates (already refused inside an agent by ADR 0011), and commands that name paths outside the session's worktree.
+  2. **Refused unless `gate.allow` lists it**:
+
+     | Group | Commands |
+     | --- | --- |
+     | Sends or loads over the network | `curl`, `wget`, `ssh`, `scp`, `sftp`, `rsync`, `nc`; every other `git push`; `gh`, except to view, list or show a status |
+     | Changes the machine | `sudo`, `powershell`, `pwsh`, `cmd`, `reg`, `setx`, `taskkill`, `pkill`, `killall`; `git config` with `--global` or `--system`; an install with `npm` and `-g` |
+     | Changes what the clone shares with the developer | `git stash`, `git clean`, `git gc`, `git update-ref`, `git worktree`, `git remote` and `git branch`, except to show or list |
+     | Publishes | `npm publish`, `cargo publish`, `docker push` |
+
+- The session that opens the pull request may also run `gh pr create`.
+- Each command of a line is judged, by both rules: split at `;`, `&`, `&&`, `||`, `|` and newlines, in a loop or a condition, behind `env` or `NAME=value`, in `bash -c "…"` and behind `bfc evidence run --`.
+- `gate.allow` in `.beforecode/config.yaml` lists exceptions to the table by the words a command starts with; it is empty by default. The gate reads it from the default branch's committed copy, which the session cannot change. `gate.model` does nothing; the key stays valid so that no new config version is needed, and `bfc doctor` says to remove it.
+- **The text of a heredoc** (#300) is data, and no part of the command, only when every part of the line is a plain `bfc` command (not `bfc evidence run`) and it is certain where the shell ends the text: a delimiter of letters, digits and `_`; an end line that is exactly the delimiter, with no line before it that differs only in blanks; no substitution, variable, group, `[`, comment or carriage return on the line; no line break in quotes or after a backslash once the heredoc is open; and, with an unquoted delimiter, no `$`, backtick or backslash in the text. In every other case its lines are judged as commands, because a shell may run them (`bash <<'EOF'`).
+- **A refusal to the First mate** (#300) names what does not pass, the commands of its preset ([ADR 0044](0044-the-first-mate.md)) and the heredoc form for a text, so that one corrected call passes.
+- A refusal names the command, its group and the entry of `gate.allow` that would permit it, with the instruction not to reach the same effect another way. An agent that cannot go on without it releases its Task without `--done`; the Task is Blocked in the Inbox with the command and the reason.
 - Every verdict is logged in `.git/beforecode/run/<Short ID>/gate.log`: the command, the step that decided, the verdict and its reason.
 
 ## Considered options
 
-- **Fixed rules only.** Misses every harmful command nobody listed.
+- **Fixed denials, an allow list, then a reviewer model that fails closed.** The first version. It costs a call and waits for almost every line of a real agent, and it refused nothing dangerous.
+- **The same with a cheaper reviewer.** Without tools and with its own system prompt one verdict cost $0.0004 instead of $0.09, and it refused 6 of 6 harmful commands, but also 2 of 4 harmless ones. It keeps the prompt, the time limit and a call that can fail and stop the run.
+- **More rules for what may run without the model.** Rejected: each rule for a program and its options is a place for a mistake, and the list never ends.
 - **Ask a person.** Nobody watches an unattended run.
-- **The reviewer model on every command.** Every `go test` waits seconds and costs a call.
-- **Fixed denials, an allow list, then the reviewer model (chosen).** Known commands run at once, unknown ones get a second opinion, and the worst ones are never allowed.
+- **A short table of refusals (chosen).** One can read it in a glance, and it costs nothing.
 
 ## Consequences
 
-- A command in `gate.allow` always runs, even where the reviewer model would deny it.
-- Each command outside the list waits a few seconds and costs one call on a small model.
-- `gate.allow` and `gate.model` come with the next config version.
-- `docs/design.md` no longer says that Bash is not blocked for sessions `bfc` starts; the settled decisions in `AGENTS.md` name the shell gate.
-- The reviewer's prompt is a prompt `bfc` serves, which track F (#236) measures.
-- An agent can leave its mark out of a reply with `bfc reply --verbatim`, and the reviewer then reads it as an answer of the person who runs the agent. The fixed denials hold either way.
-- Slice: the hook gates the shell commands of the sessions `bfc` starts. It needs the adapter's `Model` from ADR 0041.
+- A harmful command that is not in the table runs. So does one that the gate does not see: started by a script or a program such as `xargs`, `timeout` or `python`, behind an option of `time` or `command`, or in backticks or a substitution inside double quotes. An agent can already write any code in its worktree and run it with `go test`, so a model that reads the command line guarded little more. The gate stops an agent's mistakes, not one that tries to get around it. What is left against that is the worktree, the Change review and the pull request that a person merges.
+- A line of text that starts with a command of the table is refused when it stands in the heredoc of a command other than `bfc`. The agent writes such a file with the Write tool.
+- A repository that needs a command of the table, such as `curl` against its own server, lists it in `gate.allow` through a pull request.
+- `gate.allow` and `gate.model` came with config version 9.

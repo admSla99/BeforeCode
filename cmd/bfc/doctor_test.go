@@ -347,6 +347,21 @@ func TestDoctorWithoutConfigOrSharedPlans(t *testing.T) {
 	}
 }
 
+// bfc-mab5 AC-7: gate.model does nothing, so bfc doctor says to remove it;
+// the config is valid, and a config without the key has no warning.
+func TestDoctorSaysThatGateModelDoesNothing(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	cfg := filepath.Join(repo, ".beforecode", "config.yaml")
+	const text = "version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\ngate:\n  allow: [curl]\n"
+
+	writeFile(t, cfg, text+"  model: haiku\n")
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "config", "is valid", "gate.model does nothing", "remove it")
+
+	writeFile(t, cfg, text)
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "ok", "config", "is valid")
+}
+
 func TestDoctorOutsideARepository(t *testing.T) {
 	t.Parallel()
 	out, err := bfcIn(t, t.TempDir(), "doctor")

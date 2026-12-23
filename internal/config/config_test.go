@@ -454,38 +454,34 @@ func TestParseRefusesBadClaudeModels(t *testing.T) {
 	}
 }
 
-// Issue #256 AC-4, ADR 0042: gate.allow and gate.model need version 9.
+// Issue #256 AC-4, bfc-mab5 AC-6, AC-7: gate.allow and gate.model need
+// version 9. Without gate.allow nothing is an exception, and a file with
+// gate.model, which does nothing, still loads and is written back.
 func TestParseReadsTheGateSection(t *testing.T) {
 	const head = "version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
-	got, err := config.Parse([]byte(head + "claude:\n  models: [haiku, opus]\ngate:\n  allow: [make test, git status]\n  model: sonnet\n"))
+	got, err := config.Parse([]byte(head + "gate:\n  allow: [curl, git stash]\n  model: sonnet\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"make test", "git status"}; !slices.Equal(got.GateAllow(), want) {
-		t.Errorf("GateAllow = %q, want %q", got.GateAllow(), want)
-	}
-	if got.GateReviewer() != "sonnet" {
-		t.Errorf("GateReviewer = %q, want gate.model", got.GateReviewer())
+	if want := []string{"curl", "git stash"}; !slices.Equal(got.Allow, want) || got.GateModel != "sonnet" {
+		t.Errorf("Allow = %q, GateModel = %q; want %q, sonnet", got.Allow, got.GateModel, want)
 	}
 	again, err := config.Parse(config.Render(got))
 	if err != nil || !slices.Equal(again.Allow, got.Allow) || again.GateModel != "sonnet" {
 		t.Errorf("Render then Parse = %q, %q, %v; want %q, sonnet", again.Allow, again.GateModel, err, got.Allow)
 	}
 
-	unset, err := config.Parse([]byte(head + "claude:\n  models: [haiku, opus]\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(unset.GateAllow(), config.DefaultGateAllow) || unset.GateReviewer() != "haiku" {
-		t.Errorf("unset: GateAllow = %q, GateReviewer = %q; want the default list and the first of claude.models", unset.GateAllow(), unset.GateReviewer())
+	unset, err := config.Parse([]byte(head))
+	if err != nil || len(unset.Allow) != 0 {
+		t.Errorf("unset: Allow = %q, %v; want no exception", unset.Allow, err)
 	}
 
 	none, err := config.Parse([]byte(head + "gate:\n  allow: []\n"))
-	if err != nil || none.GateAllow() == nil || len(none.GateAllow()) != 0 {
-		t.Errorf("an empty gate.allow = %q, %v; want an empty list that replaces the default", none.GateAllow(), err)
+	if err != nil || len(none.Allow) != 0 {
+		t.Errorf("an empty gate.allow = %q, %v", none.Allow, err)
 	}
-	if again, err := config.Parse(config.Render(none)); err != nil || len(again.GateAllow()) != 0 {
-		t.Errorf("Render then Parse of an empty gate.allow = %q, %v", again.GateAllow(), err)
+	if again, err := config.Parse(config.Render(none)); err != nil || len(again.Allow) != 0 {
+		t.Errorf("Render then Parse of an empty gate.allow = %q, %v", again.Allow, err)
 	}
 }
 

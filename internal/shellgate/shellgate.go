@@ -1,12 +1,12 @@
 // Package shellgate reads a shell command line the way the shell gate of
-// ADR 0042 needs: it splits it into its parts, matches them against the
-// prefixes of gate.allow and finds the fixed denials that need only the
-// words of the command. It starts no process and reads no file; the paths a
+// ADR 0042 needs: it splits it into its parts and finds the fixed denials
+// that need only the words of a command, and the commands of the table that
+// only gate.allow permits. It starts no process and reads no file; the paths a
 // command names and everything that needs git are the caller's.
 //
 // The lexer is conservative: where it cannot tell what the shell would do
-// (a substitution, a variable, a group), it says so with Dynamic and the
-// command never takes the fast path of gate.allow.
+// (a substitution, a variable, a group), it says so with Dynamic, and the
+// First mate, which runs only plain bfc commands, cannot run the line.
 package shellgate
 
 import (
@@ -222,61 +222,29 @@ func expands(rs []rune, i int) bool {
 		n >= '0' && n <= '9' || strings.ContainsRune("@*#?!$-", n)
 }
 
-// Effective returns the words that a part runs. A command wrapped as
+// effective returns the words that a part runs. A command wrapped as
 //
 //	bfc evidence run [--rejects] [--task T-n] -- <command>
 //
-// runs <command> (ADR 0039), and that is what the gate judges: with the
-// prefix bfc in gate.allow the wrapper would let any command through. ok is
-// false for a wrapper that is not exactly that form. bfc still runs one
-// without the -- (its argument parser accepts it), so the words from the
-// first word that is not a flag come back, for the fixed denials; ok false
-// keeps such a part off the fast path of gate.allow.
-func (p Part) Effective() (words []string, ok bool) {
-	words, ok = p.Words, true
+// runs <command> (ADR 0039), and that is what the gate judges. bfc still
+// runs one without the -- (its argument parser accepts it), so then the
+// words from the first word that is not a flag come back.
+func (p Part) effective() []string {
+	words := p.Words
 	for len(words) >= 3 && commandName(words[0]) == "bfc" && words[1] == "evidence" && words[2] == "run" {
-		inner, i := false, 3
-		for ; i < len(words) && !inner; i++ {
-			switch w := words[i]; {
-			case w == "--":
-				words, inner = words[i+1:], true
-			case w == "--rejects", strings.HasPrefix(w, "--task="), strings.HasPrefix(w, "--rejects="):
-			case w == "--task":
+		i := 3
+		for i < len(words) && strings.HasPrefix(words[i], "-") && words[i] != "--" {
+			if words[i] == "--task" {
 				i++
-			case strings.HasPrefix(w, "-"):
-				ok = false
-			default:
-				return words[i:], false
 			}
+			i++
 		}
-		if !inner {
-			return words[min(i, len(words)):], false
+		if i < len(words) && words[i] == "--" {
+			i++
 		}
-		if len(words) == 0 {
-			return words, false
-		}
+		words = words[min(i, len(words)):]
 	}
-	return words, ok
-}
-
-// AllowedBy reports whether every part of the line starts with one of the
-// prefixes, which are matched word by word, and the line has nothing the
-// prefixes cannot vouch for: no substitution and no output redirection. A
-// wrapper of bfc evidence run counts as the command it runs.
-func (l Line) AllowedBy(prefixes []string) bool {
-	if l.Dynamic || l.Redirect {
-		return false
-	}
-	for _, p := range l.Parts {
-		words, ok := p.Effective()
-		if !ok || !slices.ContainsFunc(prefixes, func(prefix string) bool {
-			want := strings.Fields(prefix)
-			return len(want) > 0 && len(words) >= len(want) && slices.Equal(words[:len(want)], want)
-		}) {
-			return false
-		}
-	}
-	return true
+	return words
 }
 
 // Words returns the words of every command that the line runs, see Commands.
@@ -295,15 +263,18 @@ var shells = []string{"sh", "bash", "zsh", "dash", "ksh"}
 
 // Commands returns the words of each command that the line runs, as the
 // fixed denials and the path check must see them: a wrapper of bfc evidence
-// run removed, leading NAME=value, env, command, exec, nohup and time
+// run removed, leading NAME=value, env, command, exec, nohup, time and keywords
 // removed, and the string of sh -c and the like read as a line of its own.
 func (l Line) Commands() [][]string { return l.commands(0) }
 
 func (l Line) commands(depth int) [][]string {
 	var out [][]string
 	for _, p := range l.Parts {
-		words, _ := p.Effective()
-		words = stripPrefixes(words)
+		words := p.Words
+		for n := -1; n != len(words); { // one wrapper may stand in another
+			n = len(words)
+			words = stripPrefixes(Part{words}.effective())
+		}
 		if len(words) == 0 {
 			continue
 		}
@@ -320,13 +291,17 @@ func (l Line) commands(depth int) [][]string {
 	return out
 }
 
+// keywords are the words of the shell that stand before a command in a
+// loop, a condition or a group.
+var keywords = []string{"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
+
 // stripPrefixes removes what runs another command without being it.
 func stripPrefixes(words []string) []string {
 	for len(words) > 0 {
 		switch w := words[0]; {
 		case assignment.MatchString(w):
 			words = words[1:]
-		case slices.Contains([]string{"command", "exec", "nohup", "time"}, commandName(w)):
+		case slices.Contains(keywords, w), slices.Contains([]string{"command", "exec", "nohup", "time"}, commandName(w)):
 			words = words[1:]
 		case commandName(w) == "env":
 			words = words[1:]
@@ -344,9 +319,10 @@ func stripPrefixes(words []string) []string {
 	return words
 }
 
-// commandName is the command of word without its directory and .exe.
+// commandName is the command of word without its directory and .exe, in
+// lower case, as Windows finds a program in any case.
 func commandName(word string) string {
-	word = strings.ReplaceAll(word, `\`, "/")
+	word = strings.ToLower(strings.ReplaceAll(word, `\`, "/"))
 	if i := strings.LastIndex(word, "/"); i >= 0 {
 		word = word[i+1:]
 	}
