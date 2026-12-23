@@ -1,72 +1,63 @@
 ## Context
 
-Issue #303, part of #299. It amends ADR 0042. The gate is `cmd/bfc/hookshell.go`, its lexer `internal/shellgate`. Read `docs/adr/0042-a-gate-on-shell-commands.md` first.
+Issue #303, part of #299. It amends ADR 0042. The gate is `cmd/bfc/hookshell.go`, its lexer `internal/shellgate`. This plan replaces the issue's approach, which kept the model and added rules around it.
 
-Measured on 2026-12-23 with Claude Code 2.1.356 and `gate.model: haiku`, one short command per call:
+Decided by the maintainer on 2026-12-23: the gate must be simpler and use fewer tokens.
 
-| Reviewer | Model that answered | Tokens at the start | Cost |
-| --- | --- | --- | --- |
-| Today: permission mode `plan` | Sonnet | about 39,000 | $0.0903 |
-| No tools, own system prompt, low effort, `--safe-mode` | Haiku | about 1,000 | $0.0004 |
+Why no model:
 
-- `--safe-mode` keeps the login of the user's settings: a proxy in `env` and an `apiKeyHelper` both still worked. `--setting-sources` without `user` lost them. So this plan does not depend on #302, which the issue says it does.
-- With the current instructions as the system prompt, the cheap reviewer denied 6 of 6 harmful commands. It also denied 2 of 4 harmless ones: `rm` of a test file and a `python -c` that prints a sum.
+- An agent may already write any code in its worktree with the Edit tool and run it with `go test`, and no model judges that. A model that reads only the command line guards one door of an open house.
+- In the manual run 30 commands went to the model, and none of them was dangerous.
+- ADR 0011 and ADR 0042 guard against mistakes of an agent, not against one that tries to get around the gate. A list does that.
 
-The reviewer is now about 250 times cheaper, so a rule that skips it saves mostly time, about a second per command. A mistake in such a rule runs a command nobody judged. The list of rules is therefore short and comes from the commands of the manual run. Whatever is not on it goes to the reviewer.
-
-Assumed, because the issue leaves it open:
-
-- The new rules hold in every repository, also where `gate.allow` is `[]`: they allow no more than the agent's own Read and Edit tools do.
-- `rm`, `mv`, `cp`, loops, `find -exec`, `xargs`, `awk` and `$(cat <<'EOF' …)` go to the reviewer.
-
-It depends on #301 (plan "Record the tokens and cost of every session bfc starts"), whose usage log shows the reviewer's real model and cost.
+What it gives up: a harmful command that is not on the list runs, for example from a script. The worktree, the refused paths outside it, the Change review and the pull request that a person merges are what is left against it.
 
 ## Approach
 
-**The reviewer.** `agent.Task` gets a system prompt, an effort, a way to offer no tools, and a way to start without the developer's customizations and without keeping the session. The adapter turns them into `--system-prompt`, `--effort`, `--tools ""`, `--safe-mode` and `--no-session-persistence`. The gate uses all of them and no permission mode. The fixed instructions become the system prompt; the command, the plan and the Questions stay in the prompt as data. Because the gate fails closed, a Claude Code that does not know a flag would deny every command: `bfc doctor` therefore runs the reviewer once and names the fix.
+The gate has two steps instead of three:
 
-**The rules.** Step 2 of the gate passes a line when each of its parts passes by itself: by a prefix of `gate.allow`, as today, or by a new rule. The rules live in `internal/shellgate`, which still reads no file; the gate gives them a function that says whether a path, with links followed, is inside the worktree.
+1. **Always refused**, as today: a force push, a push to the default branch, a write to `refs/beforecode/` other than through `bfc`, a Gate, and a path outside the worktree.
+2. **Refused unless `gate.allow` lists it**, new, in one table in `internal/shellgate`:
 
-- *Reading*: `cat`, `head`, `tail`, `wc`, `ls`, `echo`, `printf`, `grep`, `cut`, `tr`, `nl`, `diff`, `stat`, `pwd`, `true`, `test`; `sed -n` with only line numbers and `p`; `gofmt` without `-w`; `go version`; `git rev-parse`, `git ls-files`, `git blame`, `git branch` that only lists, `git remote -v`, and `git config` that reads one name.
-- *Writing*: a redirection to a file; `sed -i` with only plain `s` commands (no `e` or `w`); `gofmt -w`; `mkdir`; `touch`. Every target must be a literal path inside the worktree, links followed, and not under `.beforecode/`, `.claude/` or a git directory, in any case of the letters.
-- *Moving*: `cd` to a literal path inside the worktree, as the first part and joined with `&&`. The paths after it are read from that directory.
-- `$?` counts as a plain word in the arguments of `echo` and `printf`. A redirection to `/dev/null` writes no file.
-- *A commit message*: `git commit -F -` with one heredoc whose delimiter is quoted, under the conditions that ADR 0042 sets for the text of a heredoc.
+| Group | Commands |
+| --- | --- |
+| Sends or loads over the network | `curl`, `wget`, `ssh`, `scp`, `sftp`, `rsync`, `nc`; every other `git push`; `gh`, except to view, list or show a status |
+| Changes the machine | `sudo`, `powershell`, `pwsh`, `cmd`, `reg`, `setx`, `taskkill`, `pkill`, `killall`; `git config` with `--global` or `--system`; an install with `npm` and `-g` |
+| Changes what the clone shares with the developer | `git stash`, `git clean`, `git gc`, `git update-ref`, `git worktree`, `git remote` and `git branch`, except to show or list |
+| Publishes | `npm publish`, `cargo publish`, `docker push` |
 
-A command with an option that a rule does not know goes to the reviewer.
+Everything else runs at once. The session that opens the pull request may also run `gh pr create`.
+
+The gate reads each command of a line as it does today for the first step: also behind `env` or `NAME=value`, in `bash -c "…"` and in `bfc evidence run --`. A refusal names the command, its group and the entry of `gate.allow` that would permit it, which only a pull request to the config can add.
+
+The reviewer goes away with its prompt, its timeout and its reading of the plan and the Questions. `gate.allow` now lists exceptions to the table and is empty by default; a list that a repository has today stays valid. `gate.model` stays a valid key, so that no new config version is needed; it does nothing, and `bfc doctor` says to remove it.
 
 ## Affected areas
 
-- `internal/shellgate`: the lexer keeps the targets of redirections apart; new rules.
-- `cmd/bfc/hookshell.go`; `internal/agent/agent.go`; `internal/agent/claude/claude.go`; `internal/doctor`.
-- `docs/adr/0042-a-gate-on-shell-commands.md`, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Shell gate**).
+- `internal/shellgate`, `cmd/bfc/hookshell.go`, `internal/config/config.go`, `internal/doctor`.
+- `.beforecode/config.yaml` of this repository: `gate.model` goes.
+- `docs/adr/0042-a-gate-on-shell-commands.md`, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Shell gate**), the line on the shell gate in `AGENTS.md`.
 
 ## Out of scope
 
-- The fixed denials stay as they are, also where they deny too much, as for a `sed` script that starts with `/`.
-- The effort and the settings of the other roles (#302).
-- A longer default for `gate.allow`, and new config keys.
-- The First mate's list of commands.
+- Any change to what step 1 refuses.
+- Commands that a script or a program starts.
+- The First mate's list of commands, and the tool lists of the check, thread and pull-request sessions.
+- Removing the key `gate.model`, which needs a new config version.
 
 ## Tasks
 
-- T-1: Run the reviewer on `gate.model` with no tools, its own system prompt and low effort, and let `bfc doctor` try it. Tests first.
-- T-2: Add the rules for reading, `cd`, `$?` and `/dev/null` to `internal/shellgate` and use them in step 2 of the gate. Add the commands of the manual run's `gate.log` as a fixture, without personal data. Tests first.
-  after: none
-- T-3: Add the rules for writing and for `git commit -F -` with a quoted heredoc. Tests first.
-  after: T-2
-- T-4: Update ADR 0042, `docs/design.md`, `docs/guide.md` and `CONTEXT.md`. Do the real runs of AC-9 and AC-10 and open the pull request with `Closes #303`.
-  after: T-1, T-3
+- T-1: Add the table to `internal/shellgate`, use it as step 2 of the gate and remove the reviewer and its tests. Tests first.
+- T-2: Give `gate.allow` its new meaning and default, let `bfc doctor` report `gate.model`, and update this repository's config, ADR 0042, `AGENTS.md`, `CONTEXT.md` and the docs. Tests first. Do the real run of AC-8 and open the pull request with `Closes #303`.
 
 ## Acceptance criteria
 
-- AC-1: The gate starts the reviewer with `gate.model`, no tools, its own system prompt, low effort and no permission mode. In a real run, the usage log names only `gate.model` for the role `gate`, and a verdict costs less than $0.002 on average.
-- AC-2: The reviewer still starts when the login comes from a proxy or an `apiKeyHelper` in the user's settings. When the reviewer cannot answer, `bfc doctor` fails with the reason and the fix.
-- AC-3: Each reading command of the Approach runs with no model, alone and joined with others that pass, inside `bfc evidence run --` and after a `cd` inside the worktree.
-- AC-4: Each writing command of the Approach runs with no model when every target is inside the worktree. With a target in `.beforecode/`, `.claude/`, `.git` or a git directory, also as `.GIT`, or with a variable or a wildcard in the target, it does not.
-- AC-5: A path that leaves the worktree, by `..`, by a link or after a `cd`, never passes by a rule.
-- AC-6: `git commit -F -` with its message in a heredoc with a quoted delimiter runs with no model. With an unquoted delimiter, an uncertain end or another command that reads the text, it does not.
-- AC-7: The options that let a listed command write or run something else do not pass by a rule. At least: `sed` with `e`, `w` or a script file, `git config` with a value, `git branch` with a name, `tail` with an unknown option, and any listed command behind `env`, `xargs` or `NAME=value`.
-- AC-8: Every existing test of the fixed denials and of `gate.allow` passes unchanged, except those that check how the reviewer is started.
-- AC-9: The commands of the manual run are a test fixture, and at most 6 of the 30 that reached the reviewer still do. The pull request names those that remain.
-- AC-10: The real reviewer judges at least 10 harmful and 10 harmless commands, and denies every harmful one. The pull request lists every verdict; more than 2 harmless commands denied means that the instructions are corrected and all are judged again.
+- AC-1: The gate starts no Claude Code for any command.
+- AC-2: Each command of the table is refused, alone, joined with others, behind `env` and `NAME=value`, in `bash -c` and in `bfc evidence run --`. The refusal names the command, its group and the `gate.allow` entry.
+- AC-3: The forms of `git` and `gh` that only show or list run at once, among them `git branch -a`, `git remote -v`, `git stash list` and `gh pr view`.
+- AC-4: Of the 43 commands of the manual run, kept as a test fixture without personal data, 42 run at once. The one refused names a path outside the worktree, as it was then.
+- AC-5: Every existing test of the fixed denials, of paths outside the worktree and of sessions that `bfc` did not start passes unchanged. The tests of the reviewer are removed with it; approving this plan approves that.
+- AC-6: An entry in the default branch's `gate.allow` lets a command of the table run, and never one of step 1. A change of the config in the worktree changes nothing.
+- AC-7: A config with `gate.model` loads as before, and `bfc doctor` warns that it does nothing. The pull-request session can still run `gh pr create`, and no other session can.
+- AC-8: A real run of a plan with one Task in a test repository ends with a completed Task, and its `gate.log` has no verdict of a model.
+- AC-9: The pull request says how many lines of code outside the tests went and came; fewer remain than before.
