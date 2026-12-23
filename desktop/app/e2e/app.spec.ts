@@ -1,15 +1,13 @@
-import { resolve } from "node:path";
-import { _electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { callNames } from "../src/shared/api";
+import { newConfig, start } from "./start";
 
-const root = resolve(import.meta.dirname, "..");
 
 // AC-6: the window is isolated from Node and Electron and runs under the
 // policy.
 test("the window has the typed calls and nothing of Node or Electron", async () => {
-  const app = await _electron.launch({ args: [root] });
+  const { app, page } = await start(newConfig());
   try {
-    const page = await app.firstWindow();
     await expect(page.getByRole("heading", { name: "BeforeCode" })).toBeVisible();
     const prefs = await app.evaluate(({ BrowserWindow }) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents as unknown as { getLastWebPreferences(): Record<string, unknown> };

@@ -1,7 +1,14 @@
 import { join } from "node:path";
-import { BrowserWindow, shell, type WebContents } from "electron";
-import { appURL } from "./assets";
+import { app, BrowserWindow, shell, type WebContents } from "electron";
+import { appURL, scheme } from "./assets";
 import { isExternal } from "./links";
+
+// electron-vite dev serves the window itself, without the policy, which its
+// hot reload could not keep. An app that is packaged loads only its own page.
+const devURL = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
+
+/** isAppPage says whether url is a page of the app. */
+export const isAppPage = (url: string): boolean => url.startsWith(`${scheme}://app/`) || (!!devURL && url.startsWith(devURL));
 
 /** openExternal opens a link of the window in the system browser. */
 export async function openExternal(url: string): Promise<void> {
@@ -37,8 +44,6 @@ export function createWindow(): BrowserWindow {
     },
   });
   guard(window.webContents);
-  // electron-vite dev serves the window itself, without the policy, which
-  // its hot reload could not keep.
-  void window.loadURL(process.env.ELECTRON_RENDERER_URL ?? appURL);
+  void window.loadURL(devURL ?? appURL);
   return window;
 }
