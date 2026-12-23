@@ -1,6 +1,7 @@
 package shellgate
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -40,8 +41,11 @@ type Refusal struct {
 // Entry of its Refusal.
 func Refused(l Line, allow []string) *Refusal {
 	for _, words := range l.Commands() {
-		words = stripKeywords(words)
-		if len(words) == 0 {
+		if rest := stripKeywords(words); len(rest) < len(words) {
+			// What stands behind the keyword may be wrapped itself.
+			if r := Refused(Line{Parts: []Part{{rest}}}, allow); r != nil {
+				return r
+			}
 			continue
 		}
 		group, entry := lookUp(words)
@@ -61,10 +65,10 @@ func startsWith(words, prefix []string) bool {
 }
 
 // stripKeywords removes the words of the shell that stand before a command
-// in a loop or a condition, and what stripPrefixes removes after them.
+// in a loop or a condition.
 func stripKeywords(words []string) []string {
 	for len(words) > 0 && slices.Contains([]string{"if", "then", "elif", "else", "while", "until", "do", "!", "{"}, words[0]) {
-		words = stripPrefixes(words[1:])
+		words = words[1:]
 	}
 	return words
 }
@@ -93,7 +97,7 @@ func lookUp(words []string) (group, entry string) {
 		case len(plain) == 0:
 		case plain[0] == "publish":
 			return GroupPublish, "npm publish"
-		case slices.Contains([]string{"install", "i", "add"}, plain[0]) && hasFlag(args, "-g", "--global"):
+		case slices.Contains([]string{"install", "i", "add"}, plain[0]) && hasFlag(args, "g", "--global", ""):
 			return GroupMachine, "npm install -g"
 		}
 	case "cargo":
@@ -124,7 +128,7 @@ func lookUpGit(words []string) (group, entry string) {
 		return "", ""
 	case "gc", "update-ref":
 	case "clean":
-		reads = hasFlag(args, "-n", "--dry-run")
+		reads = hasFlag(args, "n", "--dry-run", "e")
 	case "stash":
 		reads = len(args) > 0 && slices.Contains([]string{"list", "show"}, args[0])
 	case "worktree":
@@ -143,6 +147,10 @@ func lookUpGit(words []string) (group, entry string) {
 	return GroupShared, "git " + sub
 }
 
+// branchLists matches short options of git branch that only list, also joined
+// as in -av.
+var branchLists = regexp.MustCompile(`^-[arvli]+$`)
+
 // branchReads reports whether git branch only lists: every option is one of
 // a listing, and a name stands beside one that takes a pattern or a commit.
 func branchReads(args []string) bool {
@@ -152,9 +160,11 @@ func branchReads(args []string) bool {
 		switch {
 		case !strings.HasPrefix(a, "-"):
 			names = true
-		case slices.Contains([]string{"-l", "--list", "--merged", "--no-merged", "--contains", "--no-contains", "--points-at"}, name):
+		case branchLists.MatchString(a):
+			filters = filters || strings.Contains(a, "l")
+		case slices.Contains([]string{"--list", "--merged", "--no-merged", "--contains", "--no-contains", "--points-at"}, name):
 			filters = true
-		case !slices.Contains([]string{"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current", "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "-i", "--ignore-case"}, name):
+		case !slices.Contains([]string{"--all", "--remotes", "--verbose", "--show-current", "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "--ignore-case"}, name):
 			return false
 		}
 	}
@@ -190,14 +200,22 @@ func plainWords(args []string, valued ...string) []string {
 	return plain
 }
 
-// hasFlag reports whether args have the option short, also joined with
-// others as in -nd, or long, before a --.
-func hasFlag(args []string, short, long string) bool {
+// hasFlag reports whether args have the option long, or the letter short
+// among short options joined as in -nd, before a --. The rest of a word after
+// the letter valued is the value of that option.
+func hasFlag(args []string, short, long, valued string) bool {
 	for _, a := range args {
+		letters := ""
+		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") {
+			letters = a[1:]
+		}
+		if i := strings.IndexAny(letters, valued); i >= 0 {
+			letters = letters[:i]
+		}
 		switch {
 		case a == "--":
 			return false
-		case a == long, strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, short[1:]):
+		case a == long, strings.Contains(letters, short):
 			return true
 		}
 	}

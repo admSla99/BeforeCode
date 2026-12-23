@@ -40,7 +40,7 @@ The first version let a list of prefixes run and asked a model about every other
 
 ## Consequences
 
-- A harmful command that is not in the table runs. So does one that the gate does not see: started by a script or a program such as `xargs`, `timeout` or `python`, or in a substitution inside double quotes. An agent can already write any code in its worktree and run it with `go test`, so a model that reads the command line guarded little more. The gate stops an agent's mistakes, not one that tries to get around it. What is left against that is the worktree, the Change review and the pull request that a person merges.
+- A harmful command that is not in the table runs. So does one that the gate does not see: started by a script or a program such as `xargs`, `timeout` or `python`, or in backticks or a substitution inside double quotes. An agent can already write any code in its worktree and run it with `go test`, so a model that reads the command line guarded little more. The gate stops an agent's mistakes, not one that tries to get around it. What is left against that is the worktree, the Change review and the pull request that a person merges.
 - A line of text that starts with a command of the table is refused when it stands in the heredoc of a command other than `bfc`. The agent writes such a file with the Write tool.
 - A repository that needs a command of the table, such as `curl` against its own server, lists it in `gate.allow` through a pull request.
 - `gate.allow` and `gate.model` came with config version 9.
