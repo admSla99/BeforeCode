@@ -194,6 +194,55 @@ gate:
 
 `gate.allow` is read from the default branch's committed config, so a session cannot widen it; change it through a pull request. The section needs config version 9 (`bfc update`). `gate.model` does nothing any more; `bfc doctor` says to remove it. Each verdict is one line of `.git/beforecode/run/<Short ID>/gate.log`. `bfc doctor` warns when `.claude/settings.json` has no hook on `Bash`; run `bfc setup claude` and commit `.claude`.
 
+## Set what the sessions start with
+
+A session that `bfc` starts does not begin with everything your own Claude Code sessions have. Each role has its built-in tools, its effort and no MCP servers, and it is told of the skills of the repository (ADR 0051). Your settings, hooks and `CLAUDE.md` still count. See what is in force, and where each value comes from:
+
+```
+bfc config                      # every role; --json for scripts
+```
+
+The **team** sets any role in `.beforecode/config.yaml`, through a pull request. The section counts once it is on the default branch and needs config version 12, so everyone in the repository needs a `bfc` that reads it (`bfc update`):
+
+```yaml
+version: 12
+
+roles:
+  firstmate:
+    effort: low             # low, medium, high, xhigh or max
+    skills: project         # off, project, all, or a list of names
+    tools: [WebSearch]      # beside the tools of the role
+    commands: [go test]     # beside the commands of the First mate, or all
+  task:
+    mcp: [playwright]       # servers of the repository's .mcp.json
+```
+
+**You** set the roles that work for you, `firstmate`, `grill`, `write-plan` and `thread`, for this clone and all its worktrees. Your value replaces the team's from the next session, and nothing is committed:
+
+```
+bfc config set firstmate.skills off
+bfc config set firstmate.commands "go test, go vet"
+bfc config set thread.tools []          # takes away what the team added
+bfc config unset firstmate.commands     # the team's value counts again
+```
+
+The other roles (`task`, `review-fix`, `review`, `plan-check`, `pull-request`, `doctor`) make what the team relies on, so only the team sets them. `tools`, `mcp` and `commands` allow what they add, because these sessions cannot ask you. A tool that writes files is refused for a role that has none. `bfc doctor` warns about a skill or a server that is not there; the session starts without it.
+
+### Teach the First mate a procedure
+
+A skill is a file `.agents/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKILL.md`:
+
+```markdown
+---
+name: release
+description: How this team releases a version. Use when the developer wants to release.
+---
+
+1. …
+```
+
+Write it yourself, or tell the First mate what it should learn: it writes a plan whose Task adds the file in `.agents/skills/`. It knows the skill from its first turn after the file is in your checkout. A skill gives it knowledge, not more rights; what it may run is `commands`.
+
 ## See what the sessions cost
 
 Every Claude Code session that `bfc` starts in your clone leaves a line in `.git/beforecode/usage.jsonl`: its role, plan and Task, and the tokens and the cost of each model (ADR 0050). A session that still runs, or that `bfc` did not outlive, has a file in `usage-open` beside it instead. Both stay in your clone and hold no prompt and no answer.
@@ -263,9 +312,12 @@ refused. A failed resume starts fresh only before any text or tool call.
 
 `wake` starts a turn only for a new answer, finished Grill round or Approval on
 a plan you author; otherwise it prints `{"woke":false}`. Its first idle call
-establishes a baseline. The First mate reads code but runs only its permitted
-`bfc` commands. It may start the runner on an approved plan; Gates and answers
-to Questions addressed to you remain yours.
+establishes a baseline. The First mate reads code, and runs its `bfc`
+commands and commands that only read, such as `git log`, `gh run view` and
+`bfc usage`; `firstmate.commands` adds more ("Set what the sessions start with"
+above). It may start the runner on an approved plan; it takes a Gate only when
+you ask for it in a message, and answers to Questions addressed to you remain
+yours.
 
 
 `bfc setup claude` writes `.claude/settings.json` (a hook that blocks edits unless the Current plan is approved or in progress, and permissions that let Claude Code run `bfc` but not the Gates, nor `bfc evidence run`, which runs any command: Claude Code asks before each new wrapped check, and you may allow the ones you trust, such as `Bash(bfc evidence run -- go test:*)`) and the `beforecode` skill, which sends Claude Code to `bfc prime` whenever you talk about plans. Commit `.claude` through a pull request so it reaches the whole team. Then:

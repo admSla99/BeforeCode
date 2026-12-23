@@ -78,7 +78,10 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 		if refusal := g.judgeFirstmate(); refusal != "" {
 			return deny(cmd, refusal)
 		}
-		return nil
+		// The list of its session is the same, but a hook of the developer may
+		// rewrite the command, as one that shortens outputs does, and in
+		// dontAsk mode Claude Code then refuses what bfc let pass.
+		return allow(cmd, "bfc hook shell: a command of the First mate")
 	}
 	verdict := g.judge()
 	g.log(verdict)

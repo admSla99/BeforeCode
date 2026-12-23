@@ -1,6 +1,6 @@
 # ADR 0042: A gate on the shell commands of the sessions bfc starts
 
-Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #255. Amends the PreToolUse hook of [ADR 0011](0011-gates-for-people-and-the-edit-hook.md). Changed by the maintainer on 2026-12-23 (#303): a short table replaces the allow list and the reviewer model.
+Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #255. Amends the PreToolUse hook of [ADR 0011](0011-gates-for-people-and-the-edit-hook.md). Changed by the maintainer on 2026-12-23 (#303): a short table replaces the allow list and the reviewer model. Since [ADR 0051](0051-what-a-session-starts-with.md) of the same day the fixed denials hold for the First mate too, except the Gates it takes in its developer's words, and with `commands: all` so does the table.
 
 ## Context
 

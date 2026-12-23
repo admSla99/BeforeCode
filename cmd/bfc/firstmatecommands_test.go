@@ -17,13 +17,15 @@ var readingCommands = []string{
 }
 
 // mayRun checks each command against the shell gate of the First mate: "" for
-// one it may run, else a part of the refusal.
+// one it may run, which the gate must allow outright, else a part of the
+// refusal. Without the allow a hook of the developer that rewrites the command
+// would keep the First mate from it.
 func mayRun(t *testing.T, dir string, commands map[string]string) {
 	t.Helper()
 	setEnv(t, runEnv, firstmateMark)
 	for command, want := range commands {
 		decision, reason := shell(t, dir, command).decision(t)
-		if want == "" && decision != "" || want != "" && (decision != "deny" || !strings.Contains(reason, want)) {
+		if want == "" && decision != "allow" || want != "" && (decision != "deny" || !strings.Contains(reason, want)) {
 			t.Errorf("%q: decision = %q, reason = %q; want %q", command, decision, reason, want)
 		}
 	}
