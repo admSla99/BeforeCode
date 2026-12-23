@@ -30,6 +30,8 @@ interface QuestionProps {
   onOpen: Open;
   onAnswer: (id: string, body: string) => Promise<void>;
   onSkip: (id: string) => Promise<void>;
+  /** Set when the Question waits no more but bfc refused the answer: takes the card away. */
+  onDismiss?: () => void;
 }
 
 /**
@@ -40,7 +42,7 @@ interface QuestionProps {
  * author: the agent asked it as the developer. When bfc refuses, the card stays
  * with its reason and what was typed.
  */
-export function QuestionCard({ question, onOpen, onAnswer, onSkip }: QuestionProps) {
+export function QuestionCard({ question, onOpen, onAnswer, onSkip, onDismiss }: QuestionProps) {
   const [text, setText] = useState("");
   const { busy, error, run } = useAction();
 
@@ -78,6 +80,14 @@ export function QuestionCard({ question, onOpen, onAnswer, onSkip }: QuestionPro
         )}
       </form>
       {error && <ErrorMessage message={error} className="border p-2 text-xs" />}
+      {onDismiss && !busy && (
+        <p className="flex items-center gap-3 text-xs text-muted-foreground">
+          This Question does not wait for you any more.
+          <Button size="sm" onClick={onDismiss}>
+            Dismiss
+          </Button>
+        </p>
+      )}
     </Card>
   );
 }

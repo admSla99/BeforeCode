@@ -1,7 +1,7 @@
 // The conversation with the First mate (#330): the finished turns of bfc
 // firstmate log, the messages that run or wait in the app, and the cards for
 // what the developer decides there.
-import type { FirstmateTurn, InboxData } from "@shared/types";
+import type { FirstmateTurn, InboxData, InboxQuestion } from "@shared/types";
 import type { Exchange } from "./firstmate";
 
 /** Item is a message of the developer with what came of it, or a wake, which has no message. */
@@ -59,8 +59,11 @@ export function conversation(turns: FirstmateTurn[], exchanges: Exchange[]): Ite
   return [...items, ...last];
 }
 
+/** oldestFirst is the order of the Questions. */
+export const oldestFirst = (a: InboxQuestion, b: InboxQuestion) => (a.at || a.id).localeCompare(b.at || b.id);
+
 /** cardsOf is what the developer decides in the conversation, the oldest Question first. */
 export function cardsOf(inbox: InboxData | null) {
   const { questions = [], merges = [], findings = [] } = inbox ?? {};
-  return { questions: questions.toSorted((a, b) => (a.at || a.id).localeCompare(b.at || b.id)), merges, findings, count: questions.length + merges.length + findings.length };
+  return { questions: questions.toSorted(oldestFirst), merges, findings, count: questions.length + merges.length + findings.length };
 }

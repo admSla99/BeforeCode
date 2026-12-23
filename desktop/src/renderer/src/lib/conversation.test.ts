@@ -56,10 +56,10 @@ describe("conversation", () => {
 });
 
 it("gives an exchange the time it came", () => {
-  const event: FirstmateEvent = { id: 1, repository: "", kind: "queued", wake: false, message: "hi", reply: "", error: "" };
-  const list = applyFirstmate([], event, at(7));
+  const event: FirstmateEvent = { id: 1, at: at(7), repository: "", kind: "queued", wake: false, message: "hi", reply: "", error: "" };
+  const list = applyFirstmate([], event);
   expect(list[0].at).toBe(at(7));
-  expect(applyFirstmate(list, { ...event, kind: "started" }, at(8))[0].at).toBe(at(7));
+  expect(applyFirstmate(list, { ...event, kind: "started" })[0].at).toBe(at(7));
 });
 
 describe("cardsOf", () => {

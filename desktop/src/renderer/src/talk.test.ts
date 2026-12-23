@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ada, ben, bfc, calls, emit, firstmate, resetWindow, settle, showApp } from "../../../test/window";
 import { fireEvent, screen, within } from "../../../test/render";
+import { wakeMessage } from "./lib/conversation";
 
 // Plan bfc-5gmf: the conversation with the First mate as the start screen.
 beforeEach(resetWindow);
@@ -79,6 +80,27 @@ describe("the conversation", () => {
     await emit("firstmate", firstmate("answered", 2, { wake: true, reply: "Ben answered." }));
     await emit("firstmate", firstmate("started", 9, { repository: "elsewhere", message: "other" }));
     expect(said()).toEqual(["Ben answered."]);
+  });
+
+  // The window hears of a wake about a second after its turn began.
+  it("shows the reply of a wake once when the log has it too", async () => {
+    await showApp();
+    const began = Date.now() - 900;
+    const event = (kind: string, over: object = {}) => firstmate(kind, 1, { wake: true, at: new Date(began).toISOString(), ...over });
+    await emit("firstmate", event("started"));
+    bfc.log = [{ at: new Date(began + 200).toISOString(), message: wakeMessage, reply: "Ben answered." }];
+    await emit("firstmate", event("answered", { reply: "Ben answered." }));
+    await settle();
+    expect(said()).toEqual(["Ben answered."]);
+  });
+
+  it("gives the focus to the text box after Stop, whose button goes", async () => {
+    await showApp();
+    await emit("firstmate", firstmate("started", 1, { message: "one" }));
+    button("Stop the First mate").focus();
+    await fireEvent.click(button("Stop the First mate"));
+    await emit("firstmate", firstmate("stopped", 1, { message: "one" }));
+    expect(document.activeElement).toBe(box());
   });
 
   it("keeps the text and says why when it was not sent", async () => {
@@ -214,6 +236,34 @@ describe("a Question", () => {
     await fireEvent.click(button("Answer"));
     expect((await screen.findByRole("alert")).textContent).toBe("01 is already answered or skipped");
     expect(field.value).toBe("Both");
+  });
+
+  it("stays after a refusal when another clone answered it, until it is dismissed", async () => {
+    bfc.inbox = { questions: [question("01")] };
+    calls.AnswerQuestion.mockImplementation(() => {
+      bfc.inbox = {};
+      return Promise.reject(new Error("01 is already answered or skipped"));
+    });
+    await showApp();
+    await fireEvent.input(screen.getByRole("textbox", { name: "Your own answer" }), { target: { value: "Both" } });
+    await fireEvent.click(button("Answer"));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("01 is already answered or skipped");
+    expect(screen.getByDisplayValue("Both")).toBeTruthy();
+    await fireEvent.click(button("Dismiss"));
+    expect(cards(/^Question/)).toEqual([]);
+  });
+
+  it("keeps what was typed when it becomes the oldest", async () => {
+    bfc.inbox = { questions: [question("01"), question("02")] };
+    await showApp();
+    await fireEvent.click(button("1 more Question follows"));
+    await fireEvent.input(within(cards(/^Question/)[1]).getByRole("textbox"), { target: { value: "Both" } });
+    bfc.inbox = { questions: [question("02")] };
+    await emit("firstmate", firstmate("answered", 1, { wake: true, reply: "" }));
+    await settle();
+    expect(cards(/^Question/)).toHaveLength(1);
+    expect(screen.getByDisplayValue("Both")).toBeTruthy();
   });
 
   it("opens the oldest, says how many follow and shows them on a click", async () => {

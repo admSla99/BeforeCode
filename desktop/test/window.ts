@@ -59,7 +59,7 @@ export const calls = Object.fromEntries(callNames.map((name) => [name, vi.fn()])
 export const emit = (name: EventName, data: unknown) => act(async () => events.get(name)!(data as never));
 
 export const synced = (over: object = {}) => ({ repository: "C:/work/shop", ok: true, changed: false, error: "", conflict: false, at: new Date().toISOString(), ...over });
-export const firstmate = (kind: string, id: number, over: object = {}) => ({ id, repository: "C:/work/shop", kind, wake: false, message: "", reply: "", error: "", ...over });
+export const firstmate = (kind: string, id: number, over: object = {}) => ({ id, at: new Date().toISOString(), repository: "C:/work/shop", kind, wake: false, message: "", reply: "", error: "", ...over });
 
 /** resetWindow is for beforeEach: bfc answers again as at the start. */
 export function resetWindow(): void {

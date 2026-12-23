@@ -44,6 +44,12 @@ export function MessageBox({ working, waiting, onSend, onStop, first = false }: 
     });
   }
 
+  /** stop leaves the focus in the text box, because the button goes when the turn ends. */
+  function stop() {
+    box.current?.focus();
+    void run(onStop);
+  }
+
   function keyDown(e: KeyboardEvent) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -82,7 +88,7 @@ export function MessageBox({ working, waiting, onSend, onStop, first = false }: 
             aria-label="Message to the First mate"
           />
           {working ? (
-            <Button key="stop" variant="default" size="icon" aria-label="Stop the First mate" title="Stop" onClick={() => void run(onStop)}>
+            <Button key="stop" variant="default" size="icon" aria-label="Stop the First mate" title="Stop" onClick={stop}>
               <svg {...icon}>
                 <rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor" stroke="none" />
               </svg>

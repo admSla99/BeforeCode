@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { cardsOf, Item } from "@/lib/conversation";
+import { oldestFirst, type cardsOf, type Item } from "@/lib/conversation";
+import type { InboxQuestion } from "@shared/types";
 import { FindingCard, MergeCard, QuestionCard } from "./Cards";
 import { ErrorMessage } from "./ErrorMessage";
 import { Start } from "./Start";
@@ -117,16 +118,45 @@ export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip
     setTurns(turns + drawnTurns);
   }
 
-  /** decided gives the focus to what waits next, because the card that had it goes. */
-  const decided = (action: (...args: [string, string]) => Promise<void>) => async (id: string, body: string) => {
-    await action(id, body);
-    waiting.current?.focus();
-  };
-  const answer = decided(onAnswer);
-  const skip = decided((id) => onSkip(id));
+  // The Questions whose answer runs or was refused. A reload may drop one that
+  // was answered elsewhere, and its card stays with the reason and the text.
+  const [held, setHeld] = useState<InboxQuestion[]>([]);
+  const release = (id: string) => setHeld((list) => list.filter((q) => q.id !== id));
 
-  const [oldest, ...others] = cards.questions;
-  const empty = !items.length && !cards.count && !error;
+  /** decided gives the focus to what waits next, because the card that had it goes. */
+  async function decided(q: InboxQuestion, action: () => Promise<void>) {
+    setHeld((list) => [...list.filter((other) => other.id !== q.id), q]);
+    await action();
+    release(q.id);
+    waiting.current?.focus();
+  }
+
+  const waits = new Set(cards.questions.map((q) => q.id));
+  const questions = [...cards.questions, ...held.filter((q) => !waits.has(q.id))].sort(oldestFirst);
+  const others = questions.length - 1;
+  // One list with keys, so that a card keeps what was typed when it becomes the first.
+  const asked = questions
+    .filter((q, i) => i === 0 || allQuestions || held.some((h) => h.id === q.id))
+    .map((q) => (
+      <QuestionCard
+        key={q.id}
+        question={q}
+        onOpen={onOpen}
+        onAnswer={(id, body) => decided(q, () => onAnswer(id, body))}
+        onSkip={(id) => decided(q, () => onSkip(id))}
+        onDismiss={waits.has(q.id) ? undefined : () => release(q.id)}
+      />
+    ));
+  if (others > 0) {
+    asked.splice(
+      1,
+      0,
+      <Button key="more" variant="link" size="text" className="self-start" aria-expanded={allQuestions} onClick={() => setAllQuestions(!allQuestions)}>
+        {others === 1 ? "1 more Question follows" : `${others} more Questions follow`}
+      </Button>,
+    );
+  }
+  const empty = !items.length && !cards.count && !held.length && !error;
   return (
     <div ref={box} onScroll={scrolled} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
       <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-7 px-7 pt-7 pb-4">
@@ -147,13 +177,7 @@ export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip
           ))}
         </div>
         <div ref={waiting} tabIndex={-1} aria-label="For you to decide" role="region" className="flex flex-col gap-3 outline-none empty:hidden">
-          {oldest && <QuestionCard key={oldest.id} question={oldest} onOpen={onOpen} onAnswer={answer} onSkip={(id) => skip(id, "")} />}
-          {others.length > 0 && (
-            <Button variant="link" size="text" className="self-start" aria-expanded={allQuestions} onClick={() => setAllQuestions(!allQuestions)}>
-              {others.length === 1 ? "1 more Question follows" : `${others.length} more Questions follow`}
-            </Button>
-          )}
-          {allQuestions && others.map((q) => <QuestionCard key={q.id} question={q} onOpen={onOpen} onAnswer={answer} onSkip={(id) => skip(id, "")} />)}
+          {asked}
           {cards.merges.map((m) => (
             <MergeCard key={`${m.short_id} ${m.pr}`} merge={m} onOpen={onOpen} onPullRequest={onPullRequest} />
           ))}

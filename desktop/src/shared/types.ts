@@ -314,6 +314,8 @@ export interface TurnEvent {
  */
 export interface FirstmateEvent {
   id: number;
+  /** When the message came, or when the run of the wake began: never after the turn that bfc logs for it. */
+  at: string;
   repository: string;
   kind: "queued" | "started" | "answered" | "failed" | "stopped" | "idle";
   wake: boolean;

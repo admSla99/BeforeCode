@@ -67,7 +67,7 @@ test("the packaged app opens its window", async () => {
         },
         { timeout: 60_000 },
       )
-      .toContain("Open a clone of a repository to see its plans.");
+      .toContain("Open a repository to begin");
 
     const found = renderers(home);
     expect(found.length, "renderer processes of the app").toBeGreaterThan(0);

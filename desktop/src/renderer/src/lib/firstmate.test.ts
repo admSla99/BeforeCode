@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FirstmateEvent } from "@shared/types";
 import { applyFirstmate, working, type Exchange } from "./firstmate";
 
-const ev = (kind: FirstmateEvent["kind"], id: number, over: Partial<FirstmateEvent> = {}): FirstmateEvent => ({ id, repository: "repo", kind, wake: false, message: "", reply: "", error: "", ...over });
+const ev = (kind: FirstmateEvent["kind"], id: number, over: Partial<FirstmateEvent> = {}): FirstmateEvent => ({ id, at: "", repository: "repo", kind, wake: false, message: "", reply: "", error: "", ...over });
 
 describe("applyFirstmate (#264 AC-2)", () => {
   it("follows a message from queued to its reply", () => {
