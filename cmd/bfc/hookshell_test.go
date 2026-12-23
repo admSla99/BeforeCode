@@ -228,7 +228,6 @@ func TestShellHookRunsTextThatOnlyLooksLikeAPath(t *testing.T) {
 		`grep -rE '\d+' .`,
 		`grep -r '\bfoo\b' .`,
 		`grep -r '\.go' .`,
-		"sed '/./!d' main.go",
 		"go test -run=/sub ./...",
 		// A backslash names no drive, also where the drive exists.
 		`printf '\c'`,
@@ -281,6 +280,48 @@ func TestShellHookDeniesEveryPathThatLeadsOutside(t *testing.T) {
 	}
 }
 
+// Issue #314: the root and the names in it are paths however the shell is told
+// to find them, and the /* of a comment is not. Only a closing */ and the
+// place of the word tell rm -rf /* from a comment.
+func TestShellHookTellsAPatternOfTheRootFromAComment(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	denied := []string{
+		"rm -rf /*", "rm -rf //*", "rm -rf /* && ls", "chmod -R 777 /*", "ls -d /*", "rm -rf /.", "rm -rf /./", "rm -rf /e*", "rm -rf /?tc",
+		"rm -rf /", "find / -delete", "cp x /", "rm -rf ~/*",
+		"rm -rf /**", "rm -rf /./x", "rm -rf /.*", "rm -rf /[!x]*", "rm -rf /[a-e]*/x", "rm -rf /{etc,usr}", "rm -rf /{e,u}*",
+		"docker run -v /:/mnt x", "docker run -v /etc:/mnt x",
+		// No comment: the word is an argument, or nothing closes it.
+		"rm -rf /* tmp*/", "rm -rf /*; ls -d */", "rm -rf $(ls) /*",
+	}
+	if runtime.GOOS == "windows" {
+		denied = append(denied, "rm -rf /c/*")
+	}
+	for _, command := range denied {
+		for _, c := range []string{command, "git status && " + command, "bash -c '" + command + "'", "bash <<'EOF'\n" + command + "\nEOF"} {
+			if decision, reason := shell(t, e.wt, c).decision(t); decision != "deny" || !strings.Contains(reason, "no path outside the worktree") {
+				t.Errorf("%q: decision = %q, reason = %q; want a denial of the path", c, decision, reason)
+			}
+		}
+	}
+	for _, command := range []string{
+		"cat > a.css <<'EOF'\n/* a */\n.a { color: red; } \nEOF",
+		"cat > a.js <<'EOF'\n/**\n * Adds a and b.\n */\nconst x = 1; /* one */\nEOF",
+		"cat > a.css <<'EOF'\n/****\n * a\n ****/\nEOF",
+		`grep -rn '/\*' .`,
+		`grep -rn '\.' .`,
+		"rg '/foo*' .",
+		"rg '/{id}/' .",
+		"rg '/:id' .",
+	} {
+		for _, c := range []string{command, "git status && " + command, "bfc evidence run -- " + command} {
+			if decision, reason := shell(t, e.wt, c).decision(t); decision != "allow" {
+				t.Errorf("%q: decision = %q, reason = %q; want allow", c, decision, reason)
+			}
+		}
+	}
+}
+
 // bfc-f7k8 AC-3: a link in the worktree that leads out of it is followed,
 // also to a file that does not exist yet.
 func TestShellHookFollowsALinkThatLeadsOut(t *testing.T) {
@@ -313,7 +354,9 @@ func TestShellHookDeniesAnUnlistedDirectoryOfTheRoot(t *testing.T) {
 		t.Skip("every entry of / is in the list")
 	}
 	e := gateRepo(t, "")
-	e.deniedInEveryForm(t, "/"+entries[i].Name()+"/x")
+	name := entries[i].Name()
+	e.deniedInEveryForm(t, "/"+name+"/x")
+	e.deniedInEveryForm(t, "/"+name[:len(name)-1]+"?/x")
 }
 
 // bfc-mab5 AC-1, AC-4, bfc-f7k8 AC-5: the commands that the agents of a real

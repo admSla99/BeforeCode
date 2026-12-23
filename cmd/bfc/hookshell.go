@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -194,15 +195,40 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 		return d, nil
 	}
 	root := realPath(g.root)
-	for _, w := range line.Words() {
-		if where, outside := outsideRoot(root, g.cwd, w); outside {
-			return &shellgate.Denial{
-				Rule:   shellgate.RuleOutside,
-				Reason: fmt.Sprintf("%s resolves to %s, outside the worktree %s that this session works in; name only paths inside it", w, filepath.ToSlash(where), filepath.ToSlash(root)),
-			}, nil
+	commands := line.Commands()
+	for i, words := range commands {
+		for j, w := range words {
+			if j == 0 && opensComment(w, commands[i:]) {
+				continue
+			}
+			if where, outside := outsideRoot(root, g.cwd, w); outside {
+				return &shellgate.Denial{
+					Rule:   shellgate.RuleOutside,
+					Reason: fmt.Sprintf("%s resolves to %s, outside the worktree %s that this session works in; name only paths inside it", w, filepath.ToSlash(where), filepath.ToSlash(root)),
+				}, nil
+			}
 		}
 	}
 	return nil, nil
+}
+
+// opensComment reports whether w, the first word of the first of the
+// commands, is the /* or /** of a comment in the text of a heredoc: a later
+// word closes it with */. As the argument of a command, as in rm -rf /*, it
+// is a pattern of the shell for all of the root.
+func opensComment(w string, commands [][]string) bool {
+	if !strings.HasPrefix(w, "/*") || strings.Trim(w[1:], "*") != "" {
+		return false
+	}
+	for i, words := range commands {
+		if i == 0 {
+			words = words[1:]
+		}
+		if slices.ContainsFunc(words, func(later string) bool { return strings.HasSuffix(later, "*/") }) {
+			return true
+		}
+	}
+	return false
 }
 
 // ignorablePaths are the names of the devices a command may always use.
@@ -273,27 +299,29 @@ func outsideRoot(root, cwd, word string) (string, bool) {
 }
 
 // leadsSomewhere reports whether the word c, with its backslashes turned in
-// slash, can be a path from the root of a machine: / alone, or one whose
-// first part is a known system directory, a drive or a server on Windows, or
-// on another system a name that exists there. //, /api and /func main/ are
-// text.
+// slash, can be a path from the root of a machine: / alone, also as /. or as
+// the /: of a mount, or one whose first part names a known system directory, a
+// drive or a server on Windows, or on another system what exists there. The
+// first part may be a pattern of the shell for such a name. //, /api and
+// /func main/ are text.
 func leadsSomewhere(c, slash string) bool {
 	if slash == "/" {
 		return true
 	}
-	first := ""
-	for _, part := range strings.Split(slash, "/") {
-		if part != "" && part != "." {
-			first = part
-			break
-		}
+	first, _, _ := strings.Cut(strings.TrimLeft(slash, "/"), "/")
+	if first == "" {
+		return false
 	}
-	if first == "" || slices.Contains(systemDirs, first) {
-		return first != ""
+	if first == "." || first == ":" {
+		return c[0] == '/' // \. is a pattern
+	}
+	name, _, _ := strings.Cut(first, ":") // as in -v /etc:/mnt
+	if slices.Contains(systemDirs, name) || !strings.Contains(c, `\`) && matchesRoot(first) {
+		return true
 	}
 	if runtime.GOOS != "windows" {
-		_, err := os.Lstat("/" + first)
-		return err == nil
+		_, err := os.Lstat("/" + name)
+		return name != "" && err == nil
 	}
 	if networkPath.MatchString(slash) {
 		return true
@@ -303,6 +331,31 @@ func leadsSomewhere(c, slash string) bool {
 	}
 	_, err := os.Stat(first + `:\`)
 	return err == nil
+}
+
+// matchesRoot reports whether first, the first part of a rooted word, is a
+// pattern of the shell (*, ?, [a-z] or {a,b}) for a name in the root.
+func matchesRoot(first string) bool {
+	if !strings.ContainsAny(first, "*?[{") {
+		return false
+	}
+	names := systemDirs
+	if entries, err := os.ReadDir("/"); err == nil && runtime.GOOS != "windows" {
+		names = slices.Clone(names)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+	}
+	for _, alt := range strings.FieldsFunc(first, func(r rune) bool { return strings.ContainsRune("{},", r) }) {
+		pattern := strings.ReplaceAll(alt, "[!", "[^")
+		if ok, _ := path.Match(pattern, ".."); ok && alt[0] == '.' {
+			return true // /.* is also /.., the root itself
+		}
+		if slices.ContainsFunc(names, func(name string) bool { ok, _ := path.Match(pattern, name); return ok }) {
+			return true
+		}
+	}
+	return false
 }
 
 // afterEquals is the value of a --flag=value word, "" for any other word.
