@@ -258,11 +258,13 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 		return d, nil
 	}
 	root := realPath(g.root)
+	// The First mate's own bfc commands take IDs and texts, such as a message
+	// that starts with /login, and no path. A line that only the config lets
+	// through may name one anywhere, as in bfc export -o or after a >, so
+	// there every word is judged, as for a Task.
+	own := g.mark == firstmateMark && firstmateRefusal(line, nil) == ""
 	for _, words := range line.Commands() {
-		// The First mate's own bfc commands take IDs and texts, such as a
-		// message that starts with /login, and no path. Others do, such as
-		// bfc export -o.
-		if g.mark == firstmateMark && len(words) > 1 && words[0] == "bfc" && slices.Contains(firstmateCommands, words[1]) {
+		if own && words[0] == "bfc" {
 			continue
 		}
 		for _, w := range words {
