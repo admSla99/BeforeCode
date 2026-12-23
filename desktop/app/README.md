@@ -15,7 +15,7 @@ npm run dev                         # the window reloads when the code changes
 npm run build && npm start          # the built app
 ```
 
-The first start downloads Electron. On Linux, Chromium's sandbox needs user namespaces or its helper owned by root; when the app says so (Ubuntu 24.04 does):
+`npm ci` installs no Electron binary. `npm run dev`, `npm start` and `npm run test:e2e` download it first when it is missing (`install-electron`). On Linux, Chromium's sandbox needs user namespaces or its helper owned by root; when the app says so (Ubuntu 24.04 does):
 
 ```
 sudo chown root:root node_modules/electron/dist/chrome-sandbox
