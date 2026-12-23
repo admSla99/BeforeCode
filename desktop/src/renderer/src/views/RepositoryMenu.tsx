@@ -112,7 +112,7 @@ export function RepositoryMenu({ repository, repositories, status, lastSync, now
           <hr className="mx-2.5 my-1.5" />
           <div className="flex items-start gap-2 px-2.5 py-1 text-xs text-muted-foreground">
             <div className="min-w-0 flex-1 wrap-anywhere">
-              <p role="status" className={cn(failed && "text-warning")}>
+              <p role="status" className={cn("first-letter:uppercase", failed && "text-warning")}>
                 {syncText(lastSync, now) || "syncing…"}
               </p>
               <BfcVersion status={status} />

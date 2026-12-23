@@ -400,6 +400,17 @@ export class AppStore {
     approve: (id: string) => this.thenReload(() => this.service.Approve(this.state.repository, id, "")),
   };
 
+  /** talk sends a message to the First mate, exactly as typed, and shows the conversation. */
+  readonly talk = async (text: string) => {
+    await this.service.SendToFirstmate(this.state.repository, text);
+    if (this.state.current) await this.back();
+  };
+
+  readonly openPullRequest = async (number: number) => {
+    const repository = await this.service.RepositoryURL(this.state.repository);
+    await this.service.OpenURL(`${repository}/pull/${number}`);
+  };
+
   readonly openURL = (url: string) => void this.service.OpenURL(url);
   readonly copyText = (text: string) => this.service.CopyText(text);
 }

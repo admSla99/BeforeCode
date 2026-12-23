@@ -8,6 +8,7 @@ import { NotFoundError, type Bfc } from "./bfc";
 import type { Emit } from "./emit";
 import { Firstmate, firstLine } from "./firstmate";
 import { every, Lock } from "./loop";
+import { repositoryURL } from "./remote";
 import { changeSettings, readSettings } from "./settings";
 import { Turns } from "./turns";
 import { WorkReader } from "./work";
@@ -285,6 +286,10 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   /** FirstmateLog is the conversation of the clone in dir, oldest turn first. */
   FirstmateLog(dir: string): Promise<FirstmateTurn[]> {
     return this.bfc.json(dir, ["firstmate", "log", "--json"], decode.firstmateLog);
+  }
+
+  RepositoryURL(dir: string): Promise<string> {
+    return repositoryURL(dir);
   }
 
   /** RunningTurns names the turns that a restart would end; a runner goes on. */

@@ -47,6 +47,8 @@ export interface Calls {
   SendToFirstmate(dir: string, message: string): Promise<number>;
   StopFirstmate(): Promise<void>;
   FirstmateLog(dir: string): Promise<FirstmateTurn[]>;
+  /** The page of the repository on GitHub. */
+  RepositoryURL(dir: string): Promise<string>;
   /** Opens a link in the system browser. */
   OpenURL(url: string): Promise<void>;
   /** Puts text on the clipboard. */
@@ -89,6 +91,7 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   SendToFirstmate: ["string", "string"],
   StopFirstmate: [],
   FirstmateLog: ["string"],
+  RepositoryURL: ["string"],
   OpenURL: ["string"],
   CopyText: ["string"],
 };

@@ -2,15 +2,17 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { on, Service } from "@/lib/api";
 import { AppStore } from "@/lib/app";
-import { cardsOf } from "@/lib/conversation";
+import { cardsOf, conversation } from "@/lib/conversation";
+import { working } from "@/lib/firstmate";
 import { planGroups } from "@/lib/plans";
 import { BfcVersion } from "@/views/BfcVersion";
-import { Conversation } from "@/views/Conversation";
 import { ErrorMessage } from "@/views/ErrorMessage";
+import { MessageBox } from "@/views/MessageBox";
 import { PlanView } from "@/views/PlanView";
 import { RepositoryMenu } from "@/views/RepositoryMenu";
 import { Sidebar } from "@/views/Sidebar";
 import { Start } from "@/views/Start";
+import { Talk } from "@/views/Talk";
 import { UpdateBar } from "@/views/UpdateBar";
 
 /** App is the window: the plans at the left, the conversation with the First mate or an open plan beside them. */
@@ -35,6 +37,7 @@ export function App() {
   const day = s.now.toDateString();
   const groups = useMemo(() => planGroups({ work: s.work, plans: s.plans ?? [], inbox: s.inbox }, new Date(day)), [s.work, s.plans, s.inbox, day]);
   const cards = useMemo(() => cardsOf(s.inbox), [s.inbox]);
+  const items = useMemo(() => conversation(s.conversation, s.exchanges), [s.conversation, s.exchanges]);
 
   const update = <UpdateBar update={s.update} onInstall={app.installUpdate} onRestart={app.restartToUpdate} />;
   const open = (
@@ -42,6 +45,8 @@ export function App() {
       Open repository…
     </Button>
   );
+
+  const openPlan = (id: string) => void app.openPlan(id);
 
   function page() {
     if (s.loading && !s.plans) {
@@ -63,8 +68,8 @@ export function App() {
     return (
       <>
         {problem && <ErrorMessage message={problem} className="m-3 mb-0" />}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {s.current ? (
+        {s.current ? (
+          <div className="min-h-0 flex-1">
             <PlanView
               key={s.current.short_id}
               plan={s.current}
@@ -77,10 +82,26 @@ export function App() {
               onApprove={app.approve}
               onSubmit={app.submit}
             />
-          ) : (
-            <Conversation turns={s.conversation} />
-          )}
-        </div>
+          </div>
+        ) : (
+          <Talk
+            items={items}
+            cards={cards}
+            plans={s.plans.length > 0}
+            error={s.logError}
+            onOpen={openPlan}
+            onAnswer={app.decide.answer}
+            onSkip={app.decide.skip}
+            onPullRequest={app.openPullRequest}
+          />
+        )}
+        <MessageBox
+          working={working(s.exchanges)}
+          waiting={s.exchanges.filter((x) => x.status === "queued").length}
+          onSend={app.talk}
+          onStop={app.firstmate.onStop}
+          first={!s.current && !items.length && !cards.count}
+        />
       </>
     );
   }
@@ -114,7 +135,7 @@ export function App() {
         current={s.current?.short_id ?? ""}
         error={s.workError}
         onHome={() => void app.back()}
-        onOpen={(id) => void app.openPlan(id)}
+        onOpen={openPlan}
         top={<RepositoryMenu repository={s.repository} repositories={s.repositories} status={s.status} lastSync={s.lastSync} now={s.now} onReopen={app.reopen} onChoose={app.choose} onSync={app.refresh} />}
         bottom={update}
       />
