@@ -235,3 +235,18 @@ func TestFixedJudgesAPushWithoutARefspecByTheCheckedOutBranch(t *testing.T) {
 		t.Errorf("a detached HEAD: denial = %+v", d)
 	}
 }
+
+// Plan bfc-p4jw AC-12: only a whole descriptor after >& writes no file.
+func TestADescriptorEndsWhereItsWordEnds(t *testing.T) {
+	t.Parallel()
+	for command, redirect := range map[string]bool{
+		"git log 2>&1": false, "git log >&2": false, "git log >&2 | wc": false, "git log 2>&1|wc": false,
+		"git log 2>&1;ls": false, "git log 2>&-": false, "git log 1>&2-": false, "git log >&10 -5": false,
+		"git log >&2foo": true, "git log >&2.txt": true, "git log >&-x": true, "git log >&2'x'": true,
+		"git log >&2\\x": true, "git log >&2/x": true, "git log >&x": true, "git log >& 2foo": true,
+	} {
+		if got := shellgate.Parse(command).Redirect; got != redirect {
+			t.Errorf("Parse(%q).Redirect = %v, want %v", command, got, redirect)
+		}
+	}
+}

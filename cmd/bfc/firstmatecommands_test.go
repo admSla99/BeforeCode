@@ -56,6 +56,7 @@ func TestTheFirstMateReadsWithCommands(t *testing.T) {
 		"bfc approve bfc-7k2m --words 'Approve it.'":                                          "",
 		"bfc comment bfc-7k2m -m '/login returns 500'":                                        "",
 		"git log > log.txt":              list,
+		"git log >&2foo":                 list,
 		"git diff --output=x":            list,
 		"git show $(git rev-parse HEAD)": list,
 		"git -c core.pager=x log":        list,

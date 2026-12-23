@@ -144,9 +144,9 @@ func parse(command string) (l Line, heredoc bool) {
 				continue
 			}
 			// >&2 and 2>&1 duplicate a descriptor; they write no file.
-			if i+2 < len(rs) && rs[i+1] == '&' && (rs[i+2] >= '0' && rs[i+2] <= '9' || rs[i+2] == '-') {
+			if n := descriptor(rs[i+1:]); n > 0 {
 				flushWord()
-				i += 2
+				i += n
 				continue
 			}
 			l.Redirect = true
@@ -184,6 +184,20 @@ func parse(command string) (l Line, heredoc bool) {
 		}
 	}
 	return l, heredoc
+}
+
+// duplicates matches a descriptor after a >, such as &2, &- or &2-, that ends
+// there: >&2x writes the file 2x.
+var duplicates = regexp.MustCompile(`^&([0-9]+-?|-)(?:[ \t\r\n;&|<>()]|$)`)
+
+// descriptor returns the length of the descriptor at the start of rs, which
+// follows a >, and 0 when there is none.
+func descriptor(rs []rune) int {
+	m := duplicates.FindStringSubmatch(string(rs))
+	if m == nil {
+		return 0
+	}
+	return 1 + len(m[1])
 }
 
 // expandsBraces reports whether the { at rs[i] opens a brace expansion such
