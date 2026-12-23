@@ -9,6 +9,25 @@
             "command": "bfc hook pre-tool-use"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bfc hook shell"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bfc hook prompt"
+          }
+        ]
       }
     ]
   },
@@ -27,15 +46,16 @@
       "Bash(bfc push:*)",
       "Bash(bfc pull:*)",
       "Bash(bfc wait:*)",
-      "Bash(bfc check:*)"
-    ],
-    "deny": [
+      "Bash(bfc check:*)",
+      "Bash(bfc review:*)",
       "Bash(bfc submit:*)",
       "Bash(bfc approve:*)",
       "Bash(bfc request-changes:*)",
       "Bash(bfc withdraw:*)",
       "Bash(bfc close:*)",
-      "Bash(bfc done:*)",
+      "Bash(bfc done:*)"
+    ],
+    "deny": [
       "Bash(bfc acknowledge:*)"
     ]
   }
