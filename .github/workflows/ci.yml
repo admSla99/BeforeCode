@@ -202,6 +202,28 @@ jobs:
           xvfb-run --auto-servernum npm run test:e2e
       - if: runner.os != 'Linux'
         run: npm run test:e2e
+      # The packages, as release.yml makes them from a tag, with the bfc of a
+      # test version inside; nothing is published.
+      - name: Build bfc for the packages
+        shell: bash
+        working-directory: .
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p desktop/build/bfc
+          go build -ldflags "-X main.version=v0.0.1" -o desktop/build/bfc/ ./cmd/bfc
+      - run: npx electron-builder --publish never -c.extraMetadata.version=0.0.1
+      - name: Check the packages
+        shell: bash
+        run: node scripts/release.mjs check v0.0.1 release "${{ runner.os == 'Windows' && 'win32' || 'linux' }}"
+      # AC-2 of plan bfc-efwv: both Linux packages start. The .deb installs
+      # /usr/bin/beforecode.
+      - name: Start the AppImage and the installed .deb
+        if: runner.os == 'Linux'
+        run: |
+          BFC_PACKAGED=release/BeforeCode-linux-x86_64.AppImage xvfb-run --auto-servernum npx playwright test packaged
+          sudo apt-get install -y ./release/BeforeCode-0.0.1-linux-amd64.deb
+          BFC_PACKAGED=/usr/bin/beforecode xvfb-run --auto-servernum npx playwright test packaged
 
   # On a pull request, records that every job passed on this tree: the
   # artifact tested-tree-<tree> of the tested merge commit, kept 30 days. A

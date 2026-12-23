@@ -67,6 +67,17 @@ describe("AC-8: a release is published only when complete", () => {
     expect(() => checkAssets("v1.2.3", dir)).toThrow("latest-linux.yml does not list BeforeCode-1.2.3-linux-amd64.deb");
   });
 
+  it.each([
+    ["win32", "latest-linux.yml", "BeforeCode-1.2.3-windows-x64.exe.blockmap"],
+    ["linux", "latest.yml", "BeforeCode-linux-x86_64.AppImage"],
+  ])("asks a build on %s for its own files only", (platform, other, own) => {
+    release();
+    rmSync(join(dir, other));
+    expect(() => checkAssets("v1.2.3", dir, platform)).not.toThrow();
+    rmSync(join(dir, own));
+    expect(() => checkAssets("v1.2.3", dir, platform)).toThrow(`${own} is missing`);
+  });
+
   it("rejects a latest.yml of another version", () => {
     release();
     edit("latest.yml", (i) => (i.version = "1.2.2"));

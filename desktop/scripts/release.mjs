@@ -3,8 +3,9 @@
 //
 //   node scripts/release.mjs unpack <tag> <dist>  takes the bfc of the tag from
 //       GoReleaser's dist/ into build/bfc, for electron-builder to pack
-//   node scripts/release.mjs check <tag> <dir>    fails unless <dir> has every
-//       package of the release and latest*.yml that match them
+//   node scripts/release.mjs check <tag> <dir> [win32|linux]
+//       fails unless <dir> has every package of the release, or of that system,
+//       and latest*.yml that match them
 //
 // electron-builder runs the default export on each app it packs.
 import { execFileSync } from "node:child_process";
@@ -30,13 +31,21 @@ export function assetNames(version) {
   return [...Object.values(sums).flat(), `BeforeCode-${version}-windows-x64.exe.blockmap`, ...Object.keys(sums)];
 }
 
-/** checkAssets fails unless dir has the whole Desktop app of the tag. */
-export function checkAssets(tag, dir) {
+/**
+ * checkAssets fails unless dir has the whole Desktop app of the tag, or, with
+ * a platform (win32 or linux), what a build on that system makes.
+ */
+export function checkAssets(tag, dir, platform) {
   const version = versionOf(tag);
-  for (const name of assetNames(version)) {
+  const ymlOf = { win32: "latest.yml", linux: "latest-linux.yml" };
+  if (platform && !ymlOf[platform]) throw new Error(`no packages for ${platform}`);
+  const sums = Object.entries(packages(version)).filter(([yml]) => !platform || yml === ymlOf[platform]);
+  const built = sums.flatMap(([yml, names]) => [yml, ...names]);
+  // A blockmap belongs to its package.
+  for (const name of assetNames(version).filter((n) => built.includes(n.replace(/\.blockmap$/, "")))) {
     if (!existsSync(join(dir, name))) throw new Error(`${name} is missing`);
   }
-  for (const [yml, names] of Object.entries(packages(version))) {
+  for (const [yml, names] of sums) {
     const info = load(readFileSync(join(dir, yml), "utf8"));
     if (info?.version !== version) throw new Error(`${yml} is of ${info?.version}, not ${version}`);
     for (const name of names) {
@@ -79,11 +88,11 @@ export default function afterPack({ appOutDir, electronPlatformName, packager })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [command, tag, dir] = process.argv.slice(2);
+  const [command, tag, dir, platform] = process.argv.slice(2);
   try {
     if (command === "unpack" && dir) unpackBfc(tag, dir, join(import.meta.dirname, "..", "build", "bfc"), process.platform);
-    else if (command === "check" && dir) checkAssets(tag, dir);
-    else throw new Error("usage: release.mjs unpack <tag> <dist> | check <tag> <dir>");
+    else if (command === "check" && dir) checkAssets(tag, dir, platform);
+    else throw new Error("usage: release.mjs unpack <tag> <dist> | check <tag> <dir> [win32|linux]");
   } catch (e) {
     console.error(`release.mjs: ${e.message}`);
     process.exit(1);
