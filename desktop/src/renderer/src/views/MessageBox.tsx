@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/action";
 import { ErrorMessage } from "./ErrorMessage";
@@ -11,6 +11,8 @@ interface Props {
   onStop: () => Promise<void>;
   /** Whether nothing else is to do when the box comes, so that it takes the focus. */
   first?: boolean;
+  /** Gets the text box, to give it the focus. */
+  box: RefObject<HTMLTextAreaElement | null>;
 }
 
 const icon = { width: 13, height: 13, viewBox: "0 0 13 13", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
@@ -22,14 +24,13 @@ const icon = { width: 13, height: 13, viewBox: "0 0 13 13", fill: "none", stroke
  * runs, a line says so and Stop takes the place of Send; Enter still sends, and
  * that message goes next.
  */
-export function MessageBox({ working, waiting, onSend, onStop, first = false }: Props) {
+export function MessageBox({ working, waiting, onSend, onStop, first = false, box }: Props) {
   const [text, setText] = useState("");
-  const box = useRef<HTMLTextAreaElement>(null);
   const { error, run } = useAction();
   const start = useRef(first);
   useEffect(() => {
     if (start.current) box.current?.focus();
-  }, []);
+  }, [box]);
 
   function send() {
     if (!text.trim()) return;

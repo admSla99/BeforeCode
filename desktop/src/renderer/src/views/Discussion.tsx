@@ -58,6 +58,7 @@ export function Discussion({ messages, refs, viewer = "", selectedRef = "", onSe
           </div>
           {askTarget.quote && <blockquote className="mt-1 mb-1.5 max-h-20 overflow-y-auto border-l-2 px-2 py-1 text-xs whitespace-pre-wrap text-muted-foreground">{askTarget.quote}</blockquote>}
           <Composer
+            focus
             placeholder="Your question to Claude"
             submitLabel="Ask Claude"
             showAsk={false}

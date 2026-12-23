@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { on, Service } from "@/lib/api";
 import { AppStore } from "@/lib/app";
@@ -19,6 +19,8 @@ import { UpdateBar } from "@/views/UpdateBar";
 export function App() {
   const [app] = useState(() => new AppStore({ service: Service, on, updates: window.updates }));
   const s = useSyncExternalStore(app.subscribe, app.getState);
+
+  const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const stop = app.start();
@@ -96,9 +98,11 @@ export function App() {
             onAnswer={app.decide.answer}
             onSkip={app.decide.skip}
             onPullRequest={app.openPullRequest}
+            onDone={() => box.current?.focus()}
           />
         )}
         <MessageBox
+          box={box}
           working={working(s.exchanges)}
           waiting={s.exchanges.filter((x) => x.status === "queued").length}
           onSend={app.talk}

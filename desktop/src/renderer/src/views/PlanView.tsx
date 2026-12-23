@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { nearestRef, type ClaudeActions } from "@/lib/claude";
@@ -144,7 +144,8 @@ export function PlanView({
     setActive(activeHeading(tops, 0, 16));
   }
 
-  function mouseUp() {
+  /** selected offers Ask Claude under the text that is selected in the document. */
+  function selected() {
     const el = article.current!;
     const chosen = window.getSelection();
     const quote = chosen?.toString().trim() ?? "";
@@ -158,6 +159,31 @@ export function PlanView({
       x: Math.max(0, Math.min(rect.left - box.left, box.width - 100)),
       y: rect.bottom - box.top + 4,
     });
+  }
+
+  function askSelection() {
+    if (!selection) return;
+    setAskTarget({ ref: selection.ref, quote: selection.quote });
+    setSelection(null);
+  }
+
+  // Without a mouse: Shift and the arrows select from the heading in view on,
+  // with Ctrl word by word, and Enter asks Claude about it. Chromium extends a
+  // selection only where one can write.
+  function keyDown(e: KeyboardEvent) {
+    const el = article.current!;
+    if (e.target !== el) return;
+    if (e.key === "Enter" && selection) {
+      e.preventDefault();
+      return askSelection();
+    }
+    const [direction, unit] = { ArrowRight: ["forward", "character"], ArrowLeft: ["backward", "character"], ArrowDown: ["forward", "line"], ArrowUp: ["backward", "line"] }[e.key] ?? [];
+    const chosen = window.getSelection();
+    if (!e.shiftKey || !direction || !chosen) return;
+    e.preventDefault();
+    if (!chosen.anchorNode || !el.contains(chosen.anchorNode)) chosen.collapse(find(el, active) ?? el.querySelector(".markdown"), 0);
+    chosen.modify("extend", direction, unit === "character" && (e.ctrlKey || e.altKey) ? "word" : unit);
+    selected();
   }
 
   // Links: external ones open in the system browser, in-document ones scroll;
@@ -235,7 +261,7 @@ export function PlanView({
         <div className="col-start-1 row-span-2 row-start-1 flex min-h-0 min-w-0 flex-col min-[1400px]:col-start-2 min-[1400px]:row-span-1">
           <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={scrolled}>
             {work && work.tasks.length > 0 && (work.phase || work.state === "done") && <TaskList plan={work} viewer={plan.viewer} now={now} notes={notes} />}
-            <article ref={article} className="relative mx-auto max-w-3xl px-7 pt-1 pb-12 text-base" onClick={click} onMouseUp={mouseUp}>
+            <article ref={article} tabIndex={0} aria-label="Document" aria-description="Shift and the arrow keys select text, Enter asks Claude about it" className="relative -outline-offset-2 mx-auto max-w-3xl px-7 pt-1 pb-12 text-base" onClick={click} onMouseUp={selected} onKeyDown={keyDown}>
               <div className="markdown" dangerouslySetInnerHTML={html} />
               {selection && (
                 <Button
@@ -247,8 +273,7 @@ export function PlanView({
                   onMouseUp={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setAskTarget({ ref: selection.ref, quote: selection.quote });
-                    setSelection(null);
+                    askSelection();
                   }}
                 >
                   Ask Claude

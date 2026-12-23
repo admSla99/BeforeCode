@@ -9,7 +9,7 @@ This repository is developed through Infinitary tasks; the edit hook is for peop
 Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
 
 - Go with Bubble Tea; one static binary named `bfc` (`docs/design.md` §2).
-- The Desktop app is Electron with React in `desktop/` (ADR 0052, 0053).
+- The Desktop app is Electron with React in `desktop/` (ADR 0052, 0053), start screen the conversation (0054).
 - Plans are stored in the hidden git ref `refs/beforecode/plans`; no Dolt, no server; SQLite is a disposable cache (ADR 0001, 0005).
 - Only `.beforecode/config.yaml`, `.beforecode/skills/`, `.beforecode/templates/` and the files `bfc setup <harness>` writes live on normal branches (ADR 0010).
 - Git runs through the system `git` binary as a subprocess, never a Go git library (`docs/design.md` §5).
@@ -29,7 +29,6 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The sessions `bfc` starts (marked `BFC_RUN`) run their shell commands through the shell gate, which refuses fixed denials (force push, push to the default branch, writes to `refs/beforecode/` outside `bfc`, Gates, paths outside the worktree) and the table of ADR 0042, except what `gate.allow` lists, and asks no model. A developer's own Claude Code session keeps its permission settings (ADR 0042).
 - A Blocked Task is retried on a stronger model only by a person's press, at most two steps up the `claude.models` list in the config, never by the runner (ADR 0041).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
-- The Desktop app opens on the conversation with the First mate, with each plan once in the list at the left, and no Inbox screen. One color means that something waits for the developer or failed (ADR 0054).
 - The developer talks to one agent, the First mate, in the Desktop app: each message is one turn of `bfc firstmate` on one kept Claude Code session per clone, which runs only `bfc`, reading and configured commands (ADR 0051), and reads code with Read, Grep and Glob. It starts the runner once a plan its developer authors is approved. It takes a Gate only when a message of its developer asks for it (ADR 0049). The Desktop app offers only submit and approve as Gates (ADR 0027, 0033, 0044).
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
 - Apache-2.0 (`docs/design.md` §2).

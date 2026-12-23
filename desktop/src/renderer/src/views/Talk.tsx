@@ -17,6 +17,8 @@ interface Props {
   onAnswer: (id: string, body: string) => Promise<void>;
   onSkip: (id: string) => Promise<void>;
   onPullRequest: (number: number) => Promise<void>;
+  /** Called when the last card that had the focus is decided. */
+  onDone?: () => void;
 }
 
 /** How many turns are drawn at first, and how many more a click shows. */
@@ -76,7 +78,7 @@ const Turn = memo(function Turn({ item }: { item: Item }) {
  * its end and stays there while the developer reads there; elsewhere nothing
  * moves what they read.
  */
-export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip, onPullRequest }: Props) {
+export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip, onPullRequest, onDone = () => {} }: Props) {
   const [turns, setTurns] = useState(drawnTurns);
   const [allQuestions, setAllQuestions] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -123,12 +125,20 @@ export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip
   const [held, setHeld] = useState<InboxQuestion[]>([]);
   const release = (id: string) => setHeld((list) => list.filter((q) => q.id !== id));
 
-  /** decided gives the focus to what waits next, because the card that had it goes. */
+  // The card that had the focus goes: it moves to what waits next, else to the text box.
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (waiting.current!.childElementCount) waiting.current!.focus();
+    else onDone();
+  });
+
   async function decided(q: InboxQuestion, action: () => Promise<void>) {
     setHeld((list) => [...list.filter((other) => other.id !== q.id), q]);
     await action();
+    moveFocus.current = true;
     release(q.id);
-    waiting.current?.focus();
   }
 
   const waits = new Set(cards.questions.map((q) => q.id));
@@ -176,7 +186,7 @@ export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip
             <Turn key={item.key} item={item} />
           ))}
         </div>
-        <div ref={waiting} tabIndex={-1} aria-label="For you to decide" role="region" className="flex flex-col gap-3 outline-none empty:hidden">
+        <div ref={waiting} tabIndex={-1} aria-label="For you to decide" role="region" className="flex flex-col gap-3 rounded-2xl empty:hidden">
           {asked}
           {cards.merges.map((m) => (
             <MergeCard key={`${m.short_id} ${m.pr}`} merge={m} onOpen={onOpen} onPullRequest={onPullRequest} />

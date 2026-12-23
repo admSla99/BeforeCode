@@ -251,6 +251,14 @@ test("reads a long conversation and follows a claim, at 900 pixels and from the 
   await page.bringToFront();
   await runBfc(bfc, ana, ["claim", short, "T-1"]);
   await expect(tasks).toContainText("Working · you", { timeout: 10_000 });
+  // AC-14: selected text is asked about without a mouse, and the box for the
+  // question has the focus.
+  await page.getByRole("article", { name: "Document" }).focus();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Ask Claude" }).locator("blockquote")).toContainText("Context");
+  await expect(page.getByRole("textbox", { name: "Your question to Claude" })).toBeFocused();
   // AC-14: nothing moves with reduced motion.
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
 });

@@ -277,7 +277,14 @@ describe("a Question", () => {
     bfc.inbox = { questions: [question("02"), question("03")] };
     await fireEvent.click(within(cards("Question on Imports")[0]).getByRole("button", { name: /^Per user/ }));
     await settle();
-    expect(document.activeElement).toBe(screen.getByRole("region", { name: "For you to decide" }));
+    const region = screen.getByRole("region", { name: "For you to decide" });
+    expect(document.activeElement).toBe(region);
+    expect(region.className).not.toContain("outline-none");
+    // After the last one the text box is next.
+    bfc.inbox = {};
+    await fireEvent.click(within(cards("Question on Imports")[0]).getByRole("button", { name: "Skip" }));
+    await settle();
+    expect(document.activeElement).toBe(box());
   });
 });
 
