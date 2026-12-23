@@ -598,7 +598,8 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 }
 
 // Issue #256 and ADR 0022: an allow decision of the hook overrides the
-// --allowedTools of a session, so only a session of a Task gets one. In the
+// --allowedTools of a session, so only a session of a Task and the fix
+// session of the Change review get one. In the
 // sessions that answer in a Thread, check a plan or open the pull request a
 // command that passes is left to the tool list of the session; a denial
 // still binds all of them.
