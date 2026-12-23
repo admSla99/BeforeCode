@@ -163,6 +163,38 @@ func TestFixedDeniesTheCommandsNoConfigMayAllow(t *testing.T) {
 	}
 }
 
+// bfc-mab5 AC-6: the fixed denials look behind the words of the shell and
+// every wrapper, in any order, as the table does. Otherwise an entry of
+// gate.allow, such as git push, would let a force push in a loop run.
+func TestFixedLooksIntoLoopsConditionsAndWrappers(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ command, rule string }{
+		{"git push --force origin x", shellgate.RuleForcePush},
+		{"git push origin main", shellgate.RuleDefaultBranch},
+		{"bfc approve x", shellgate.RuleGate},
+		{"git update-ref refs/beforecode/plans HEAD", shellgate.RulePlansRef},
+	} {
+		for _, form := range []string{
+			"if go test ./...; then " + c.command + "; fi",
+			"if ! " + c.command + "; then ls; fi",
+			"for i in 1; do " + c.command + "; done",
+			"while true; do A=b " + c.command + "; done",
+			"{ " + c.command + "; }",
+			"for i in 1; do bfc evidence run -- " + c.command + "; done",
+			"if A=b bash -c '" + c.command + "'; then ls; fi",
+			"env A=b bfc evidence run -- " + c.command,
+		} {
+			l := shellgate.Parse(form)
+			if d := shellgate.Fixed(l, facts); d == nil || d.Rule != c.rule {
+				t.Errorf("%q: denial = %+v, want %q", form, d, c.rule)
+			}
+			if strings.HasPrefix(c.command, "git push") && !l.MentionsPush() {
+				t.Errorf("%q does not mention a push", form)
+			}
+		}
+	}
+}
+
 func TestFixedLeavesTheRestAlone(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{

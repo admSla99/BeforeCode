@@ -276,13 +276,15 @@ func TestShellHookReadsGateAllowFromTheDefaultBranch(t *testing.T) {
 	writeFile(t, filepath.Join(e.wt, ".beforecode", "config.yaml"), "version: 9\ngate:\n  allow: [ssh]\n")
 
 	for command, want := range map[string]string{
-		"curl http://localhost:8080":          "gate.allow permits it",
-		"git push origin bfc-x && curl x":     "gate.allow permits it",
-		"ssh host":                            "sends or loads over the network",
-		"curl x; git stash":                   "changes what the clone shares",
-		"git push --force origin bfc-x":       "no force push",
-		"git push origin main":                "no push to the default branch",
-		"git push origin x:refs/beforecode/y": "no write to refs/beforecode/",
+		"curl http://localhost:8080":                "gate.allow permits it",
+		"git push origin bfc-x && curl x":           "gate.allow permits it",
+		"ssh host":                                  "sends or loads over the network",
+		"curl x; git stash":                         "changes what the clone shares",
+		"git push --force origin bfc-x":             "no force push",
+		"if ls; then git push -f origin x; fi":      "no force push",
+		"for i in 1; do git push origin main; done": "no push to the default branch",
+		"git push origin main":                      "no push to the default branch",
+		"git push origin x:refs/beforecode/y":       "no write to refs/beforecode/",
 	} {
 		decision, reason := shell(t, e.wt, command).decision(t)
 		if (decision == "allow") != strings.Contains(want, "permits") || !strings.Contains(reason, want) {

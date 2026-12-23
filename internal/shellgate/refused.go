@@ -41,13 +41,6 @@ type Refusal struct {
 // Entry of its Refusal.
 func Refused(l Line, allow []string) *Refusal {
 	for _, words := range l.Commands() {
-		if rest := stripKeywords(words); len(rest) < len(words) {
-			// What stands behind the keyword may be wrapped itself.
-			if r := Refused(Line{Parts: []Part{{rest}}}, allow); r != nil {
-				return r
-			}
-			continue
-		}
 		group, entry := lookUp(words)
 		if group == "" || slices.ContainsFunc(allow, func(a string) bool {
 			want := strings.Fields(a)
@@ -62,15 +55,6 @@ func Refused(l Line, allow []string) *Refusal {
 
 func startsWith(words, prefix []string) bool {
 	return len(words) >= len(prefix) && slices.Equal(words[:len(prefix)], prefix)
-}
-
-// stripKeywords removes the words of the shell that stand before a command
-// in a loop or a condition.
-func stripKeywords(words []string) []string {
-	for len(words) > 0 && slices.Contains([]string{"if", "then", "elif", "else", "while", "until", "do", "!", "{"}, words[0]) {
-		words = words[1:]
-	}
-	return words
 }
 
 // lookUp returns the group of a command of the table and its entry in
@@ -155,16 +139,19 @@ var branchLists = regexp.MustCompile(`^-[arvli]+$`)
 // a listing, and a name stands beside one that takes a pattern or a commit.
 func branchReads(args []string) bool {
 	names, filters := false, false
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		name, _, _ := strings.Cut(a, "=")
 		switch {
+		case a == "--sort", a == "--format": // the next word is its value
+			i++
 		case !strings.HasPrefix(a, "-"):
 			names = true
 		case branchLists.MatchString(a):
 			filters = filters || strings.Contains(a, "l")
 		case slices.Contains([]string{"--list", "--merged", "--no-merged", "--contains", "--no-contains", "--points-at"}, name):
 			filters = true
-		case !slices.Contains([]string{"--all", "--remotes", "--verbose", "--show-current", "--sort", "--format", "--column", "--no-column", "--color", "--no-color", "--ignore-case"}, name):
+		case !slices.Contains([]string{"--all", "--remotes", "--verbose", "--show-current", "--sort", "--format", "--abbrev", "--no-abbrev", "--column", "--no-column", "--color", "--no-color", "--ignore-case"}, name):
 			return false
 		}
 	}

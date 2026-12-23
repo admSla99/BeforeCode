@@ -263,14 +263,18 @@ var shells = []string{"sh", "bash", "zsh", "dash", "ksh"}
 
 // Commands returns the words of each command that the line runs, as the
 // fixed denials and the path check must see them: a wrapper of bfc evidence
-// run removed, leading NAME=value, env, command, exec, nohup and time
+// run removed, leading NAME=value, env, command, exec, nohup, time and keywords
 // removed, and the string of sh -c and the like read as a line of its own.
 func (l Line) Commands() [][]string { return l.commands(0) }
 
 func (l Line) commands(depth int) [][]string {
 	var out [][]string
 	for _, p := range l.Parts {
-		words := stripPrefixes(p.effective())
+		words := p.Words
+		for n := -1; n != len(words); { // one wrapper may stand in another
+			n = len(words)
+			words = stripPrefixes(Part{words}.effective())
+		}
 		if len(words) == 0 {
 			continue
 		}
@@ -287,13 +291,17 @@ func (l Line) commands(depth int) [][]string {
 	return out
 }
 
+// keywords are the words of the shell that stand before a command in a
+// loop, a condition or a group.
+var keywords = []string{"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
+
 // stripPrefixes removes what runs another command without being it.
 func stripPrefixes(words []string) []string {
 	for len(words) > 0 {
 		switch w := words[0]; {
 		case assignment.MatchString(w):
 			words = words[1:]
-		case slices.Contains([]string{"command", "exec", "nohup", "time"}, commandName(w)):
+		case slices.Contains(keywords, w), slices.Contains([]string{"command", "exec", "nohup", "time"}, commandName(w)):
 			words = words[1:]
 		case commandName(w) == "env":
 			words = words[1:]
