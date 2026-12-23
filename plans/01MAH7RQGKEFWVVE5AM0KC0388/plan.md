@@ -12,6 +12,7 @@ Assumed, not yet grilled: downloads for Windows x64 (NSIS) and Linux x64 (AppIma
 
 - Packages: `electron-builder` with a per-user, one-click NSIS installer that needs no administrator, an AppImage whose name has no version (`electron-updater` replaces it in place only then) and a `.deb`. Each carries the `bfc` of its tag as a resource. Without a certificate, `win.verifyUpdateCodeSignature` is false; `electron-updater` still checks the SHA-512 of `latest.yml`.
 - One `bfc`: at its start the app looks for `bfc` on `PATH` and in the default directory of the install scripts. With none it installs its own there and puts the directory on `PATH` as the scripts do; an older release is replaced the way `bfc update` does it (moved aside, renamed into place, put back on failure); a newer one and a `dev` build are left alone. It then runs that `bfc` and records it in `desktop.json`.
+- The old app: when the Wails app (`bfc-desktop.exe`, or the file `bfc-desktop` on Linux) lies beside the shared `bfc`, the new app says so once and removes it on a click. It removes nothing else and nothing without the click.
 - Updates: the app checks at its start and every 4 hours while open. A new version shows a button; one click downloads it, shows progress and restarts. Nothing is downloaded or installed without the click. A running turn is named before the restart, and ends with it; a runner goes on. A failure keeps the installed version and shows the release page.
 - Release: the workflow builds the packages on Windows and Linux after GoReleaser, uploads them with `latest.yml` and `latest-linux.yml` to the draft, and publishes when all are there.
 - Removal: the Go module, the Svelte frontend, the Wails build files, `pack.sh`, the Wails steps in CI, the check for GTK and WebKitGTK. `desktop/app/` moves to `desktop/`. `BFC_DESKTOP=1`, `install.sh --desktop` and `bfc update --desktop` install `bfc` as before and name the download page for the app.
@@ -29,7 +30,7 @@ Assumed, not yet grilled: downloads for Windows x64 (NSIS) and Linux x64 (AppIma
 
 ## Tasks
 
-- T-1: Install and update the shared `bfc` from the app at its start. Tests first.
+- T-1: Install and update the shared `bfc` from the app at its start, and offer to remove the Wails app beside it. Tests first.
   after: none
 - T-2: Add the update check, the button, progress and restart with `electron-updater`, tested against a local server. Tests first.
   after: none
@@ -49,3 +50,4 @@ Assumed, not yet grilled: downloads for Windows x64 (NSIS) and Linux x64 (AppIma
 - AC-8: A release whose packages or `latest*.yml` are incomplete stays a draft.
 - AC-9: `git grep -i wails` finds only ADRs, and `desktop/` has no `go.mod`.
 - AC-10: CI builds the app on macOS, and the release has no macOS app; the docs say so.
+- AC-11: With the Wails app beside the shared `bfc`, the new app offers once to remove it; the click removes that file alone, and without the click it stays.
