@@ -319,9 +319,10 @@ func stripPrefixes(words []string) []string {
 	return words
 }
 
-// commandName is the command of word without its directory and .exe.
+// commandName is the command of word without its directory and .exe, in
+// lower case, as Windows finds a program in any case.
 func commandName(word string) string {
-	word = strings.ReplaceAll(word, `\`, "/")
+	word = strings.ToLower(strings.ReplaceAll(word, `\`, "/"))
 	if i := strings.LastIndex(word, "/"); i >= 0 {
 		word = word[i+1:]
 	}

@@ -45,6 +45,7 @@ var refused = []struct{ command, group, entry string }{
 	{"npm -g add x", shellgate.GroupMachine, "npm install -g"},
 	{"git stash", shellgate.GroupShared, "git stash"},
 	{"git stash pop", shellgate.GroupShared, "git stash"},
+	{"GIT stash", shellgate.GroupShared, "git stash"},
 	{"git stash push -m list", shellgate.GroupShared, "git stash"},
 	{"git clean -fd", shellgate.GroupShared, "git clean"},
 	{"git clean -fdx -enode_modules", shellgate.GroupShared, "git clean"},

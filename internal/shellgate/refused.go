@@ -60,7 +60,7 @@ func startsWith(words, prefix []string) bool {
 // lookUp returns the group of a command of the table and its entry in
 // gate.allow, "" for any other command.
 func lookUp(words []string) (group, entry string) {
-	name := strings.TrimSuffix(strings.ToLower(commandName(words[0])), ".exe")
+	name := commandName(words[0])
 	if g := refusedPrograms[name]; g != "" {
 		return g, name
 	}

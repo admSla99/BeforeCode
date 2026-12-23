@@ -154,6 +154,7 @@ func TestFixedDeniesTheCommandsNoConfigMayAllow(t *testing.T) {
 		{"git $'push' -f", shellgate.RuleForcePush},
 		{"git update-ref refs/BeforeCode/plans HEAD", shellgate.RulePlansRef},
 		{"/usr/bin/git.exe push -f", shellgate.RuleForcePush},
+		{"GIT.EXE push -f", shellgate.RuleForcePush},
 	}
 	for _, c := range cases {
 		d := shellgate.Fixed(shellgate.Parse(c.command), facts)
