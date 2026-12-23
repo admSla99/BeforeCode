@@ -1,16 +1,17 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeAll, expect, it } from "vitest";
-import { git, goBuild, plainEnvironment, twoClones } from "../../test/clones";
+import { twoClones } from "../../test/clones";
 import { tempDir, waitFor } from "../../test/fake";
+import { git, goBuild, plainEnvironment } from "../../test/repository";
 
 // The cases of clones_test.go, inbox_test.go and work_test.go with the real
 // bfc in two clones of one bare remote. Starting git is slow on Windows, so
 // they run beside each other.
 let bfc: string;
 beforeAll(async () => {
-  bfc = await goBuild("bfc", "./cmd/bfc");
-  plainEnvironment();
+  bfc = await goBuild(tempDir(), "bfc", "./cmd/bfc");
+  plainEnvironment(tempDir());
 }, 300_000);
 
 const slash = (path: string) => path.replaceAll("\\", "/");
@@ -59,7 +60,7 @@ it.concurrent("shows in the Inbox what the other clone asked, and takes the answ
 
 it.concurrent("runs a turn of Claude whose reply reaches the other clone", async (test) => {
   const { ana, ben, short } = await twoClones(test, bfc);
-  const claude = await goBuild("claude", "./internal/agent/claude/testdata/fakeclaude");
+  const claude = await goBuild(tempDir(), "claude", "./internal/agent/claude/testdata/fakeclaude");
   const config = join(ana.dir, ".beforecode", "config.yaml");
   // bfc init writes a claude section; point its command at the fake.
   const kept = readFileSync(config, "utf8").replace(/^claude:\r?\n(?:[ \t].*\r?\n)*/m, "");
