@@ -21,13 +21,15 @@ Measured on 2026-12-23 in this repository with Claude Code 2.1.356: the tokens o
 - Leaving out the developer's settings saves only about 400 tokens more. It would lose their login (a proxy or an `apiKeyHelper`), their `CLAUDE_CODE_GIT_BASH_PATH`, their hooks and the rules of their own `CLAUDE.md`, such as which git identity to use. So this plan keeps the settings, which the issue wanted to leave out (its AC-2, AC-3).
 - A headless session with `acceptEdits` may not write to `.claude/skills/`, also with a permission for it: Claude Code protects the directory. It may write to `.agents/skills/`, which several agents read.
 - `--mcp-config` with one server of two loads only that one.
+- Infinitary finds the skills of a project in the same two directories, `.claude/skills` and `.agents/skills`, and runs its First mate at low effort except when the developer speaks.
 
-Decided by the maintainer on 2026-12-23: these things can be set in the config; the First mate reads the standard places for skills, and that can be turned off.
+Decided by the maintainer on 2026-12-23: these things can be set in the config; the First mate reads the standard places for skills, and that can be turned off; it gets commands that only read, and the config can add more.
 
 Assumed; approving this plan decides it:
 
 - The setting is one of the repository, like `claude.models`. `bfc` reads it from the developer's checkout, so a changed line works from the next session, before it is committed.
-- The First mate still edits nothing and runs only `bfc` commands (ADR 0044). A skill gives it knowledge and a way to work, not more rights. What needs a command becomes a plan.
+- The First mate still edits no file (ADR 0044). A skill gives it knowledge and a way to work, not more rights.
+- It gets no free shell by default. It has one long conversation, so the output of every command stays in it and is paid for again in later turns; it works in the developer's own checkout; and it cannot answer while a command runs. The First mate of Infinitary has no shell for the same kind of reasons and gives such work to a crewmate, which is an issue of its own here.
 
 ## Approach
 
@@ -43,7 +45,7 @@ Assumed; approving this plan decides it:
 | `pull-request` | Bash | low | off |
 | `doctor` | none | low | off |
 
-Planning and the independent review think more, because a mistake there costs most later. The review and the plan check read no skills, so that they judge by the plan alone.
+Planning and the independent review think more, because a mistake there costs most later. The review and the plan check read no skills, so that they judge by the plan alone. A wake of the First mate, which no message of the developer started, runs at low.
 
 **The config.** Version 12 has a section `roles`. Every key is optional:
 
@@ -55,11 +57,14 @@ roles:
     effort: low
     skills: project         # off, project, all, or a list of names
     tools: [WebSearch]      # beside the tools of the role
+    commands: [go test]     # beside the commands of the First mate, or all
   task:
     mcp: [playwright]       # servers of the repository's .mcp.json
 ```
 
 `tools` and `mcp` add to the defaults and allow what they add, because a headless session cannot ask. A tool that writes files (Edit, Write, NotebookEdit) can be added to no role that lacks it. A file of an older version stays valid, so nobody must update `bfc` before they use the section.
+
+**Commands of the First mate.** Beside its `bfc` commands and Gates, it may run what only reads: `git status`, `git log`, `git diff`, `git show`; `gh pr view`, `list`, `checks`, `diff` and `gh run view`, `list`; `bfc usage`; and `head`, `tail`, `grep` and `wc`, so that it can cut a long output before it stays in its conversation. A line with a substitution or a redirection to a file is refused, as today. `commands` adds prefixes, matched word by word like `gate.allow`, and is a key of `firstmate` only. With `all` it may run every command that a Task may: only the shell gate judges it. The fixed denials of ADR 0042 hold for the First mate in every case, except the Gates, which ADR 0049 lets it take. The `firstmate` skill says when to run a command and to keep outputs short.
 
 **Skills.** With `project`, or a list of names, `bfc` finds the skills in `.claude/skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` of the directory the session works in. It ends the prompt with one line for each: the name, the description and the path, and the instruction to read the file before doing what the skill is for. It leaves out the `beforecode` skill, which `bfc setup claude` writes for the developer's own sessions, and those with `disable-model-invocation`. The list stands in every turn, so a kept session of the First mate knows a new skill at once. With `all`, the session gets Claude Code's own Skill tool instead, with the developer's and all plugins' skills. `off` gives none.
 
@@ -72,14 +77,15 @@ New ADR 0051 holds the table, the measurements and the reasons.
 ## Affected areas
 
 - `internal/agent/agent.go`, `internal/agent/claude/claude.go`, `internal/config`, `internal/doctor`.
-- `cmd/bfc`: a new file with the table and the skills, and the functions that fill the Tasks.
+- `cmd/bfc`: a new file with the table and the skills, the functions that fill the Tasks, and the rules of the First mate's commands (`firstmate.go`).
 - `.beforecode/skills/firstmate/SKILL.md`, the built-in copy and the repository's.
-- New `docs/adr/0051-…`, notes in ADR 0003 and 0044, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Role**).
+- New `docs/adr/0051-…`, notes in ADR 0003, 0042 and 0044, `docs/design.md`, `docs/guide.md`, `CONTEXT.md` (**Role**).
 
 ## Out of scope
 
 - The developer's settings, hooks, plugins and `CLAUDE.md` stay in force, except for the effort.
-- More commands for the First mate, and any change to the shell gate.
+- Work of the First mate through a session of its own (a crewmate), which has its own issue.
+- Any change to what the shell gate refuses.
 - Switches in the Desktop app, and a setting of one developer that the repository does not see.
 - The model of each role, and removing tools of a role.
 - This repository's own config stays at version 11.
@@ -88,14 +94,15 @@ New ADR 0051 holds the table, the measurements and the reasons.
 
 - T-1: Add `Effort` to `agent.Task`, pass `--effort` and `--strict-mcp-config`, and give every role its tools and effort from one table. Tests first.
 - T-2: Add config version 12 with `roles` (`effort`, `skills`, `tools`, `mcp`) and use `effort`, `tools` and `mcp` in every role. Let `bfc doctor` check them. Tests first.
-- T-3: List the skills of a role in its prompt, with `off`, `project`, `all` and names, let `bfc doctor` name them, and teach the `firstmate` skill how a new skill comes to be. Tests first.
-- T-4: Write ADR 0051 and update the docs. Do the real runs of AC-5, AC-6 and AC-11 and open the pull request with `Closes #302`.
+- T-3: Give the First mate its reading commands and the key `commands`, hold it to the fixed denials, and say so in the `firstmate` skill. Tests first.
+- T-4: List the skills of a role in its prompt, with `off`, `project`, `all` and names, let `bfc doctor` name them, and teach the `firstmate` skill how a new skill comes to be. Tests first.
+- T-5: Write ADR 0051 and update the docs. Do the real runs of AC-5, AC-6, AC-11 and AC-13 and open the pull request with `Closes #302`.
 
 ## Acceptance criteria
 
 - AC-1: Without a `roles` section, the command line of every role has `--strict-mcp-config` and its tools and effort of the table, also when it resumes a session. `TestAgentPresetsCommandLine` checks each role.
 - AC-2: A test fails when a role of the usage log has no entry in the table.
-- AC-3: Without a `roles` section, the permission mode, the model and `AllowedTools` of every role are the same as before.
+- AC-3: Without a `roles` section, the permission mode, the model and `AllowedTools` of every role are the same as before, except for the reading commands of the First mate.
 - AC-4: The hooks that `bfc setup claude` writes still run in every role.
 - AC-5: In this repository the first request of the First mate and of a Task has at most 17,000 tokens. The pull request has the numbers of every role before and after.
 - AC-6: A real run of one Task, its Change review and two turns of the First mate ends with a completed Task and a passing review. The pull request compares `bfc usage` with the run of #311 ($0.2111, $0.1171 and $0.2355). The First mate costs at most half.
@@ -104,3 +111,6 @@ New ADR 0051 holds the table, the measurements and the reasons.
 - AC-9: With `skills: off` the prompt has no list, and the Skill tool is not offered. With `all` the Skill tool is offered and allowed.
 - AC-10: `bfc doctor` names the skills of each role that has some, and warns about a missing skill or server and about a broken `SKILL.md`. A session starts without what is missing.
 - AC-11: In a real run, the developer asks the First mate to learn a procedure; it writes a plan for `.agents/skills/<name>/SKILL.md`, the runner implements it, and after the merge the First mate follows the skill in its next turn. With `skills: off` it does not.
+- AC-12: Without a `roles` section, the First mate can run each reading command of the Approach, alone and joined with `|`, `&&` or `;`. Every other command, a redirection to a file and a substitution are refused with the commands it may run. `commands: [go test]` adds `go test ./...` and not `go vet`; `commands: all` lets it run what a Task may. A force push, a push to the default branch and a write to `refs/beforecode/` are refused in all three cases. The key is an error for another role.
+- AC-13: In a real run in a repository on GitHub, the First mate answers what failed in the last CI run and what a plan cost, without a plan and without editing a file.
+- AC-14: A turn that a message of the developer started runs at the effort of the role; a wake runs at low.
