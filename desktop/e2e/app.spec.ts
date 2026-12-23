@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { expect, test, type ElectronApplication } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { callNames, type Bridge } from "../src/shared/api";
 import { git, goBuild, newProject, plainEnvironment, planMD, runBfc } from "../test/repository";
 import { configDir, removeDirs, start, tempDir } from "./start";
@@ -52,7 +52,7 @@ test("the window has the typed calls and nothing of Node or Electron", async () 
   const started = await start(tempDir(), bfc);
   app = started.app;
   const { page } = started;
-  await expect(page.getByText("Open a clone of a repository to see its plans.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Open a repository to begin" })).toBeVisible();
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents as unknown as { getLastWebPreferences(): Record<string, unknown> };
     const { contextIsolation, sandbox, nodeIntegration } = contents.getLastWebPreferences();
@@ -112,15 +112,18 @@ test("reviews a plan in the repository chosen in the old app", async () => {
   const { page } = started;
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
-  // The repository and the hidden Tasks pane are those of the settings.
-  await expect(page.getByText(ana)).toBeVisible();
-  const rail = page.getByRole("button", { name: /^Show the Tasks pane/ });
-  await expect(rail).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^Ready for you/ })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText(/^synced/);
+  // The repository is that of the settings; the menu names its folder.
+  const list = page.getByRole("navigation", { name: "Plans" });
+  await expect(list.getByRole("region", { name: "Waits for you" }).getByRole("button", { name: "Payments" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message to the First mate" })).toBeVisible();
+  await page.getByRole("button", { name: "Ana", exact: true }).click();
+  const menu = page.getByRole("group", { name: "Repository" });
+  await expect(menu.getByText(ana)).toBeVisible();
+  await expect(menu.getByRole("status")).toHaveText(/^synced/i);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
 
-  await page.getByRole("button", { name: "Plans" }).click();
-  await page.getByRole("cell", { name: "Payments" }).click();
+  await list.getByRole("button", { name: "Payments" }).click();
   const article = page.locator("article");
   await expect(article.getByRole("heading", { name: "Context" })).toBeVisible();
   // Nothing of the plan runs; raw HTML is text.
@@ -160,13 +163,13 @@ test("reviews a plan in the repository chosen in the old app", async () => {
   await discussion.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(discussion.getByRole("alert")).toHaveText(refusal);
 
-  // The author submits the draft; the choice of the pane is kept.
+  // The author submits the draft, which then waits for somebody else.
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByText("0 of 1 approvals")).toBeVisible();
-  await page.getByRole("button", { name: "Back to the plans" }).click();
-  await rail.click();
-  await expect(page.getByRole("complementary", { name: "Tasks" })).toBeVisible();
-  await expect.poll(() => JSON.parse(readFileSync(settings, "utf8")) as unknown).toEqual({ repository: ana });
+  await expect(list.getByRole("region", { name: "Waits for others" }).getByRole("button", { name: "Payments" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to the First mate" }).click();
+  await expect(list.getByRole("button", { name: "First mate" })).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => JSON.parse(readFileSync(settings, "utf8")) as unknown).toEqual({ repository: ana, repositories: [ana] });
   expect(problems).toEqual([]);
 
   // Closing at once after a write loses neither the write nor its sync.
@@ -180,6 +183,76 @@ test("reviews a plan in the repository chosen in the old app", async () => {
 
   const recorded = JSON.parse(readFileSync(join(configDir(home), "bfc", "desktop.json"), "utf8")) as { bfc: string[] };
   expect(recorded.bfc).toEqual([bfc]);
+});
+
+/** wide are the elements that are wider than their box, so that a part of them is cut off or scrolls sideways. */
+const wide = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((el) => {
+        const { display, textOverflow } = getComputedStyle(el);
+        return el.scrollWidth > el.clientWidth + 1 && display !== "inline" && textOverflow !== "ellipsis" && !el.classList.contains("sr-only");
+      })
+      .map((el) => `${el.tagName} ${el.className}: ${el.scrollWidth} in ${el.clientWidth}`),
+  );
+
+// Plan bfc-5gmf AC-6, AC-10, AC-14, AC-15: what jsdom cannot show, because it
+// lays nothing out and runs no bfc.
+test("reads a long conversation and follows a claim, at 900 pixels and from the keyboard", async () => {
+  test.setTimeout(120_000);
+  const [home, parent] = [tempDir(), tempDir()];
+  const { ana, short } = await newProject(bfc, parent);
+  const config = join(ana, ".beforecode", "config.yaml");
+  writeFileSync(config, readFileSync(config, "utf8").replace(/required_approvals: \d+/, "required_approvals: 0"));
+  await runBfc(bfc, ana, ["submit", short]);
+  await runBfc(bfc, ana, ["approve", short]);
+  const log = join(ana, ".git", "beforecode", "firstmate");
+  mkdirSync(log, { recursive: true });
+  const turn = (_: unknown, i: number) => ({ at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), message: `Message ${i + 1}.`, reply: `Reply ${i + 1}. ${"It goes on. ".repeat((i % 9) * 8)}`, events: [] });
+  writeFileSync(join(log, "log.jsonl"), Array.from({ length: 500 }, turn).map((t) => JSON.stringify(t) + "\n").join(""));
+  mkdirSync(join(configDir(home), "BeforeCode"), { recursive: true });
+  writeFileSync(join(configDir(home), "BeforeCode", "settings.json"), JSON.stringify({ repository: ana }));
+  // No turn of a First mate starts here: a wake has nothing to continue.
+  const started = await start(home, bfc);
+  app = started.app;
+  const { page } = started;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 640));
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+
+  // AC-6: at its end, 50 drawn, and earlier ones come above what one reads.
+  const turns = page.getByRole("log").getByRole("article");
+  await expect(turns).toHaveCount(50);
+  await expect(page.getByText("Message 500.")).toBeInViewport();
+  expect(await wide(page)).toEqual([]);
+  const earlier = page.getByRole("button", { name: "Show earlier messages" });
+  await earlier.scrollIntoViewIfNeeded();
+  const first = page.getByText("Message 451.");
+  const before = (await first.boundingBox())!.y;
+  await earlier.click();
+  await expect(turns).toHaveCount(100);
+  expect(Math.abs((await first.boundingBox())!.y - before)).toBeLessThan(2);
+
+  // AC-7, AC-14: the search from the keyboard alone, with a visible focus.
+  await page.getByRole("searchbox", { name: "Find a plan" }).focus();
+  await page.keyboard.type("paym");
+  await page.keyboard.press("Tab");
+  const row = page.getByRole("button", { name: /^Payments/ });
+  await expect(row).toBeFocused();
+  expect(await row.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
+
+  // AC-10: a claim made in a terminal shows within 10 seconds.
+  const tasks = page.getByRole("list", { name: "Tasks" });
+  await expect(page.getByRole("group", { name: "Plan phase" }).getByRole("button", { name: `Copy bfc run ${short} --background` })).toBeVisible();
+  await expect(tasks).toContainText("T-1: Add the client.Open");
+  expect(await wide(page)).toEqual([]);
+  await page.bringToFront();
+  await runBfc(bfc, ana, ["claim", short, "T-1"]);
+  await expect(tasks).toContainText("Working · you", { timeout: 10_000 });
+  // AC-14: nothing moves with reduced motion.
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
 });
 
 const alive = (pid: number) => {

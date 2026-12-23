@@ -202,7 +202,7 @@ export interface InboxWork {
   alone: boolean;
 }
 
-/** Work is what bfc work --json says of all plans, for the Tasks pane. */
+/** Work is what bfc work --json says of all plans. */
 export interface Work {
   repository: string;
   /**

@@ -76,6 +76,56 @@ describe("the list", () => {
   });
 });
 
+// What the window did with the Tasks pane beside an open plan (#294).
+describe("an open plan", () => {
+  const typed = () => screen.queryAllByDisplayValue("for Imports");
+
+  it("is left when another one opens: its turn of Claude stops and nothing typed stays", async () => {
+    await showApp();
+    await click(plan("Imports"));
+    await fireEvent.input(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "for Imports" } });
+    await emit("turn", { plan: "bfc-bbbb", question: "01Q", kind: "started", text: "", error: "" });
+    expect(screen.getAllByTitle(/Claude is answering/).length).toBeGreaterThan(0);
+    // The same plan again keeps what is typed.
+    await click(plan("Imports"));
+    await settle();
+    expect(typed()).toHaveLength(1);
+    expect(calls.StopAnswer).not.toHaveBeenCalled();
+    await click(plan(/^Exports/));
+    await screen.findByRole("heading", { name: "Exports" });
+    expect(calls.StopAnswer).toHaveBeenCalledWith("bfc-bbbb");
+    expect([typed().length, screen.queryAllByTitle(/Claude is answering/).length]).toEqual([0, 0]);
+  });
+
+  it("stays the one opened last when an older read ends later", async () => {
+    await showApp();
+    await click(plan("Imports"));
+    let late = (_: unknown) => {};
+    calls.Plan.mockImplementationOnce(() => new Promise((r) => (late = r)));
+    await emit("sync", synced({ changed: true }));
+    await settle();
+    expect(calls.Plan).toHaveBeenCalledTimes(2);
+    await click(plan(/^Exports/));
+    await screen.findByRole("heading", { name: "Exports" });
+    late({ ...bfc.plans[1], refs: [], messages: [] });
+    await settle();
+    expect(screen.getByRole("heading", { name: "Exports" })).toBeTruthy();
+  });
+
+  it("stays with bfc's reason alone above it when a reload fails, until one works", async () => {
+    await showApp();
+    await click(plan("Imports"));
+    calls.Inbox.mockRejectedValueOnce(new Error("no plans ref"));
+    await emit("sync", synced({ changed: true }));
+    expect((await screen.findByRole("alert")).textContent).toBe("no plans ref");
+    expect(screen.getByRole("heading", { name: "Imports" })).toBeTruthy();
+    expect(listed()).toHaveLength(2);
+    await emit("sync", synced({ changed: true }));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 // AC-7
 describe("the search", () => {
   it("finds a plan done long ago and opens it from the keyboard", async () => {
@@ -171,6 +221,17 @@ describe("the menu of the repository", () => {
     // Reading goes on.
     await click(plan("Imports"));
     expect(await screen.findByRole("heading", { name: "Imports" })).toBeTruthy();
+  });
+
+  it("says when nobody else works on the plans", async () => {
+    bfc.inbox = { work: { alone: true } };
+    await showApp();
+    await click(button());
+    expect(within(menu()!).getByText("Working alone")).toBeTruthy();
+    bfc.inbox = {};
+    await emit("sync", synced({ changed: true }));
+    await settle();
+    expect(within(menu()!).queryByText("Working alone")).toBeNull();
   });
 
   // AC-14

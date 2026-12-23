@@ -29,6 +29,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The sessions `bfc` starts (marked `BFC_RUN`) run their shell commands through the shell gate, which refuses fixed denials (force push, push to the default branch, writes to `refs/beforecode/` outside `bfc`, Gates, paths outside the worktree) and the table of ADR 0042, except what `gate.allow` lists, and asks no model. A developer's own Claude Code session keeps its permission settings (ADR 0042).
 - A Blocked Task is retried on a stronger model only by a person's press, at most two steps up the `claude.models` list in the config, never by the runner (ADR 0041).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
+- The Desktop app opens on the conversation with the First mate, with each plan once in the list at the left, and no Inbox screen. One color means that something waits for the developer or failed (ADR 0054).
 - The developer talks to one agent, the First mate, in the Desktop app: each message is one turn of `bfc firstmate` on one kept Claude Code session per clone, which runs only `bfc`, reading and configured commands (ADR 0051), and reads code with Read, Grep and Glob. It starts the runner once a plan its developer authors is approved. It takes a Gate only when a message of its developer asks for it (ADR 0049). The Desktop app offers only submit and approve as Gates (ADR 0027, 0033, 0044).
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
 - Apache-2.0 (`docs/design.md` §2).
@@ -61,7 +62,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
 | The package layout or a new package | `docs/design.md` §6 |
-| The Desktop app | `desktop/README.md`, `docs/adr/0027-desktop-review-app.md`, `docs/adr/0044-the-first-mate.md` |
+| The Desktop app | `desktop/README.md`, `docs/adr/0027-desktop-review-app.md`, `docs/adr/0044-the-first-mate.md`, `docs/adr/0054-the-conversation-is-the-start-screen.md` |
 | Contribution workflow | `CONTRIBUTING.md` |
 | Issues, triage labels or domain docs | `docs/agents/` |
 

@@ -64,6 +64,8 @@ interface Props {
   /** What goes on with the plan, from bfc work; null when bfc does not say. */
   work?: WorkPlan | null;
   now?: Date;
+  /** What the last Handoff of each Paused Task says, by its ID. */
+  notes?: Record<string, string>;
   onCopy?: (text: string) => Promise<void>;
 }
 
@@ -84,6 +86,7 @@ export function PlanView({
   onSubmit = ok,
   work = null,
   now = new Date(),
+  notes = {},
   onCopy = ok,
 }: Props) {
   const { messages, refs } = plan;
@@ -213,6 +216,7 @@ export function PlanView({
               {plan.approvals} of {plan.required_approvals} approvals
             </span>
           )}
+          {plan.labels.length > 0 && <span>{plan.labels.join(", ")}</span>}
           <Copy text={plan.short_id} label={`Copy ${plan.short_id}`} onCopy={onCopy} className={quiet}>
             {plan.short_id}
           </Copy>
@@ -230,7 +234,7 @@ export function PlanView({
         </aside>
         <div className="col-start-1 row-span-2 row-start-1 flex min-h-0 min-w-0 flex-col min-[1400px]:col-start-2 min-[1400px]:row-span-1">
           <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={scrolled}>
-            {work && work.tasks.length > 0 && (work.phase || work.state === "done") && <TaskList plan={work} viewer={plan.viewer} now={now} />}
+            {work && work.tasks.length > 0 && (work.phase || work.state === "done") && <TaskList plan={work} viewer={plan.viewer} now={now} notes={notes} />}
             <article ref={article} className="relative mx-auto max-w-3xl px-7 pt-1 pb-12 text-base" onClick={click} onMouseUp={mouseUp}>
               <div className="markdown" dangerouslySetInnerHTML={html} />
               {selection && (

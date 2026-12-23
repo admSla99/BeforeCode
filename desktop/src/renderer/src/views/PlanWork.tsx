@@ -62,14 +62,15 @@ function StateMark({ mark }: { mark: Mark }) {
   );
 }
 
-/** TaskList has the Tasks of a plan that is worked on or done, and the steps after them, each with its state, holder and since when. */
-export function TaskList({ plan, viewer, now }: { plan: WorkPlan; viewer: Person; now: Date }) {
-  const row = (key: string, mark: Mark, title: string, words: string) => (
+/** TaskList has the Tasks of a plan that is worked on or done, and the steps after them, each with its state, holder and since when; notes are what the last Handoff of a Paused Task says, by its ID. */
+export function TaskList({ plan, viewer, now, notes }: { plan: WorkPlan; viewer: Person; now: Date; notes: Record<string, string> }) {
+  const row = (key: string, mark: Mark, title: string, words: string, note = "") => (
     <li key={key} className="flex gap-2.5 border-t py-2 first:border-t-0">
       <StateMark mark={mark} />
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span className={cn("block", mark === "done" && "text-muted-foreground")}>{title}</span>
         <span className={cn("block text-xs", mark === "failed" ? "text-warning" : "text-muted-foreground")}>{words}</span>
+        {note && <span className="block text-xs text-muted-foreground">{note}</span>}
       </span>
     </li>
   );
@@ -79,7 +80,7 @@ export function TaskList({ plan, viewer, now }: { plan: WorkPlan; viewer: Person
         Tasks <span className="font-normal text-muted-foreground">{completed(plan)}</span>
       </summary>
       <ul aria-label="Tasks" className="mt-1.5">
-        {plan.tasks.map((t) => row(t.id, marks[t.state] ?? "waits", `${t.id}: ${t.text.split("\n")[0]}`, taskWords(t, viewer, now)))}
+        {plan.tasks.map((t) => row(t.id, marks[t.state] ?? "waits", `${t.id}: ${t.text.split("\n")[0]}`, taskWords(t, viewer, now), t.state === "paused" ? notes[t.id] : ""))}
         {plan.steps.map((s) => row(s.step, marks[s.state] ?? "waits", stepTitle(s), stepWords(s)))}
       </ul>
     </details>

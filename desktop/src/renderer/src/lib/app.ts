@@ -7,8 +7,6 @@ import { errorText } from "./action";
 import { applyTurn, type Turn } from "./claude";
 import { applyFirstmate, type Exchange } from "./firstmate";
 
-export type Tab = "inbox" | "plans" | "conversation";
-
 export interface State {
   status: BfcStatus | null;
   repository: string;
@@ -16,7 +14,6 @@ export interface State {
   repositories: string[];
   plans: Plan[] | null;
   inbox: InboxData | null;
-  tab: Tab;
   exchanges: Exchange[];
   /** The turns of the log, and why it could not be read. */
   conversation: FirstmateTurn[];
@@ -29,31 +26,13 @@ export interface State {
   current: PlanDetail | null;
   /** The turn of Claude on it. */
   turn: Turn | null;
-  /** The drafts submitted from the Inbox in this window (#265). */
-  submitted: string[];
   lastSync: SyncResult | null;
   now: Date;
   work: Work | null;
   workError: string;
   /** Where an update of the app is. */
   update: UpdateState | null;
-  /**
-   * Why a plan did not open while another one is open: it shows in the Tasks
-   * pane, because the open plan stays.
-   */
-  openError: string;
-  /** The kept choice of the Tasks pane, and whether it is open over a plan. */
-  paneOpen: boolean;
-  paneOver: boolean;
-  width: number;
 }
-
-/**
- * narrow says whether the Tasks pane beside the open plan would squeeze the
- * document: there it starts as the rail and opens over the content, which
- * leaves the kept choice alone (#294).
- */
-export const narrow = (s: State): boolean => s.current !== null && s.width < 1400;
 
 interface Backend {
   service: Calls;
@@ -72,7 +51,7 @@ export class AppStore {
   private opening = 0;
   private state: State;
 
-  constructor({ service, on, updates }: Backend, width: number) {
+  constructor({ service, on, updates }: Backend) {
     this.service = service;
     this.on = on;
     this.updates = updates;
@@ -82,7 +61,6 @@ export class AppStore {
       repositories: [],
       plans: null,
       inbox: null,
-      tab: "inbox",
       exchanges: [],
       conversation: [],
       logError: "",
@@ -91,16 +69,11 @@ export class AppStore {
       ready: false,
       current: null,
       turn: null,
-      submitted: [],
       lastSync: null,
       now: new Date(),
       work: null,
       workError: "",
       update: null,
-      openError: "",
-      paneOpen: true,
-      paneOver: false,
-      width,
     };
   }
 
@@ -112,11 +85,7 @@ export class AppStore {
   };
 
   private set(change: Partial<State>): void {
-    const before = this.state;
-    const next = { ...before, ...change };
-    // Another plan or another width of the window closes the pane over it.
-    if (next.current?.short_id !== before.current?.short_id || narrow(next) !== narrow(before)) next.paneOver = false;
-    this.state = next;
+    this.state = { ...this.state, ...change };
     for (const listener of this.listeners) listener();
   }
 
@@ -169,7 +138,6 @@ export class AppStore {
 
   private async openLast(): Promise<void> {
     try {
-      this.set({ paneOpen: await this.service.TasksPaneOpen() });
       const status = await this.service.Bfc();
       this.set({ status });
       this.set({ repositories: await this.service.Repositories() });
@@ -185,21 +153,6 @@ export class AppStore {
     void this.service.SetFocused(focused);
   }
 
-  setWidth(width: number): void {
-    this.set({ width });
-  }
-
-  showPane(open: boolean): void {
-    if (narrow(this.state)) return this.set({ paneOver: open });
-    this.set({ paneOpen: open });
-    void this.service.SetTasksPaneOpen(open);
-  }
-
-  /** closeOver closes the Tasks pane that is open over a plan. */
-  closeOver(): void {
-    if (this.state.paneOver) this.set({ paneOver: false });
-  }
-
   /** showWork takes an answer of bfc work unless a newer one is shown. */
   private showWork(work: Work): void {
     const { repository, work: shown } = this.state;
@@ -207,7 +160,7 @@ export class AppStore {
     this.set({ work, workError: "" });
   }
 
-  /** loadWork reads on its own: it may ask GitHub, and a failure shows in the pane and stops nothing else. */
+  /** loadWork reads on its own: it may ask GitHub, and a failure shows in the list and stops nothing else. */
   private async loadWork(): Promise<void> {
     const dir = this.state.repository;
     try {
@@ -260,12 +213,9 @@ export class AppStore {
       inbox: null,
       work: null,
       workError: "",
-      openError: "",
       exchanges: [],
       conversation: [],
       logError: "",
-      submitted: [],
-      tab: "inbox",
       error: "",
       loading: true,
     });
@@ -297,11 +247,6 @@ export class AppStore {
     await this.service.SyncNow(this.state.repository);
   };
 
-  async show(tab: Tab): Promise<void> {
-    this.set({ tab });
-    if (tab === "conversation") await this.loadConversation();
-  }
-
   private async loadConversation(): Promise<void> {
     const { repository } = this.state;
     const same = () => this.state.repository === repository;
@@ -315,22 +260,22 @@ export class AppStore {
 
   async openPlan(id: string): Promise<void> {
     const mine = ++this.opening;
-    this.set({ error: "", openError: "" });
+    this.set({ error: "" });
     try {
       const next = await this.service.Plan(this.state.repository, id);
       if (mine !== this.opening) return;
-      // The Tasks pane opens a plan from another one: that one is left as by
-      // going back, and its view is made anew for the next.
+      // The list opens a plan from another one: that one is left as by going
+      // back, and its view is made anew for the next.
       if (this.state.current?.short_id !== id) await this.leave();
       if (mine === this.opening) this.set({ current: next });
     } catch (e) {
-      if (mine === this.opening) this.set(this.state.current ? { openError: errorText(e) } : { error: errorText(e) });
+      if (mine === this.opening) this.set({ error: errorText(e) });
     }
   }
 
   async back(): Promise<void> {
     this.opening++;
-    this.set({ openError: "" });
+    this.set({ error: "" });
     await this.leave();
     this.set({ current: null });
   }
@@ -381,24 +326,13 @@ export class AppStore {
     if (current) await this.thenReload(() => this.service.Submit(repository, current.short_id));
   };
 
-  readonly firstmate = {
-    onSend: async (text: string) => {
-      await this.service.SendToFirstmate(this.state.repository, text);
-    },
-    onStop: () => this.service.StopFirstmate(),
-  };
-
-  /** decide is how the Inbox decides its own items (#265); the service wakes the First mate after each. */
+  /** decide records what the developer decides on a card; the service wakes the First mate after each. */
   readonly decide = {
     answer: (id: string, body: string) => this.thenReload(() => this.service.AnswerQuestion(this.state.repository, id, body)),
     skip: (id: string) => this.thenReload(() => this.service.SkipQuestion(this.state.repository, id)),
-    submit: (id: string) =>
-      this.thenReload(async () => {
-        await this.service.Submit(this.state.repository, id);
-        this.set({ submitted: [...this.state.submitted, id] });
-      }),
-    approve: (id: string) => this.thenReload(() => this.service.Approve(this.state.repository, id, "")),
   };
+
+  readonly stopFirstmate = () => this.service.StopFirstmate();
 
   /** talk sends a message to the First mate, exactly as typed, and shows the conversation. */
   readonly talk = async (text: string) => {

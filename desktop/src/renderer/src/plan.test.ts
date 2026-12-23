@@ -55,6 +55,21 @@ describe("the plan's page", () => {
     expect(colored.map((li) => li.querySelector(".block")!.textContent)).toEqual(["Change review · round 2"]);
   });
 
+  // The Inbox had this note in its Paused section.
+  it("shows what the last Handoff of a Paused Task says", async () => {
+    const paused = (short_id: string, note: string) => ({ short_id, task: { id: "T-1", state: "paused" }, note });
+    bfc.inbox = { work: { paused: [paused("bfc-bbbb", "Another plan."), paused("bfc-aaaa", "Client ready.")] } };
+    await open({ phase: phase("T-1 is Paused."), tasks: [{ ...tasks[0], state: "paused" }] });
+    expect(rows()).toEqual(["T-1: Write the file. | Paused · Ben (claude-code) · 3 h | Client ready."]);
+  });
+
+  it("shows the labels, and an author without a name by their email", async () => {
+    bfc.detail = { labels: ["desktop", "export"], author: { name: "", email: "cy@example.com" } };
+    await open({});
+    expect(screen.getByText("desktop, export")).toBeTruthy();
+    expect(screen.getByText("by cy@example.com")).toBeTruthy();
+  });
+
   it("follows a claim made in a terminal", async () => {
     await open({ phase: phase("Goes on."), tasks: [{ ...tasks[2], waits_for: [] }] });
     expect(rows()).toEqual(["T-3: Add the button. | Open"]);

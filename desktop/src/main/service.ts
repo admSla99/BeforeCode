@@ -101,14 +101,6 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     return repositories;
   }
 
-  async TasksPaneOpen(): Promise<boolean> {
-    return !readSettings(this.options.settings).tasks_pane_hidden;
-  }
-
-  async SetTasksPaneOpen(open: boolean): Promise<void> {
-    changeSettings(this.options.settings, { tasks_pane_hidden: !open });
-  }
-
   /**
    * OpenRepository starts syncing dir: at once, then on the timer while the
    * window is focused. Beside it, it looks for changes of the work in the

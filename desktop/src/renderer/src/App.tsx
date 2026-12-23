@@ -17,7 +17,7 @@ import { UpdateBar } from "@/views/UpdateBar";
 
 /** App is the window: the plans at the left, the conversation with the First mate or an open plan beside them. */
 export function App() {
-  const [app] = useState(() => new AppStore({ service: Service, on, updates: window.updates }, window.innerWidth));
+  const [app] = useState(() => new AppStore({ service: Service, on, updates: window.updates }));
   const s = useSyncExternalStore(app.subscribe, app.getState);
 
   useEffect(() => {
@@ -64,10 +64,9 @@ export function App() {
         </Start>
       );
     }
-    const problem = s.openError || s.error;
     return (
       <>
-        {problem && <ErrorMessage message={problem} className="m-3 mb-0" />}
+        {s.error && <ErrorMessage message={s.error} className="m-3 mb-0" />}
         {s.current ? (
           <div className="min-h-0 flex-1">
             <PlanView
@@ -83,6 +82,7 @@ export function App() {
               onSubmit={app.submit}
               work={s.work?.plans.find((p) => p.short_id === s.current?.short_id)}
               now={s.now}
+              notes={Object.fromEntries((s.inbox?.work.paused ?? []).filter((p) => p.short_id === s.current?.short_id).map((p) => [p.task.id, p.note]))}
               onCopy={app.copyText}
             />
           </div>
@@ -102,7 +102,7 @@ export function App() {
           working={working(s.exchanges)}
           waiting={s.exchanges.filter((x) => x.status === "queued").length}
           onSend={app.talk}
-          onStop={app.firstmate.onStop}
+          onStop={app.stopFirstmate}
           first={!s.current && !items.length && !cards.count}
         />
       </>
@@ -139,7 +139,7 @@ export function App() {
         error={s.workError}
         onHome={() => void app.back()}
         onOpen={openPlan}
-        top={<RepositoryMenu repository={s.repository} repositories={s.repositories} status={s.status} lastSync={s.lastSync} now={s.now} onReopen={app.reopen} onChoose={app.choose} onSync={app.refresh} />}
+        top={<RepositoryMenu repository={s.repository} repositories={s.repositories} status={s.status} alone={s.inbox?.work.alone ?? false} lastSync={s.lastSync} now={s.now} onReopen={app.reopen} onChoose={app.choose} onSync={app.refresh} />}
         bottom={update}
       />
       <main className="flex min-w-0 flex-1 flex-col">{page()}</main>

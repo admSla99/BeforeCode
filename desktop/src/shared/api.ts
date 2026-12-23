@@ -23,8 +23,6 @@ export interface Calls {
   Repositories(): Promise<string[]>;
   /** Puts an opened repository first among them and returns them. */
   RememberRepository(dir: string): Promise<string[]>;
-  TasksPaneOpen(): Promise<boolean>;
-  SetTasksPaneOpen(open: boolean): Promise<void>;
   OpenRepository(dir: string): Promise<void>;
   SetFocused(focused: boolean): Promise<void>;
   SyncNow(dir: string): Promise<SyncResult>;
@@ -67,8 +65,6 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   ChooseRepository: [],
   Repositories: [],
   RememberRepository: ["string"],
-  TasksPaneOpen: [],
-  SetTasksPaneOpen: ["boolean"],
   OpenRepository: ["string"],
   SetFocused: ["boolean"],
   SyncNow: ["string"],

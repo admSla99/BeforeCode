@@ -94,24 +94,11 @@ describe("the settings", () => {
     expect(await restarted.LastRepository()).toBe("C:/work/shop");
   });
 
-  it("keep the choice of the Tasks pane beside the repository", async () => {
-    const settings = join(tempDir(), "BeforeCode", "settings.json");
-    expect(await start(settings, "").TasksPaneOpen()).toBe(true);
-    await start(settings, "").SetTasksPaneOpen(false);
-    expect(await start(settings, "").TasksPaneOpen()).toBe(false);
-    await start(settings, "C:/work/shop").ChooseRepository();
-    expect(await start(settings, "").TasksPaneOpen()).toBe(false);
-    await start(settings, "").SetTasksPaneOpen(true);
-    expect(await start(settings, "").TasksPaneOpen()).toBe(true);
-    expect(await start(settings, "").LastRepository()).toBe("C:/work/shop");
-  });
-
   it("reads what the old app wrote", async () => {
     const dir = tempDir();
     write(dir, { "settings.json": '{\n  "repository": "C:\\\\work\\\\shop",\n  "tasks_pane_hidden": true\n}' });
     const s = start(join(dir, "settings.json"), "");
     expect(await s.LastRepository()).toBe("C:\\work\\shop");
-    expect(await s.TasksPaneOpen()).toBe(false);
   });
 
   // Plan bfc-5gmf AC-8: the last 5 repositories, newest first.
