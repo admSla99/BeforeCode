@@ -2,6 +2,7 @@
 // it; the calls and events of the main process come in as a Backend.
 import type { Bridge, Calls } from "@shared/api";
 import type { BfcStatus, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
+import type { UpdateBridge, UpdateState } from "@shared/update";
 import { errorText } from "./action";
 import { applyTurn, type Turn } from "./claude";
 import { applyFirstmate, type Exchange } from "./firstmate";
@@ -28,6 +29,8 @@ export interface State {
   now: Date;
   work: Work | null;
   workError: string;
+  /** Where an update of the app is. */
+  update: UpdateState | null;
   /**
    * Why a plan did not open while another one is open: it shows in the Tasks
    * pane, because the open plan stays.
@@ -49,20 +52,24 @@ export const narrow = (s: State): boolean => s.current !== null && s.width < 140
 interface Backend {
   service: Calls;
   on: Bridge["on"];
+  /** Without it the window says nothing about updates. */
+  updates?: UpdateBridge;
 }
 
 /** AppStore holds the state; useSyncExternalStore reads it. */
 export class AppStore {
   private readonly service: Calls;
   private readonly on: Bridge["on"];
+  private readonly updates?: UpdateBridge;
   private readonly listeners = new Set<() => void>();
   /** Numbers the clicks that open or leave a plan: only the last one counts. */
   private opening = 0;
   private state: State;
 
-  constructor({ service, on }: Backend, width: number) {
+  constructor({ service, on, updates }: Backend, width: number) {
     this.service = service;
     this.on = on;
+    this.updates = updates;
     this.state = {
       status: null,
       repository: "",
@@ -80,6 +87,7 @@ export class AppStore {
       now: new Date(),
       work: null,
       workError: "",
+      update: null,
       openError: "",
       paneOpen: true,
       paneOver: false,
@@ -128,12 +136,27 @@ export class AppStore {
       }),
     ];
     const clock = setInterval(() => this.set({ now: new Date() }), 5000);
+    if (this.updates) ends.push(this.followUpdate(this.updates));
     void this.openLast();
     return () => {
       clearInterval(clock);
       ends.forEach((end) => end());
     };
   }
+
+  /**
+   * followUpdate shows where an update of the app is. It reads what was known
+   * before the window listened; a state told meanwhile is newer. The result
+   * ends it.
+   */
+  private followUpdate(updates: UpdateBridge): () => void {
+    const end = updates.on((update) => this.set({ update }));
+    void updates.Update().then((update) => this.state.update ?? this.set({ update }));
+    return end;
+  }
+
+  readonly installUpdate = () => void this.updates?.InstallUpdate();
+  readonly restartToUpdate = () => void this.updates?.RestartToUpdate();
 
   private async openLast(): Promise<void> {
     try {

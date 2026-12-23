@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { callNames, type Answer, type Calls } from "@shared/api";
 import { BfcError } from "./bfc";
-import { handleCalls } from "./ipc";
+import { handleCalls, handleUpdates } from "./ipc";
+import type { UpdateCalls } from "@shared/update";
 
 function handled(service: Partial<Record<keyof Calls, unknown>>) {
   const handlers = new Map<string, (event: string, ...args: unknown[]) => Promise<Answer<unknown>>>();
@@ -46,4 +47,19 @@ it("runs nothing for another sender", async () => {
   const { handlers } = handled({ Plans });
   expect(await handlers.get("call:Plans")!("elsewhere", "repo")).toEqual({ ok: false, error: "this page may not call the app" });
   expect(Plans).not.toHaveBeenCalled();
+});
+
+// Plan bfc-efwv T-2: the calls of window.updates are the app's own page's too.
+it("answers the calls of updates only to the app's page, without arguments", async () => {
+  const handlers = new Map<string, (event: string, ...args: unknown[]) => Promise<unknown>>();
+  const install = vi.fn(async () => {});
+  const updates = { Update: async () => ({}), InstallUpdate: install, RestartToUpdate: async () => {} } as unknown as UpdateCalls;
+  handleUpdates<string>((channel, listener) => handlers.set(channel, listener), updates, (event) => event === "app");
+  expect([...handlers.keys()]).toEqual(["update:Update", "update:InstallUpdate", "update:RestartToUpdate"]);
+  const call = handlers.get("update:InstallUpdate")!;
+  await expect(call("elsewhere")).rejects.toThrow("may not call");
+  await expect(call("app", "https://example.com")).rejects.toThrow("may not call");
+  expect(install).not.toHaveBeenCalled();
+  await call("app");
+  expect(install).toHaveBeenCalledOnce();
 });

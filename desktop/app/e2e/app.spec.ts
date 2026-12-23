@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type ElectronApplication } from "@playwright/test";
 import { callNames, type Bridge } from "../src/shared/api";
@@ -239,5 +241,49 @@ test("closing the window ends the turn and leaves the runner alive", async () =>
     } catch {
       // none is left
     }
+  }
+});
+
+// Plan bfc-efwv AC-6, through Electron's own network: without a click nothing
+// is downloaded; a download with a wrong checksum is not installed, and the app
+// says so and stays usable. No installer runs here.
+test("offers an update and refuses a download with a wrong checksum", async () => {
+  const asked: string[] = [];
+  const installer = Buffer.from("not an installer");
+  const sum = Buffer.alloc(64).toString("base64");
+  const file = process.platform === "win32" ? "BeforeCode-9.0.0.exe" : "BeforeCode.AppImage";
+  const server = createServer((req, res) => {
+    const path = new URL(req.url!, "http://localhost").pathname;
+    asked.push(path);
+    if (path.endsWith(".yml")) return void res.end(`version: 9.0.0\nfiles:\n  - url: ${file}\n    sha512: ${sum}\n    size: ${installer.length}\npath: ${file}\nsha512: ${sum}\n`);
+    if (path === `/${file}`) return void res.end(installer);
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const dir = tempDir();
+    const config = join(dir, "update.yml");
+    writeFileSync(config, `provider: generic\nurl: http://127.0.0.1:${(server.address() as AddressInfo).port}\nupdaterCacheDirName: bfc-e2e\n`);
+    // Where electron-updater keeps a download, and the AppImage it would replace.
+    const appImage = join(dir, "current.AppImage");
+    writeFileSync(appImage, "the installed app");
+    const started = await start(tempDir(), bfc, { BFC_TEST_UPDATE_CONFIG: config, LOCALAPPDATA: dir, XDG_CACHE_HOME: dir, APPIMAGE: appImage });
+    app = started.app;
+    const { page } = started;
+
+    const button = page.getByRole("button", { name: "Update to 9.0.0 and restart" });
+    await expect(button).toBeVisible();
+    expect(asked).not.toContain(`/${file}`);
+    await button.click();
+    await expect(page.getByRole("alert")).toContainText("checksum mismatch");
+    expect(asked).toContain(`/${file}`);
+    await expect(page.getByRole("link", { name: "Release page" })).toBeVisible();
+    await expect(button).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Open repository…" })).toBeEnabled();
+    expect(await page.evaluate(() => Object.keys((window as unknown as { updates: object }).updates).sort())).toEqual(["InstallUpdate", "RestartToUpdate", "Update", "on"]);
+    expect(readFileSync(appImage, "utf8")).toBe("the installed app");
+  } finally {
+    server.closeAllConnections();
+    server.close();
   }
 });

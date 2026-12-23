@@ -273,6 +273,25 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     return this.bfc.json(dir, ["firstmate", "log", "--json"], decode.firstmateLog);
   }
 
+  /** RunningTurns names the turns that a restart would end; a runner goes on. */
+  RunningTurns(): string[] {
+    return [...this.firstmate.turns(), ...this.turns.plans().map((plan) => `Claude's answer on ${plan}`)];
+  }
+
+  /**
+   * StopForRestart is StopAll before an update; the result takes the work up
+   * again when the restart does not come.
+   */
+  async StopForRestart(): Promise<() => void> {
+    const dir = this.open?.dir;
+    await this.StopAll();
+    return () => {
+      this.firstmate.reopen();
+      this.turns.reopen();
+      if (dir) void this.OpenRepository(dir);
+    };
+  }
+
   /**
    * StopAll is for closing the window: it ends the loops, stops every running
    * turn, the First mate's included, and then waits for the calls of bfc that

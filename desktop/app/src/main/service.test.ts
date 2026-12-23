@@ -272,3 +272,29 @@ it("lets a write and its sync end before it closes", async () => {
   expect(sent.sync).toHaveLength(syncs);
   expect(sent.sync.at(-1)).toMatchObject({ ok: true });
 });
+
+// Plan bfc-efwv T-2: a restart for an update names the running turns, stops
+// them, and a restart that fails leaves the app working.
+it("names the running turns, stops for a restart and resumes", async () => {
+  const repo = tempDir();
+  write(repo, { "sync.json": "pull     up to date with origin\n", "firstmate.echo": "", "firstmate.hang": "", "answer.hang": "" });
+  const { service, sent } = newService();
+  await service.OpenRepository(repo);
+  await sent.syncs(1);
+  expect(service.RunningTurns()).toEqual([]);
+  await service.Answer(repo, "bfc-aaaa", "01Q");
+  await service.SendToFirstmate(repo, "Plan an export\nas CSV");
+  await service.SendToFirstmate(repo, "and then this");
+  expect(service.RunningTurns()).toEqual(['the First mate\'s turn on "Plan an export"', "1 message waiting for the First mate", "Claude's answer on bfc-aaaa"]);
+
+  const resume = await service.StopForRestart();
+  expect(service.RunningTurns()).toEqual([]);
+  await expect(service.SendToFirstmate(repo, "too late")).rejects.toThrow("closing");
+
+  remove(repo, "firstmate.hang");
+  remove(repo, "answer.hang");
+  resume();
+  await sent.syncs(2);
+  const id = await service.SendToFirstmate(repo, "again");
+  await waitFor(() => sent.firstmate.find((e) => e.kind === "answered" && e.id === id));
+});
