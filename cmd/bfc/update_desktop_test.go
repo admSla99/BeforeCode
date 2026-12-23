@@ -140,6 +140,151 @@ func TestUpdateRestoresBfcWhenTheAppFails(t *testing.T) {
 	wantFile(t, app, "app v0.1.0")
 }
 
+// releasesWithoutDesktop serves, for linux/amd64, v0.2.0 (latest) without
+// checksums-desktop.txt and v0.3.0 whose checksums-desktop.txt has no line
+// for the platform.
+func releasesWithoutDesktop(t *testing.T) *updatetest.Server {
+	t.Helper()
+	srv := updatetest.New(t, "v0.2.0",
+		updatetest.Release{Tag: "v0.2.0", GOOS: "linux", GOARCH: "amd64", Binary: []byte("bfc v0.2.0")},
+		updatetest.Release{Tag: "v0.3.0", GOOS: "linux", GOARCH: "amd64", Binary: []byte("bfc v0.3.0"), Desktop: []byte("app v0.3.0"), NoDesktopLine: true})
+	setEnv(t, "BFC_RELEASES_URL", srv.URL)
+	return srv
+}
+
+// bfc-4z9e AC-1, AC-2: a release without a Desktop download for the
+// platform updates bfc alone and says where the new app is.
+func TestUpdateWithoutADesktopDownload(t *testing.T) {
+	t.Parallel()
+	srv := releasesWithoutDesktop(t)
+	for _, tag := range []string{"v0.2.0", "v0.3.0"} {
+		exe := installed(t, "bfc v0.1.0")
+		app := withDesktop(t, exe, "app v0.1.0")
+		install := func(string, string) error { return errors.New("the app must not be replaced") }
+		out, err := bfcUpdateOn(t, "linux/amd64", "v0.1.0", exe, install, tag)
+		if err != nil {
+			t.Fatalf("%s: bfc update: %v\n%s", tag, err, out)
+		}
+		for _, w := range []string{"updated bfc v0.1.0 -> " + tag, "note: ", app + " is not updated any more", srv.URL + "/releases/tag/" + tag, "delete"} {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: output lacks %q:\n%s", tag, w, out)
+			}
+		}
+		if strings.Contains(out, "updated bfc-desktop") {
+			t.Errorf("%s: output says the app was updated:\n%s", tag, out)
+		}
+		wantFile(t, exe, "bfc "+tag)
+		wantFile(t, app, "app v0.1.0")
+		wantOnlyFiles(t, filepath.Dir(exe), "bfc", "bfc-desktop")
+	}
+}
+
+// bfc-4z9e: a roll back to a release without a Desktop download, such as
+// one from before the Desktop app, updates bfc alone too, but does not
+// send anyone there for a new app or call the installed one old.
+func TestUpdateRollsBackWithoutADesktopDownload(t *testing.T) {
+	t.Parallel()
+	releasesWithoutDesktop(t)
+	exe := installed(t, "bfc v0.4.0")
+	app := withDesktop(t, exe, "app v0.4.0")
+	out, err := bfcUpdateOn(t, "linux/amd64", "v0.4.0", exe, nil, "v0.2.0")
+	if err != nil {
+		t.Fatalf("bfc update v0.2.0: %v\n%s", err, out)
+	}
+	if want := "note: bfc v0.2.0 has no download of the Desktop app, so " + app + " is unchanged"; !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+	for _, w := range []string{"new Desktop app", "delete"} {
+		if strings.Contains(out, w) {
+			t.Errorf("output has %q:\n%s", w, out)
+		}
+	}
+	wantFile(t, exe, "bfc v0.2.0")
+	wantFile(t, app, "app v0.4.0")
+}
+
+// bfc-4z9e AC-3: a Desktop download that is there but cannot be fetched
+// or checked changes neither.
+func TestUpdateBrokenDesktopDownloadChangesNothing(t *testing.T) {
+	t.Parallel()
+	const archive = "bfc-desktop_0.2.0_linux_amd64.tar.gz"
+	for name, r := range map[string]updatetest.Release{
+		"wrong checksum":                {DesktopBadChecksum: true},
+		"listed archive missing":        {NoDesktopArchive: true},
+		"failing checksums-desktop.txt": {Failing: []string{"checksums-desktop.txt"}},
+		"failing archive":               {Failing: []string{archive}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r.Tag, r.GOOS, r.GOARCH = "v0.2.0", "linux", "amd64"
+			r.Binary, r.Desktop = []byte("bfc v0.2.0"), []byte("app v0.2.0")
+			setEnv(t, "BFC_RELEASES_URL", updatetest.New(t, "v0.2.0", r).URL)
+			exe := installed(t, "bfc v0.1.0")
+			app := withDesktop(t, exe, "app v0.1.0")
+			out, err := bfcUpdateOn(t, "linux/amd64", "v0.1.0", exe, nil)
+			if err == nil || !strings.Contains(err.Error(), "bfc and bfc-desktop v0.1.0 are unchanged") {
+				t.Errorf("err = %v\n%s", err, out)
+			}
+			wantFile(t, exe, "bfc v0.1.0")
+			wantFile(t, app, "app v0.1.0")
+			wantOnlyFiles(t, filepath.Dir(exe), "bfc", "bfc-desktop")
+		})
+	}
+}
+
+// bfc-4z9e AC-4: --desktop without an installed app has nothing to
+// install, so it changes nothing, also when bfc is already current.
+func TestUpdateDesktopWithoutADesktopDownload(t *testing.T) {
+	t.Parallel()
+	srv := releasesWithoutDesktop(t)
+	for _, tag := range []string{"v0.2.0", "v0.3.0"} {
+		for _, current := range []string{"v0.1.0", tag} {
+			exe := installed(t, "bfc "+current)
+			out, err := bfcUpdateOn(t, "linux/amd64", current, exe, nil, "--desktop", tag)
+			if err == nil {
+				t.Fatalf("%s -> %s: bfc update --desktop passed:\n%s", current, tag, out)
+			}
+			for _, w := range []string{srv.URL + "/releases/tag/" + tag, "bfc " + current + " is unchanged"} {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("%s -> %s: err lacks %q: %v", current, tag, w, err)
+				}
+			}
+			wantFile(t, exe, "bfc "+current)
+			wantOnlyFiles(t, filepath.Dir(exe), "bfc")
+		}
+	}
+}
+
+// bfc-4z9e AC-5: --json says that the app was not updated, and why.
+func TestUpdateJSONWithoutADesktopDownload(t *testing.T) {
+	t.Parallel()
+	srv := releasesWithoutDesktop(t)
+	exe := installed(t, "bfc v0.1.0")
+	withDesktop(t, exe, "app v0.1.0")
+	out, err := bfcUpdateOn(t, "linux/amd64", "v0.1.0", exe, nil, "--json")
+	if err != nil {
+		t.Fatalf("bfc update --json: %v\n%s", err, out)
+	}
+	var got struct {
+		Installed bool   `json:"installed"`
+		Note      string `json:"note"`
+		Desktop   struct {
+			Installed bool   `json:"installed"`
+			Version   string `json:"version"`
+			Updated   *bool  `json:"updated"`
+		} `json:"desktop"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("output is not JSON: %v\n%s", err, out)
+	}
+	if !got.Installed || !got.Desktop.Installed || got.Desktop.Version != "v0.2.0" || got.Desktop.Updated == nil || *got.Desktop.Updated {
+		t.Errorf("got %s", out)
+	}
+	if !strings.Contains(got.Note, srv.URL+"/releases/tag/v0.2.0") {
+		t.Errorf("note = %q", got.Note)
+	}
+}
+
 // AC-13: --desktop on a platform without a Desktop download fails before
 // any request; plain bfc update there ignores a hand-built app.
 func TestUpdateDesktopUnsupportedPlatform(t *testing.T) {
