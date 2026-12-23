@@ -1,6 +1,6 @@
 # ADR 0043: macOS is tested after the merge, not on pull requests
 
-Date: 2026-12-17. Status: accepted. Decided by the maintainer. Amends [ADR 0030](0030-main-skips-a-tested-tree.md): its test and Desktop jobs no longer include macOS, and the tree a pull request run records was not tested on macOS.
+Date: 2026-12-17. Status: accepted. Decided by the maintainer. Amended by [ADR 0053](0053-installers-and-updates-for-the-desktop-app.md): decision 5, a release has no macOS app. Amends [ADR 0030](0030-main-skips-a-tested-tree.md): its test and Desktop jobs no longer include macOS, and the tree a pull request run records was not tested on macOS.
 
 ## Context
 

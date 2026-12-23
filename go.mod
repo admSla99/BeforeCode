@@ -2,6 +2,9 @@ module github.com/admSla99/BeforeCode
 
 go 1.27.0
 
+// The Desktop app is an npm package; some of its dependencies hold Go files.
+ignore ./desktop
+
 require (
 	charm.land/bubbles/v2 v2.2.1
 	charm.land/bubbletea/v2 v2.1.1

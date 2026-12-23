@@ -20,6 +20,7 @@ A release is a pushed `v*` tag: `.github/workflows/release.yml` builds the archi
    Then, in a new terminal: `bfc version` prints the new tag, `bfc update --check` exits 0, and `%LOCALAPPDATA%\Programs\bfc` is in the user `Path` once (`[Environment]::GetEnvironmentVariable('Path', 'User')`), with the other entries unchanged. Running the script a second time adds nothing to the `Path`.
 3. **`bfc update`** from the previous release installs the new one: `bfc update` prints `updated bfc <old> -> <new>`.
 4. **The Desktop app** (plan bfc-efwv), on Windows and Linux.
+   - With the app of an earlier release (`bfc-desktop`) beside `bfc`, `bfc update` of that release updates `bfc` and leaves it; the new app offers once to remove it.
    - On a Windows machine without `bfc`, as a user without administrator rights, run `BeforeCode-<version>-windows-x64.exe`: the app starts, and `bfc version` in a new terminal prints the new tag.
    - On Linux, start the AppImage and the installed `.deb`. Note whether Chromium's sandbox was on: a process of the app with `--no-sandbox` means it was off.
    - From an earlier release of the app, press the update button: the app restarts on the new version with the last repository open. On Windows do it while a runner works; the runner goes on.

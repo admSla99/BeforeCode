@@ -42,6 +42,7 @@ jobs:
           CGO_ENABLED: "0"
       - run: go test -race -count=1 -timeout 30m ./...
 
+  # Only built here: its tests run on Linux and Windows (plan bfc-5zjw).
   desktop:
     name: Desktop app (macos-latest)
     runs-on: macos-latest
@@ -50,40 +51,11 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: desktop/frontend/package-lock.json
-      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-      - run: go vet ./...
-      - run: go test -count=1 -timeout 30m ./...
-      - run: npm ci
-        working-directory: desktop/frontend
-      - run: npm run check
-        working-directory: desktop/frontend
-      - run: npm test
-        working-directory: desktop/frontend
-      - run: wails3 build
-
-  # Only built here: its tests run on Linux and Windows (plan bfc-5zjw).
-  desktop-app:
-    name: Electron app (macos-latest)
-    runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: desktop/app
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: desktop/app/package-lock.json
+          cache-dependency-path: desktop/package-lock.json
       - run: npm ci
       - run: npm run check
       - run: npm run build
