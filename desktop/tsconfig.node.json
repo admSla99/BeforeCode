@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2024"], "types": ["node"], "allowJs": true },
+  "include": ["src/main", "src/shared", "test/fake.ts", "test/clones.ts", "test/repository.ts", "*.config.ts", "scripts"]
+}

@@ -23,11 +23,8 @@ type place struct {
 	// one, so that tests do not replace the test binary.
 	executable string
 	// platform is "<goos>/<goarch>" for bfc update, instead of the running
-	// one, so that tests can update the Desktop app of any platform.
+	// one, so that tests can update for any platform.
 	platform string
-	// installDesktop replaces bfcupdate.InstallDesktop, so that tests can
-	// make installing the Desktop app fail.
-	installDesktop func(dir, app string) error
 	// configDir replaces the user's config directory, where bfc doctor
 	// reads the Desktop app's record of its bfc.
 	configDir string

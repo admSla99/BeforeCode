@@ -1,10 +1,11 @@
 name: Release
 
 # A v* tag builds the bfc archives with GoReleaser as a draft release, then
-# the Desktop downloads on each OS with the bfc of the same tag beside the
-# app (ADR 0029), and publishes the release only when all of them are
-# attached. Any failure leaves a draft, which releases/latest, bfc update
-# and the install scripts do not see.
+# the packages of the Desktop app on Windows and Linux with the bfc of the
+# same tag inside (plan bfc-efwv), and publishes the release only when all of
+# them and their latest*.yml are attached and match. Any failure leaves a
+# draft, which releases/latest, bfc update, the install scripts and the
+# installed app do not see. There is no macOS app: it cannot be tested yet.
 
 on:
   push:
@@ -43,20 +44,11 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    name: Desktop app (${{ matrix.goos }})
+    name: Desktop app (${{ matrix.os }})
     needs: release
     strategy:
       matrix:
-        include:
-          - os: windows-latest
-            goos: windows
-            app: bin/bfc-desktop.exe
-          - os: macos-latest
-            goos: darwin
-            app: bin/bfc-desktop.app
-          - os: ubuntu-latest
-            goos: linux
-            app: bin/bfc-desktop
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -64,33 +56,28 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+      # Some tests run the real bfc of this repository.
       - uses: actions/setup-go@v7
         with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
+          go-version-file: go.mod
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: desktop/frontend/package-lock.json
-      # Wails v3 uses GTK 4 and WebKitGTK 6.0 on Linux.
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-      - run: go test -count=1 ./...
+          cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-        working-directory: desktop/frontend
-      # On macOS, package also makes bin/bfc-desktop.app.
-      - run: wails3 ${{ matrix.goos == 'darwin' && 'package' || 'build' }}
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
-      # Puts the tag's bfc beside the app and fails unless its
-      # bfc version prints the tag.
-      - id: pack
-        run: echo "archive=$(sh build/release/pack.sh "$GITHUB_REF_NAME" ${{ matrix.goos }} ${{ matrix.app }} ../dist ../out)" >> "$GITHUB_OUTPUT"
-      - run: gh release upload "$GITHUB_REF_NAME" "${{ steps.pack.outputs.archive }}" --clobber
+      - run: node scripts/release.mjs unpack "$GITHUB_REF_NAME" ../dist
+      # The version of the app is the tag's. Fails unless the bfc version of
+      # the packed bfc prints the tag.
+      - run: npx electron-builder --publish never -c.extraMetadata.version="${GITHUB_REF_NAME#v}"
+      - run: gh release upload "$GITHUB_REF_NAME" release/BeforeCode-* release/latest*.yml --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -98,19 +85,21 @@ jobs:
     name: Publish the release
     needs: desktop
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
     steps:
       - uses: actions/checkout@v7
-      - name: Write checksums-desktop.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - name: Check the packages of the release
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern 'bfc-desktop_*' --dir desktop-dist
-          n=$(ls desktop-dist | wc -l)
-          if [ "$n" -ne 3 ]; then
-            echo "want 3 Desktop downloads, the release has $n" >&2
-            exit 1
-          fi
-          (cd desktop-dist && sha256sum bfc-desktop_*) > checksums-desktop.txt
-          cat checksums-desktop.txt
-          gh release upload "$GITHUB_REF_NAME" checksums-desktop.txt --clobber
+          gh release download "$GITHUB_REF_NAME" --pattern 'BeforeCode-*' --pattern 'latest*.yml' --dir "$RUNNER_TEMP/packages"
+          node scripts/release.mjs check "$GITHUB_REF_NAME" "$RUNNER_TEMP/packages"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: gh release edit "$GITHUB_REF_NAME" --draft=false

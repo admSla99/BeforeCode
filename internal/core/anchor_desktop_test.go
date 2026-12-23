@@ -8,10 +8,10 @@ import (
 )
 
 // The Desktop app gives each rendered heading an anchor of its own
-// (desktop/frontend/src/lib/slug.ts). Its test and this one check the same
+// (desktop/src/renderer/src/lib/slug.ts). Its test and this one check the same
 // fixture, so the two rules cannot drift (plan bfc-9gfj AC-5).
 func TestHeadingsMatchTheDesktopFixture(t *testing.T) {
-	data, err := os.ReadFile("../../desktop/frontend/src/lib/anchors.fixture.json")
+	data, err := os.ReadFile("../../desktop/src/renderer/src/lib/anchors.fixture.json")
 	if err != nil {
 		t.Fatal(err)
 	}

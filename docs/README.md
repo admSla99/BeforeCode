@@ -67,4 +67,5 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0049-gates-in-the-developers-words.md`](adr/0049-gates-in-the-developers-words.md): an agent carries out a Gate that the developer asked for in words, which `bfc` checks; one step approves one's own draft.
 - [`adr/0050-usage-stays-in-the-clone.md`](adr/0050-usage-stays-in-the-clone.md): each session `bfc` starts leaves a line with its tokens and cost in a log of the clone, never in the Plans ref.
 - [`adr/0051-what-a-session-starts-with.md`](adr/0051-what-a-session-starts-with.md): the tools, effort, skills and MCP servers of each role, set by the team or by one developer.
-- [`adr/0052-the-desktop-app-on-electron.md`](adr/0052-the-desktop-app-on-electron.md): the Desktop app is built on Electron with React, in `desktop/app/`, in place of Wails with Svelte.
+- [`adr/0052-the-desktop-app-on-electron.md`](adr/0052-the-desktop-app-on-electron.md): the Desktop app is built on Electron with React, in place of a web view of each system.
+- [`adr/0053-installers-and-updates-for-the-desktop-app.md`](adr/0053-installers-and-updates-for-the-desktop-app.md): the Desktop app is installed by packages, updates itself and shares one `bfc`.

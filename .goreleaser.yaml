@@ -49,5 +49,5 @@ release:
   # A tag such as v0.2.0-rc.1 is marked as a pre-release.
   prerelease: auto
   # The release workflow attaches the Desktop downloads, then publishes it
-  # (ADR 0029); until then it is a draft that releases/latest does not show.
+  # (ADR 0053); until then it is a draft that releases/latest does not show.
   draft: true

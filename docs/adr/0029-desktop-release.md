@@ -1,6 +1,6 @@
 # ADR 0029: The release ships the Desktop app with bfc beside it
 
-Date: 2026-12-11. Status: accepted. Decided by the maintainer in plan bfc-bmqj. Extends ADR 0027 (the Desktop app) and ADR 0018 (`bfc update`). Amended in plan bfc-4z9e (#316) on 2026-12-23: decision 5, a release without a Desktop download updates `bfc` alone.
+Date: 2026-12-11. Status: replaced by [ADR 0053](0053-installers-and-updates-for-the-desktop-app.md). Decided by the maintainer in plan bfc-bmqj. Extends ADR 0027 (the Desktop app) and ADR 0018 (`bfc update`). Amended in plan bfc-4z9e (#316) on 2026-12-23: decision 5, a release without a Desktop download updates `bfc` alone.
 
 ## Context
 
