@@ -318,8 +318,8 @@ func leadsSomewhere(c, slash string) bool {
 	if first == "." || first == ":" {
 		return c[0] == '/' // \. is a pattern
 	}
-	name, _, _ := strings.Cut(first, ":")                    // as in -v /etc:/mnt
-	if slices.Contains(systemDirs, name) || slash == "/$" || // the lexer cuts /$(ls) at the (
+	name, _, _ := strings.Cut(first, ":")                // as in -v /etc:/mnt
+	if slices.Contains(systemDirs, name) || c == "/$" || // the lexer cuts /$(ls) at the (
 		!strings.Contains(c, `\`) && (expansion.MatchString(first) || matchesRoot(first)) {
 		return true
 	}
@@ -330,10 +330,15 @@ func leadsSomewhere(c, slash string) bool {
 	if networkPath.MatchString(slash) {
 		return true
 	}
-	if len(first) != 1 || c[0] != '/' {
-		return false // \d and \b are patterns, not drives
+	return c[0] == '/' && driveExists(name) // \d and \b are patterns, not drives
+}
+
+// driveExists reports whether name is the letter of a drive of this system.
+func driveExists(name string) bool {
+	if runtime.GOOS != "windows" || len(name) != 1 {
+		return false
 	}
-	_, err := os.Stat(first + `:\`)
+	_, err := os.Stat(name + `:\`)
 	return err == nil
 }
 
@@ -355,7 +360,7 @@ func matchesRoot(first string) bool {
 		if ok, _ := path.Match(pattern, ".."); ok && alt[0] == '.' {
 			return true // /.* is also /.., the root itself
 		}
-		if slices.ContainsFunc(names, func(name string) bool { ok, _ := path.Match(pattern, name); return ok }) {
+		if driveExists(alt) || slices.ContainsFunc(names, func(name string) bool { ok, _ := path.Match(pattern, name); return ok }) {
 			return true
 		}
 	}

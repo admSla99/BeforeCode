@@ -298,7 +298,7 @@ func TestShellHookTellsAPatternOfTheRootFromAComment(t *testing.T) {
 		"rm -rf /* tmp*/", "rm -rf /*; ls -d */", "rm -rf $(ls) /*",
 	}
 	if runtime.GOOS == "windows" {
-		denied = append(denied, "rm -rf /c/*")
+		denied = append(denied, "rm -rf /c/*", "docker run -v /c:/mnt x", "rm -rf /{c,x}/y")
 	}
 	for _, command := range denied {
 		for _, c := range []string{command, "git status && " + command, "bash -c '" + command + "'", "bash <<'EOF'\n" + command + "\nEOF"} {
@@ -313,6 +313,7 @@ func TestShellHookTellsAPatternOfTheRootFromAComment(t *testing.T) {
 		"cat > a.css <<'EOF'\n/****\n * a\n ****/\nEOF",
 		`grep -rn '/\*' .`,
 		`grep -rn '\.' .`,
+		`grep '\$' main.go`,
 		"rg '/foo*' .",
 		"sed -n '/foo$/p' main.go",
 		"sed '/^$/d' main.go",
