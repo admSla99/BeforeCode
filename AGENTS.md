@@ -9,7 +9,7 @@ This repository is developed through Infinitary tasks; the edit hook is for peop
 Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
 
 - Go with Bubble Tea; one static binary named `bfc` (`docs/design.md` §2).
-- The Desktop app is Electron with React in `desktop/app/`; the Wails app in `desktop/` gets only fixes (ADR 0052).
+- The Desktop app is Electron with React in `desktop/app/`; the Wails one gets only fixes (ADR 0052).
 - Plans are stored in the hidden git ref `refs/beforecode/plans`; no Dolt, no server; SQLite is a disposable cache (ADR 0001, 0005).
 - Only `.beforecode/config.yaml`, `.beforecode/skills/`, `.beforecode/templates/` and the files `bfc setup <harness>` writes live on normal branches (ADR 0010).
 - Git runs through the system `git` binary as a subprocess, never a Go git library (`docs/design.md` §5).
