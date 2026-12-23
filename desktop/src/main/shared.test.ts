@@ -109,7 +109,16 @@ describe("AC-5: a bfc that is there", () => {
     expect((await startBfc(c.options)).path).toBe(found);
     expect(readFileSync(found, "utf8")).toBe("v1.2.0");
     expect(c.options.env.PATH!.split(delimiter)).toContain(c.installDir);
-    expect(c.addPath).not.toHaveBeenCalled();
+  });
+
+  it.runIf(windows)("puts the directory of the scripts on the user's Path when an earlier start could not", async () => {
+    const addPath = vi.fn(async (_: string) => {}).mockRejectedValueOnce(new Error("access denied"));
+    const c = computer("v1.2.0", { addPath });
+    expect((await startBfc(c.options)).notes).toHaveLength(1);
+    // The next start of the app has the environment of the system again.
+    c.options.env = { ...c.options.env, PATH: c.onPath };
+    expect((await startBfc(c.options)).notes).toEqual([]);
+    expect(addPath.mock.calls).toEqual([[c.installDir], [c.installDir]]);
   });
 
   it.each(["v1.2.0", "v1.2.1", "v2.0.0", "dev", "something else"])("leaves %s as it is", async (version) => {

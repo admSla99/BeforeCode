@@ -30,7 +30,7 @@ There is no macOS download, and none for arm64. The app installs the `bfc` of it
 An installed app brings the `bfc` of its release in its resources, and never runs it from there (`src/main/shared.ts`). At its start:
 
 - It looks for `bfc` on `PATH`, then in the directory of the install scripts (`%LOCALAPPDATA%\Programs\bfc`, else `~/.local/bin`).
-- With none it installs its own there. On Windows it adds the directory to the user `Path`; elsewhere it says how, as `install.sh` does.
+- With none it installs its own there. On Windows it adds the directory to the user `Path`, and tries again at the next start when that failed; elsewhere it says how, as `install.sh` does.
 - An older release is replaced as `bfc update` does it. A newer one and a `dev` build are left alone.
 - When the old Desktop app of an earlier release (`bfc-desktop.exe`, or `bfc-desktop` on Linux) lies beside that `bfc`, it offers once to remove that file.
 

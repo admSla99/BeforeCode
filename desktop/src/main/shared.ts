@@ -163,7 +163,7 @@ function oldAppBeside(bfc: string, platform: NodeJS.Platform): string {
 
 /** install puts the app's bfc where the scripts do; "" when it could not. */
 async function install(options: StartOptions, notes: string[]): Promise<string> {
-  const { own, platform, addPath = addToUserPath } = options;
+  const { own, platform } = options;
   const dir = installDir(options);
   const path = join(dir, basename(own));
   try {
@@ -173,18 +173,22 @@ async function install(options: StartOptions, notes: string[]): Promise<string> 
     notes.push(`Could not install bfc in ${dir}: ${(e as Error).message}`);
     return "";
   }
-  if (onPath(dir, options)) return path;
-  if (platform === "win32") {
-    try {
-      await addPath(dir);
-    } catch (e) {
-      notes.push(`bfc is installed, but ${dir} could not be added to your user Path; add it yourself: ${(e as Error).message}`);
-    }
-  } else {
+  if (platform !== "win32" && !onPath(dir, options)) {
     // As install.sh, which edits no shell profile.
     notes.push(`${dir} is not on your PATH. Add it in your shell profile (~/.profile, ~/.bashrc or ~/.zshrc): export PATH="${dir}:$PATH"`);
   }
   return path;
+}
+
+/** joinUserPath puts dir on the user's Path on Windows when the app does not have it on PATH. */
+async function joinUserPath(dir: string, options: StartOptions, notes: string[]): Promise<void> {
+  const { platform, addPath = addToUserPath } = options;
+  if (platform !== "win32" || onPath(dir, options)) return;
+  try {
+    await addPath(dir);
+  } catch (e) {
+    notes.push(`bfc is installed, but ${dir} could not be added to your user Path; add it yourself: ${(e as Error).message}`);
+  }
 }
 
 /** update replaces the bfc at path when it is a release before the app's. */
@@ -224,6 +228,9 @@ export async function startBfc(options: StartOptions): Promise<Started> {
   else path = (await install(options, notes)) || null;
   if (!path) return { bfc: new Bfc({ notFound: new NotFoundError(["PATH", dir]) }), path: "", notes, oldApp: "" };
 
+  // At each start, not only at the one that installs bfc: that one may have
+  // failed to change the Path, and terminals would stay without bfc.
+  if (dirname(path) === dir) await joinUserPath(dir, options, notes);
   // What the app starts, such as the hooks of a session, runs this bfc too.
   if (!onPath(dirname(path), options)) env.PATH = [env.PATH, dirname(path)].filter(Boolean).join(delimiter);
   let oldApp = "";
