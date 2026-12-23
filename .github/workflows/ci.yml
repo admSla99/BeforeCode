@@ -208,18 +208,64 @@ jobs:
           working-directory: desktop
           args: --config=../.golangci.yml
 
+  # The Desktop app on Electron (ADR 0052, plan bfc-5zjw) is an npm package in
+  # desktop/app. It is not released yet; the Wails app above is. macos.yml
+  # builds it on macOS (ADR 0043).
+  desktop-app:
+    name: Electron app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    needs: already-tested
+    # Runs on pull requests, where already-tested is skipped, and on a push to
+    # main unless a pull request run already tested this tree. !cancelled()
+    # keeps the job when already-tested is skipped or fails.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop/app
+    steps:
+      - uses: actions/checkout@v7
+      # Some tests run the real bfc of this repository.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/app/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      # npm installs no Electron binary by itself.
+      - run: npx install-electron
+      # The sandbox of Chromium needs its helper owned by root where Ubuntu
+      # restricts user namespaces. The app never runs with --no-sandbox.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          xvfb-run --auto-servernum npm run test:e2e
+      - if: runner.os != 'Linux'
+        run: npm run test:e2e
+
   # On a pull request, records that every job passed on this tree: the
   # artifact tested-tree-<tree> of the tested merge commit, kept 30 days. A
   # push to main with the same tree skips its tests (already-tested above).
   tested:
     name: Tested
-    needs: [test, test-windows, lint, desktop]
+    needs: [test, test-windows, lint, desktop, desktop-app]
     # Spelled out: the jobs it needs have their own if, and already-tested
     # is skipped on pull requests, which success() would count against it.
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&
       needs.test.result == 'success' && needs.test-windows.result == 'success' &&
-      needs.lint.result == 'success' && needs.desktop.result == 'success' }}
+      needs.lint.result == 'success' && needs.desktop.result == 'success' &&
+      needs.desktop-app.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

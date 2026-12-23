@@ -1,0 +1,176 @@
+// The decoders of what bfc prints with --json. Go filled a field that an older
+// bfc does not print with its zero value, and the views rely on that; here the
+// decoder does it: "", 0 and false, an empty list, an object of zero values,
+// and null where the type says so. A field the app does not know is dropped,
+// and one of another type is an error that names it.
+import type {
+  Action,
+  ApprovalInWords,
+  FirstmateLogEvent,
+  FirstmateTurn,
+  GateResult,
+  InboxData,
+  InboxFinding,
+  InboxMerge,
+  InboxPausedTask,
+  InboxPlan,
+  InboxQuestion,
+  InboxSubmit,
+  InboxTask,
+  InboxWork,
+  InboxWorkTask,
+  InboxYourPlan,
+  Message,
+  Person,
+  Plan,
+  PlanDetail,
+  Ref,
+  Work,
+  WorkPhase,
+  WorkPlan,
+  WorkStep,
+  WorkTask,
+} from "./types";
+
+/** Decoder turns a value of JSON at a place in the answer into a T. */
+type Decoder<T> = (value: unknown, at?: string) => T;
+
+function fail(at: string, what: string): never {
+  throw new Error(`${at || "the answer"} is not ${what}`);
+}
+
+const text: Decoder<string> = (v, at = "") => (v == null ? "" : typeof v === "string" ? v : fail(at, "a string"));
+const number: Decoder<number> = (v, at = "") => (v == null ? 0 : typeof v === "number" ? v : fail(at, "a number"));
+const flag: Decoder<boolean> = (v, at = "") => (v == null ? false : typeof v === "boolean" ? v : fail(at, "true or false"));
+
+const nullable =
+  <T>(decode: Decoder<T>): Decoder<T | null> =>
+  (v, at) =>
+    v == null ? null : decode(v, at);
+
+const list =
+  <T>(decode: Decoder<T>): Decoder<T[]> =>
+  (v, at = "") =>
+    v == null ? [] : Array.isArray(v) ? v.map((x, i) => decode(x, `${at}[${i}]`)) : fail(at, "a list");
+
+type Fields<T> = { [K in keyof T]-?: Decoder<T[K]> };
+
+const object =
+  <T>(fields: Fields<T>): Decoder<T> =>
+  (v, at = "") => {
+    if (v != null && (typeof v !== "object" || Array.isArray(v))) fail(at, "an object");
+    const from = (v ?? {}) as Record<string, unknown>;
+    const names = Object.keys(fields) as (keyof T & string)[];
+    return Object.fromEntries(names.map((name) => [name, fields[name](from[name], at ? `${at}.${name}` : name)])) as T;
+  };
+
+const texts = list(text);
+const person = object<Person>({ name: text, email: text });
+
+const messageFields: Fields<Message> = {
+  id: text,
+  author: person,
+  at: text,
+  agent: text,
+  to: texts,
+  reply_to: text,
+  ref: text,
+  options: texts,
+  recommended: nullable(text),
+  skipped: flag,
+  body: text,
+  answered: nullable(flag),
+  skipped_by: nullable(person),
+};
+
+/** message is a Message as bfc comment, ask, reply and answer print it. */
+export const message = object(messageFields);
+
+/** plans is bfc list --json. */
+export const plans = list(object<Plan>({ short_id: text, title: text, state: text, author: person, labels: texts, last_activity: text }));
+
+/** planDetail is bfc show --json. */
+export const planDetail = object<PlanDetail>({
+  id: text,
+  short_id: text,
+  title: text,
+  state: text,
+  author: person,
+  labels: texts,
+  created: nullable(text),
+  last_activity: text,
+  approvals: number,
+  required_approvals: number,
+  intent: text,
+  plan: nullable(text),
+  acceptance_criteria: texts,
+  refs: list(object<Ref>({ label: text, ref: text })),
+  messages: list(message),
+  approvers: texts,
+  approvals_in_words: list(object<ApprovalInWords>({ email: text, agent: text, words: text })),
+  actions: list(object<Action>({ name: text, allowed: flag, reason: text })),
+  viewer: person,
+});
+
+/** gateResult is bfc submit --json and bfc approve --json. */
+export const gateResult = object<GateResult>({ short_id: text, state: text, approvals: number, required_approvals: number, approvers: texts });
+
+/** version is bfc version --json. */
+export const version = object<{ version: string }>({ version: text });
+
+const inboxPlan: Fields<InboxPlan> = { plan: text, short_id: text, title: text };
+const inboxTask = object<InboxTask>({ id: text, text, state: text, holder: nullable(person), agent: text });
+
+/** inbox is bfc inbox --json. */
+export const inbox = object<InboxData>({
+  identity: person,
+  findings: list(object<InboxFinding>({ ...inboxPlan, pr: number, check: text, criterion: text, out_of_scope: text })),
+  reviews: list(object<InboxPlan>(inboxPlan)),
+  submits: list(object<InboxSubmit>({ ...inboxPlan, approve: flag })),
+  merges: list(object<InboxMerge>({ ...inboxPlan, pr: number })),
+  questions: list(
+    object<InboxQuestion>({
+      ...inboxPlan,
+      id: text,
+      author: person,
+      at: text,
+      to: texts,
+      ref: text,
+      body: text,
+      options: texts,
+      recommended: text,
+      grill: flag,
+    }),
+  ),
+  work: object<InboxWork>({
+    yours: list(object<InboxYourPlan>({ ...inboxPlan, labels: texts, state: text, done: list(inboxTask), now: list(inboxTask), next: list(inboxTask) })),
+    ready: list(object<InboxWorkTask>({ ...inboxPlan, task: inboxTask })),
+    paused: list(object<InboxPausedTask>({ ...inboxPlan, task: inboxTask, note: text })),
+    alone: flag,
+  }),
+});
+
+/** work is bfc work --json; the app adds repository and seq. */
+export const work = object<Work>({
+  repository: text,
+  seq: number,
+  viewer: person,
+  plans: list(
+    object<WorkPlan>({
+      short_id: text,
+      title: text,
+      state: text,
+      phase: nullable(object<WorkPhase>({ name: text, message: text, waits_on: list(person), command: text })),
+      tasks: list(object<WorkTask>({ id: text, text, state: text, holder: nullable(person), agent: text, since: nullable(text), waits_for: texts })),
+      steps: list(object<WorkStep>({ step: text, state: text, round: number, verdict: text, number })),
+    }),
+  ),
+});
+
+/** firstmateLog is bfc firstmate log --json. */
+export const firstmateLog = list(
+  object<FirstmateTurn>({ at: text, message: text, reply: text, events: list(object<FirstmateLogEvent>({ kind: text, text, tool: text })), error: text }),
+);
+
+/** firstmateEvent is one line of bfc firstmate --json. */
+export const firstmateEvent = object<{ kind: string; text: string }>({ kind: text, text });

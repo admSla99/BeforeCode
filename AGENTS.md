@@ -9,6 +9,7 @@ This repository is developed through Infinitary tasks; the edit hook is for peop
 Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
 
 - Go with Bubble Tea; one static binary named `bfc` (`docs/design.md` §2).
+- The Desktop app is Electron with React in `desktop/app/`; the Wails one gets only fixes (ADR 0052).
 - Plans are stored in the hidden git ref `refs/beforecode/plans`; no Dolt, no server; SQLite is a disposable cache (ADR 0001, 0005).
 - Only `.beforecode/config.yaml`, `.beforecode/skills/`, `.beforecode/templates/` and the files `bfc setup <harness>` writes live on normal branches (ADR 0010).
 - Git runs through the system `git` binary as a subprocess, never a Go git library (`docs/design.md` §5).
@@ -38,9 +39,9 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - One issue, one branch, one small pull request that says `Closes #<n>`.
 - Test first. Storage and sync code is tested against temporary git repositories, with a local bare repository as the remote. No network in unit tests. Starting git is slow on Windows, so tests run in parallel (`t.Parallel()`) and never change process state: in `cmd/bfc` run commands with `bfcIn` (the directory goes in the command's context, see `cmd/bfc/workdir.go`), set variables with `setEnv`, not `t.Setenv` or `t.Chdir`, and start from a fixture (`newLocalRepo`, `newClone`, `twoClones`, `sharedProject`, `joinedClones`; `copyFixture` makes a new one). The plan-state helpers (`draftWithPlan`, `approvedTwoTasks`, `claimedPlan`, `approvedPlan`) start from fixtures too, built in `fixture_test.go` without running bfc in each test. In `internal/store` and `internal/index`, pass variables to `store.Open`. A test that must change process state, such as `PATH`, stays serial and says why.
 - A test the change adds or edits is never called a flake: its failure is the change's to fix. Before the pull request, run each such test once against code it should reject (the change reverted, or the guarded behavior broken), see it fail, and put that failure in the pull request's Verified section. Weakening, skipping or deleting an existing test needs the maintainer's approval.
-- Locally run `go build ./...` and the tests of the packages you changed (`go test -count=1 ./internal/tui -run Grill`), then review the diff against the issue's acceptance criteria. Do not run the full `go test ./...` or `golangci-lint run` locally: it is slow on Windows, and CI runs both on every pull request. Check the pull request's CI result instead, and fix what fails there (`docs/ci.md`).
+- Locally run `go build ./...` and the tests of the packages you changed (`go test -count=1 ./internal/tui -run Grill`), then review the diff against the issue's acceptance criteria. Do not run the full `go test ./...` or `golangci-lint run` locally: CI runs both on every pull request. Check its result and fix what fails (`docs/ci.md`).
 - If the implementation departs from the issue or `docs/design.md`, say so in the pull request and update the document in the same pull request. Record a non-obvious decision as an ADR in `docs/adr/`.
-- Suggested skills (mattpocock/skills): `grilling` for unclear issues, `prototype` for TUI and state-model questions, `tdd` for implementation, `code-review` before a pull request, `domain-modeling` when touching `CONTEXT.md` or ADRs. They come from the user-installed `mattpocock-skills` plugin, not from this repository; see `CONTRIBUTING.md`. If they are missing, say so instead of guessing their content.
+- Suggested skills (mattpocock/skills): `grilling` for unclear issues, `prototype` for TUI and state-model questions, `tdd` for implementation, `code-review` before a pull request, `domain-modeling` when touching `CONTEXT.md` or ADRs. They come from the `mattpocock-skills` plugin (`CONTRIBUTING.md`). If missing, say so instead of guessing their content.
 - Never touch the user's working tree, index or current branch when reading or writing plans. Use `hash-object`, a temporary index (`GIT_INDEX_FILE`), `write-tree`, `commit-tree` and `update-ref`. `bfc start` changes the branch only when the user asks, and never touches the ref (ADR 0009).
 - Events, messages, handoffs and checks are append-only: one new file per item, named by ULID. Never rewrite them. Plan state is derived from `events/`, never stored.
 - `docs/` says how BeforeCode works now; a record of what happened, such as a manual run or a report, goes in an issue or pull request comment, never in `docs/`.
@@ -60,7 +61,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
 | The package layout or a new package | `docs/design.md` §6 |
-| The Desktop app | `desktop/README.md`, `docs/adr/0027-desktop-review-app.md`, `docs/adr/0044-the-first-mate.md` |
+| The Desktop app | `desktop/app/README.md`, `desktop/README.md`, `docs/adr/0027-desktop-review-app.md`, `docs/adr/0044-the-first-mate.md` |
 | Contribution workflow | `CONTRIBUTING.md` |
 | Issues, triage labels or domain docs | `docs/agents/` |
 

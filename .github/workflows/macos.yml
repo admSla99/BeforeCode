@@ -24,7 +24,7 @@ concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: false
 
-# The steps are those of the test and desktop jobs in ci.yml on macOS; the
+# The steps of test and desktop are those of the same jobs in ci.yml on macOS; the
 # reasons for them are written there. Change both files together.
 jobs:
   test:
@@ -69,3 +69,21 @@ jobs:
       - run: npm test
         working-directory: desktop/frontend
       - run: wails3 build
+
+  # Only built here: its tests run on Linux and Windows (plan bfc-5zjw).
+  desktop-app:
+    name: Electron app (macos-latest)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop/app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/app/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
