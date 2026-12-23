@@ -11,11 +11,14 @@
     "node": ">=24.15"
   },
   "scripts": {
+    "predev": "install-electron",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "prestart": "install-electron",
     "start": "electron-vite preview",
     "check": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
     "test": "vitest run",
+    "pretest:e2e": "install-electron",
     "test:e2e": "playwright test"
   },
   "devDependencies": {
