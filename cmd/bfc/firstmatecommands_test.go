@@ -113,6 +113,8 @@ func TestTheCommandsThatTheConfigAdds(t *testing.T) {
 		"curl https://example.com":                `"curl" in gate.allow`,
 		"git push origin bfc-x":                   `"git push" in gate.allow`,
 		"cat ../secret":                           "no path outside the worktree",
+		"bfc export bfc-7k2m -o ../x":             "no path outside the worktree",
+		"bfc export bfc-7k2m -o x.md":             "",
 	})
 	mayRun(t, dir, refusedAlways)
 	setEnv(t, runEnv, "")

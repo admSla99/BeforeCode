@@ -259,9 +259,10 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	}
 	root := realPath(g.root)
 	for _, words := range line.Commands() {
-		// The First mate's bfc commands take IDs and texts, such as a message
-		// that starts with /login, and no path.
-		if g.mark == firstmateMark && words[0] == "bfc" {
+		// The First mate's own bfc commands take IDs and texts, such as a
+		// message that starts with /login, and no path. Others do, such as
+		// bfc export -o.
+		if g.mark == firstmateMark && len(words) > 1 && words[0] == "bfc" && slices.Contains(firstmateCommands, words[1]) {
 			continue
 		}
 		for _, w := range words {
