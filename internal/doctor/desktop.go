@@ -29,6 +29,9 @@ type Self struct {
 	// Start starts the turns of the model probes, so that bfc can log what
 	// they use. nil starts them directly.
 	Start func(ctx context.Context, s *store.Store, a agent.Agent, t agent.Task) (<-chan agent.Event, error)
+	// Roles says what the settings of the roles name that is not there. An
+	// error is one of a file that holds them.
+	Roles func(ctx context.Context, s *store.Store) (problems []string, err error)
 }
 
 // DesktopFile is the per-user file in which the Desktop app records every

@@ -60,7 +60,8 @@ func TestEveryRoleHasAnEntryInTheTable(t *testing.T) {
 // everything Claude Code offers.
 func TestASessionOfAnUnknownRoleDoesNotStart(t *testing.T) {
 	t.Parallel()
-	if _, err := usageLog("").start(t.Context(), claude.New(claude.Options{Command: fakeClaude(t)}), work{role: "nosuch"}, agent.Task{Prompt: "go"}); err == nil || !strings.Contains(err.Error(), "nosuch") {
+	_, err := sessions{}.start(t.Context(), claude.New(claude.Options{Command: fakeClaude(t)}), work{role: "nosuch"}, agent.Task{Prompt: "go"})
+	if err == nil || !strings.Contains(err.Error(), "nosuch") {
 		t.Errorf("start = %v, want an error that names the role", err)
 	}
 }

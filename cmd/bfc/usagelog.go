@@ -15,7 +15,8 @@ import (
 )
 
 // This file is the usage log (ADR 0050): one line for each session that bfc
-// started, in the clone, and one file for each that has not ended. Every session starts through usageLog.start.
+// started, in the clone, and one file for each that has not ended. Every session
+// starts through sessions.start, which starts it here.
 
 // The roles of the sessions that bfc starts, as the usage log names them.
 const (
@@ -78,15 +79,10 @@ func usageLogOf(ctx context.Context, s *store.Store) usageLog {
 // cancelled and may have stopped reading.
 const lastEventWait = 5 * time.Second
 
-// start gives t the settings of its role, runs it on a as a.Run does and appends the session's line to the log
+// start runs t on a as a.Run does and appends the session's line to the log
 // when the session has ended. The last Result or Error reaches the caller
 // only after that, because a caller may end the process with it.
 func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task) (<-chan agent.Event, error) {
-	settings, err := settingsOf(w.role)
-	if err != nil {
-		return nil, err
-	}
-	t = settings.equip(t)
 	began := time.Now()
 	in, err := a.Run(ctx, t)
 	if err != nil {

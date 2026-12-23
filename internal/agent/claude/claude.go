@@ -88,10 +88,10 @@ func (Agent) Capabilities() agent.Caps {
 
 // Run implements agent.Agent. It starts
 //
-//	<command> -p --output-format stream-json --verbose --strict-mcp-config [--resume <session>] [--model <model>] [--effort <level>] [--permission-mode <mode>] [--tools <tool>...] [--allowedTools <tool>...] -- <prompt>
+//	<command> -p --output-format stream-json --verbose --strict-mcp-config [--mcp-config <json>] [--resume <session>] [--model <model>] [--effort <level>] [--permission-mode <mode>] [--tools <tool>...] [--allowedTools <tool>...] -- <prompt>
 //
-// in t.Dir, without the developer's MCP servers, and sends one event for each assistant text, tool call and
-// result; lines of other types are ignored. A result that reports an
+// in t.Dir, with no MCP servers but those of t, and sends one event for each
+// assistant text, tool call and result; lines of other types are ignored. A result that reports an
 // error, a line that is not JSON, an assistant or result line it cannot
 // read and a non-zero exit each become an error event; so does a cancelled
 // ctx that stopped the process. After cancelling, a caller may stop reading: Run
@@ -210,6 +210,9 @@ func errorEvent(err error, session string) agent.Event {
 // args returns the arguments of claude for t.
 func args(t agent.Task) []string {
 	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"}
+	if t.MCPConfig != "" {
+		a = append(a, "--mcp-config", t.MCPConfig)
+	}
 	if t.Session != "" {
 		a = append(a, "--resume", t.Session)
 	}

@@ -274,7 +274,11 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	if err != nil {
 		return tui.ImplementRun{}, err
 	}
-	role, err := settingsOf(roleTask)
+	s, err := openPlans(im.cmd, forReading)
+	if err != nil {
+		return tui.ImplementRun{}, err
+	}
+	role, err := loadRole(ctx, s, roleTask)
 	if err != nil {
 		return tui.ImplementRun{}, err
 	}
@@ -289,10 +293,6 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	// checked, not what it allows.
 	settings := filepath.Join(filepath.FromSlash(su.root), filepath.FromSlash(claude.SettingsPath))
 	_, statErr := os.Stat(settings)
-	s, err := openPlans(im.cmd, forReading)
-	if err != nil {
-		return tui.ImplementRun{}, err
-	}
 	held, err := s.BranchCheckout(ctx, su.branch.name)
 	if err != nil {
 		return tui.ImplementRun{}, err

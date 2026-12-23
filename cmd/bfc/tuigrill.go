@@ -152,13 +152,13 @@ func (g *tuiGrill) Turn(ctx context.Context, shortID string, t tui.GrillTurn) (<
 	r := grillRun{
 		// bfc grill runs inside the First mate's Claude Code session, so
 		// CLAUDECODE is dropped as in the plan check (checkTurn).
-		agent:   claude.New(claude.Options{Command: command, Env: extraEnv(g.cmd), Unset: []string{agentEnv}}),
-		plan:    v,
-		turn:    t,
-		dir:     loc.Root,
-		model:   model,
-		usage:   usageLogOf(ctx, s),
-		session: filepath.Join(loc.GitDir, "beforecode", "grill", v.ID.String()+".session"),
+		agent:    claude.New(claude.Options{Command: command, Env: extraEnv(g.cmd), Unset: []string{agentEnv}}),
+		plan:     v,
+		turn:     t,
+		dir:      loc.Root,
+		model:    model,
+		sessions: sessionsOf(ctx, s),
+		session:  filepath.Join(loc.GitDir, "beforecode", "grill", v.ID.String()+".session"),
 		planBlob: func() string {
 			// The version of plan.md now; a write-plan turn compares it at the end.
 			s, err := openStore(g.cmd)
@@ -176,13 +176,13 @@ func (g *tuiGrill) Turn(ctx context.Context, shortID string, t tui.GrillTurn) (<
 
 // grillRun is one Grill turn in progress.
 type grillRun struct {
-	agent   agent.Agent
-	plan    index.Plan
-	turn    tui.GrillTurn
-	dir     string
-	model   string
-	session string // the file that keeps the session id
-	usage   usageLog
+	agent    agent.Agent
+	plan     index.Plan
+	turn     tui.GrillTurn
+	dir      string
+	model    string
+	session  string // the file that keeps the session id
+	sessions sessions
 	// planBlob returns the object of plan.md in the Plans ref, "" when
 	// there is none.
 	planBlob func() string
@@ -234,7 +234,7 @@ func (r grillRun) attempt(ctx context.Context, session string, send func(tui.Gri
 		what.role = roleWritePlan
 		task = r.writePlanTask(session)
 	}
-	events, err := r.usage.start(ctx, r.agent, what, task)
+	events, err := r.sessions.start(ctx, r.agent, what, task)
 	if err != nil {
 		return false, err
 	}

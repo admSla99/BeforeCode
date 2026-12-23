@@ -408,3 +408,14 @@ func TestACommandLineNamesTheEffort(t *testing.T) {
 		t.Errorf("CommandLine = %q, want %q", got, want)
 	}
 }
+
+// Plan bfc-p4jw AC-7: the servers of a Task are the only ones of its session.
+func TestACommandLineHasTheMCPServersOfTheTask(t *testing.T) {
+	t.Parallel()
+	const servers = `{"mcpServers":{"docs":{"command":"docs"}}}`
+	got := claude.New(claude.Options{Command: "claude"}).CommandLine(agent.Task{Prompt: "go", MCPConfig: servers})
+	want := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--mcp-config", servers, "--", "go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandLine = %q, want %q", got, want)
+	}
+}

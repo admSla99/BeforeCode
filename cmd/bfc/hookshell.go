@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -123,6 +121,9 @@ func (g *shellGate) shortID() string {
 	return id
 }
 
+// repo reads the repository from the session's directory.
+func (g *shellGate) repo() repoGit { return repoGit{g.cmd.Context(), g.cwd, extraEnv(g.cmd)} }
+
 func (g *shellGate) judge() verdict {
 	ctx := g.cmd.Context()
 	wd, err := workDir(g.cmd)
@@ -154,7 +155,7 @@ func (g *shellGate) judge() verdict {
 	if refusal == nil {
 		return verdict{true, "allow", "no rule refuses it"}
 	}
-	cfg, err := g.config()
+	cfg, err := g.repo().config()
 	if err != nil {
 		return verdict{false, "error", err.Error()}
 	}
@@ -183,12 +184,8 @@ func openStoreAt(cmd *cobra.Command, dir string) (*store.Store, error) {
 func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	facts := shellgate.Facts{Gates: gateCommands}
 	if line.MentionsPush() {
-		def, _, err := g.defaultBranch()
-		if err != nil {
-			return nil, err
-		}
-		facts.Default = def
-		facts.Current, _ = g.git("symbolic-ref", "--short", "-q", "HEAD")
+		facts.Default, _ = g.repo().defaultBranch()
+		facts.Current, _ = g.repo().git("symbolic-ref", "--short", "-q", "HEAD")
 	}
 	if d := shellgate.Fixed(line, facts); d != nil {
 		return d, nil
@@ -256,65 +253,6 @@ func afterEquals(w string) string {
 	}
 	_, v, _ := strings.Cut(w, "=")
 	return v
-}
-
-// git runs git in the session's directory and returns its output.
-func (g *shellGate) git(args ...string) (string, error) {
-	c := exec.CommandContext(g.cmd.Context(), "git", args...)
-	c.Dir = g.cwd
-	c.Env = append(os.Environ(), extraEnv(g.cmd)...)
-	var stderr bytes.Buffer
-	c.Stderr = &stderr
-	out, err := c.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// defaultBranch returns the name of the default branch and the ref of its
-// committed copy: the remote's branch where this clone has one, else the
-// local branch.
-func (g *shellGate) defaultBranch() (name, ref string, err error) {
-	remotes, _ := g.git("remote")
-	for _, r := range strings.Fields(remotes) {
-		if head, err := g.git("symbolic-ref", "-q", "refs/remotes/"+r+"/HEAD"); err == nil {
-			if b, ok := strings.CutPrefix(head, "refs/remotes/"+r+"/"); ok {
-				return b, "refs/remotes/" + r + "/" + b, nil
-			}
-		}
-	}
-	for _, b := range []string{"main", "master"} {
-		for _, r := range strings.Fields(remotes) {
-			if _, err := g.git("rev-parse", "--verify", "-q", "refs/remotes/"+r+"/"+b); err == nil {
-				return b, "refs/remotes/" + r + "/" + b, nil
-			}
-		}
-		if _, err := g.git("rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
-			return b, "refs/heads/" + b, nil
-		}
-	}
-	return "main", "", nil
-}
-
-// config reads gate.allow from the default
-// branch's committed copy of the config, never from the worktree, which the
-// session can change (ADR 0042). A repository whose default branch has no
-// config gets the defaults.
-func (g *shellGate) config() (config.Config, error) {
-	_, ref, err := g.defaultBranch()
-	if err != nil || ref == "" {
-		return config.Config{}, err
-	}
-	data, err := g.git("show", ref+":"+config.Path)
-	if err != nil {
-		return config.Config{}, nil
-	}
-	cfg, err := config.Parse([]byte(data))
-	if err != nil {
-		return config.Config{}, fmt.Errorf("the default branch's %v", err)
-	}
-	return cfg, nil
 }
 
 func clip(s string, n int) string {

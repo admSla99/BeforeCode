@@ -56,7 +56,7 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 				task := tt.task
 				task.Dir, task.Session = t.TempDir(), session
 				a := claude.New(claude.Options{Command: fakeClaude(t), Env: []string{"FAKECLAUDE_ARGS=" + record, "FAKECLAUDE_FIXTURE=" + claudeFixture("hello.jsonl")}})
-				events, err := usageLog("").start(t.Context(), a, work{role: tt.role}, task)
+				events, err := sessions{}.start(t.Context(), a, work{role: tt.role}, task)
 				if err != nil {
 					t.Fatal(err)
 				}
