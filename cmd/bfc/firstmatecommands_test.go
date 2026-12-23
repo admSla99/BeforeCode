@@ -36,6 +36,8 @@ func mayRun(t *testing.T, dir string, commands map[string]string) {
 
 // refusedAlways are what no setting lets the First mate do (AC-12).
 var refusedAlways = map[string]string{
+	"git push origin 2>&1":                                "cannot run this line", // main is checked out
+	"git push origin 2>&1 | tail -n 5":                    "cannot run this line",
 	"git push --force origin bfc-x":                       "cannot run this line",
 	"git push origin HEAD:main":                           "cannot run this line",
 	"git update-ref refs/beforecode/plans HEAD":           "cannot run this line",

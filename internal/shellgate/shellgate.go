@@ -128,10 +128,10 @@ func parse(rs []rune, from int, fresh map[int]bool) (l Line, comments []int, her
 		flushWord()
 		if len(words) > 0 {
 			l.Parts = append(l.Parts, Part{words})
-			// A redirection may stand before a word of the command, as in
-			// >log git push or git >log push, which is then judged without it
-			// too.
-			if n := slices.Index(redirected, true); n >= 0 && slices.Contains(redirected[n:], false) {
+			// The file and the descriptor of a redirection are no words of the
+			// command, as in >log git push or git push origin 2>&1, which is
+			// then judged without them too.
+			if slices.Contains(redirected, true) {
 				var rest []string
 				for i, w := range words {
 					if !redirected[i] {

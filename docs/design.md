@@ -537,7 +537,7 @@ e2e/              end-to-end test: the bfc binary in two clones of one bare remo
 desktop/          the Desktop app: its own Go module, Wails v3 + Svelte, runs bfc --json (ADR 0027)
 ```
 
-Each session started by `cmd/bfc` gets its `agent.Task` from one preset function beside its owner (ADR 0044 decision 7). Presets choose the prompt, allowed tools, permission mode and model; `Tools` separately restricts the built-in tools offered by the harness. Empty `Tools` keeps the harness's default set, so existing roles retain their tools. The Claude Code adapter passes a nonempty set with `--tools` and never receives a role name.
+Each session started by `cmd/bfc` gets its `agent.Task` from one preset function beside its owner (ADR 0044 decision 7). Presets choose the prompt, allowed tools, permission mode and model; the built-in tools offered by the harness, the effort, the skills and the MCP servers come from the settings of the role (ADR 0051), which `sessions.start` applies to every session. The Claude Code adapter never receives a role name.
 
 `internal/core` must not import `store`, `agent` or `tui`, and it does not know which harness is running (`internal/core/imports_test.go`).
 

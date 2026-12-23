@@ -357,3 +357,16 @@ func TestManyCommentsAreReadOnce(t *testing.T) {
 		}
 	}
 }
+
+// A redirection at the end is no refspec: the push still names none.
+func TestATrailingRedirectionIsNoArgument(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"git push origin 2>&1", "git push origin > log", "git push origin 2>&1 | tail -n 5", "git push origin &>log", "git push 2>/dev/null", "git push origin </dev/null"} {
+		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "main"}); d == nil || d.Rule != shellgate.RuleDefaultBranch {
+			t.Errorf("Fixed(%q) = %+v, want no push to the default branch", command, d)
+		}
+	}
+	if d := shellgate.Fixed(shellgate.Parse("git push origin x 2>&1"), shellgate.Facts{Default: "main", Current: "main"}); d != nil {
+		t.Errorf("a push of another branch is refused: %+v", d)
+	}
+}
