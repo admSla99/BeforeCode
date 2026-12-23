@@ -26,10 +26,10 @@ export interface UpdatesOptions {
 /**
  * runsAsAppImage says whether the program at exe runs from the AppImage of the
  * environment. APPIMAGE alone may come from another AppImage that started it,
- * such as a terminal.
+ * such as a terminal. realPath resolves links, as they are in exe already.
  */
-export function runsAsAppImage(env: NodeJS.ProcessEnv, exe: string): boolean {
-  return !!env.APPIMAGE && !!env.APPDIR && exe.startsWith(env.APPDIR.replace(/\/*$/, "/"));
+export function runsAsAppImage(env: NodeJS.ProcessEnv, exe: string, realPath = (path: string) => path): boolean {
+  return !!env.APPIMAGE && !!env.APPDIR && exe.startsWith(realPath(env.APPDIR).replace(/\/*$/, "/"));
 }
 
 const firstLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n", 1)[0];

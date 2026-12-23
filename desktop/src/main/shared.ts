@@ -240,7 +240,7 @@ export async function startBfc(options: StartOptions): Promise<Started> {
   let path = look() ?? firstIn([dir], platform);
   if (path) {
     await update(path, options, notes);
-    if (platform === "win32" && existsSync(pathPending(dir))) await joinUserPath(dir, options, notes);
+    if (platform === "win32" && dirname(path) === dir && existsSync(pathPending(dir))) await joinUserPath(dir, options, notes);
   } else path = (await install(options, notes)) || null;
   if (!path) return { bfc: new Bfc({ notFound: new NotFoundError(["PATH", dir]) }), path: "", notes, oldApp: "" };
 

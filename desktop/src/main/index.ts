@@ -54,7 +54,7 @@ function appUpdater() {
   if (process.platform === "darwin" || !(app.isPackaged || testFeed)) return null;
   // autoUpdater goes by the file package-type, which packing the .deb writes
   // into the folder that the AppImage is packed from too.
-  const updater = runsAsAppImage(process.env, process.execPath) ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
+  const updater = runsAsAppImage(process.env, realPath(process.execPath), realPath) ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
   if (testFeed) {
     updater.forceDevUpdateConfig = true;
     updater.updateConfigPath = testFeed;

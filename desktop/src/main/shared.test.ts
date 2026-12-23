@@ -122,6 +122,16 @@ describe("AC-5: a bfc that is there", () => {
     expect(readdirSync(c.installDir)).toEqual([name]);
   });
 
+  it.runIf(windows)("does not try again when bfc was installed elsewhere meanwhile", async () => {
+    const addPath = vi.fn(async (_: string) => Promise.reject(new Error("access denied")));
+    const c = computer("v1.2.0", { addPath });
+    await startBfc(c.options);
+    const found = file(join(c.onPath, name), "v1.2.0");
+    c.options.env = { ...c.options.env, PATH: c.onPath };
+    expect(await startBfc(c.options)).toMatchObject({ path: found, notes: [] });
+    expect(addPath).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves the user's Path to a person who keeps the directory of the scripts out of it", async () => {
     const c = computer();
     file(join(c.installDir, name), "v1.2.0");

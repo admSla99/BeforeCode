@@ -23,7 +23,7 @@ A release is a pushed `v*` tag: `.github/workflows/release.yml` builds the archi
    - With the app of an earlier release (`bfc-desktop`) beside `bfc`, `bfc update` of that release updates `bfc` and leaves it; the new app offers once to remove it.
    - On a Windows machine without `bfc`, as a user without administrator rights, run `BeforeCode-<version>-windows-x64.exe`: the app starts, and `bfc version` in a new terminal prints the new tag.
    - On Linux, start the AppImage and the installed `.deb`. Note whether Chromium's sandbox was on: a process of the app with `--no-sandbox` means it was off.
-   - From an earlier release of the app, press the update button: the app restarts on the new version with the last repository open. On Windows do it while a runner works; the runner goes on.
+   - From an earlier release of the app, press the update button: the app restarts on the new version with the last repository open. On Linux do it twice, from the AppImage and from the installed `.deb`: they update in different ways. On Windows do it while a runner works; the runner goes on.
 
 ## Before the tag
 

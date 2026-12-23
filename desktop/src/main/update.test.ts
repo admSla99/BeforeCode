@@ -44,6 +44,11 @@ describe("the kind of the package", () => {
   ])("knows %s", (_, env, exe, want) => {
     expect(runsAsAppImage(env, exe)).toBe(want);
   });
+
+  it("knows an AppImage mounted through a link", () => {
+    const real = (path: string) => path.replace(/^\/tmp\//, "/data/tmp/");
+    expect(runsAsAppImage({ APPIMAGE: "/home/a/BeforeCode.AppImage", APPDIR: mount }, `/data${mount}/beforecode`, real)).toBe(true);
+  });
 });
 
 describe("the check", () => {
