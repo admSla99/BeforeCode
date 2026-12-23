@@ -30,10 +30,6 @@ type Release struct {
 	BadChecksum    bool // checksums.txt names a wrong sum for the archive
 	NoChecksumLine bool // checksums.txt lacks the archive's line
 	NoArchive      bool // the archive is missing from the release
-
-	// Failing are the assets of the release, by file name, that the server
-	// answers with 500 Internal Server Error.
-	Failing []string
 }
 
 // Server is a fake release server. Its URL is the base URL bfc update
@@ -45,7 +41,6 @@ type Server struct {
 	mu       sync.Mutex
 	latest   string
 	assets   map[string][]byte // path under /releases/download/ -> content
-	failing  map[string]bool   // paths under /releases/download/ answered with 500
 	requests []string
 }
 
@@ -54,7 +49,7 @@ type Server struct {
 // request for any other path fails the test.
 func New(t testing.TB, latest string, releases ...Release) *Server {
 	t.Helper()
-	s := &Server{t: t, latest: latest, assets: map[string][]byte{}, failing: map[string]bool{}}
+	s := &Server{t: t, latest: latest, assets: map[string][]byte{}}
 	for _, r := range releases {
 		s.add(r)
 	}
@@ -71,9 +66,6 @@ func (s *Server) add(r Release) {
 	}
 	if goarch == "" {
 		goarch = runtime.GOARCH
-	}
-	for _, f := range r.Failing {
-		s.failing[r.Tag+"/"+f] = true
 	}
 	name := update.ArchiveName(r.Tag, goos, goarch)
 	archive := Archive(s.t, goos, r.Binary)
@@ -174,10 +166,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://"+r.Host+"/releases/tag/"+s.latest, http.StatusFound)
 	case strings.HasPrefix(r.URL.Path, "/releases/download/"):
 		asset := strings.TrimPrefix(r.URL.Path, "/releases/download/")
-		if s.failing[asset] {
-			http.Error(w, "broken", http.StatusInternalServerError)
-			return
-		}
 		data, ok := s.assets[asset]
 		if !ok {
 			http.NotFound(w, r)
