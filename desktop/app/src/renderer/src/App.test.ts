@@ -1,6 +1,7 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { callNames, type Bridge, type CallName, type EventName } from "@shared/api";
 import * as decode from "@shared/decode";
+import type { UpdateState } from "@shared/update";
 import { act, fireEvent, render, screen, waitFor } from "../../../test/render";
 import { App } from "./App";
 
@@ -313,4 +314,57 @@ it("tells the app when the window has the focus", async () => {
   expect(mocks.focused).toHaveBeenLastCalledWith(false);
   await fireEvent(window, new Event("focus"));
   expect(mocks.focused).toHaveBeenLastCalledWith(true);
+});
+
+// Plan bfc-efwv T-2: a new version shows a button in every view, one click
+// installs it, progress shows, running turns are named before the restart and
+// a failure offers the release page.
+const upToDate = { phase: "none" as const, version: "", percent: 0, error: "", running: [], releaseURL: "https://example.com/releases" };
+function updates(state: object) {
+  let tell = (_: UpdateState) => {};
+  const bridge = {
+    Update: vi.fn(async (): Promise<UpdateState> => ({ ...upToDate, ...state })),
+    InstallUpdate: vi.fn(async () => {}),
+    RestartToUpdate: vi.fn(async () => {}),
+    on: (listener: (state: UpdateState) => void) => ((tell = listener), () => {}),
+  };
+  window.updates = bridge;
+  onTestFinished(() => void delete window.updates);
+  return { ...bridge, say: (change: Partial<UpdateState>) => act(async () => tell({ ...upToDate, version: "2.0.0", ...change })) };
+}
+
+it("offers an update, shows its progress and names what the restart ends", async () => {
+  const update = updates({ phase: "available", version: "2.0.0" });
+  render(App, {});
+  const button = await screen.findByRole("button", { name: "Update to 2.0.0 and restart" });
+  await screen.findByRole("heading", { name: "Ready for you (1)" });
+  await fireEvent.click(screen.getByRole("button", { name: /Review.*bfc-pn69/ }));
+  await screen.findByRole("button", { name: /Back/ });
+  expect(update.InstallUpdate).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  expect(update.InstallUpdate).toHaveBeenCalledOnce();
+
+  await update.say({ phase: "downloading", percent: 45 });
+  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("45");
+  expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+
+  await update.say({ phase: "ready", running: ["Claude's answer on bfc-pn69"] });
+  expect(screen.getByRole("region", { name: "Update" }).textContent).toContain("Restarting ends Claude's answer on bfc-pn69.");
+  expect(update.RestartToUpdate).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  expect(update.RestartToUpdate).toHaveBeenCalledOnce();
+
+  await update.say({ phase: "available", error: "sha512 checksum mismatch" });
+  expect(screen.getByRole("alert").textContent).toContain("sha512 checksum mismatch");
+  expect(screen.getByRole("link", { name: "Release page" }).getAttribute("href")).toBe("https://example.com/releases");
+  expect(screen.getByRole("button", { name: "Update to 2.0.0 and restart" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Back/ })).toBeTruthy();
+});
+
+it("shows nothing about updates while there is none", async () => {
+  const update = updates({});
+  render(App, {});
+  await screen.findByRole("heading", { name: "Ready for you (1)" });
+  expect(update.Update).toHaveBeenCalled();
+  expect(screen.queryByRole("region", { name: "Update" })).toBeNull();
 });

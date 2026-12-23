@@ -1,10 +1,25 @@
 import { callChannel, callNames, calls, type Answer, type ArgKind, type Calls } from "@shared/api";
+import { updateCallNames, updateChannel, type UpdateCalls } from "@shared/update";
 
 const is: Record<ArgKind, (value: unknown) => boolean> = {
   string: (v) => typeof v === "string",
   strings: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
   boolean: (v) => typeof v === "boolean",
 };
+
+/** handleUpdates answers the calls of window.updates, which take no argument. */
+export function handleUpdates<Event>(
+  handle: (channel: string, listener: (event: Event, ...args: unknown[]) => Promise<unknown>) => void,
+  updates: UpdateCalls,
+  trusted: (event: Event) => boolean,
+): void {
+  for (const name of updateCallNames) {
+    handle(updateChannel(name), async (event, ...args) => {
+      if (!trusted(event) || args.length) throw new Error("this page may not call the app");
+      return updates[name]();
+    });
+  }
+}
 
 /**
  * handleCalls answers the calls of the window with those of service. trusted

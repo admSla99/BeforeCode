@@ -31,6 +31,16 @@ export class Turns {
     return this.running.get(plan)?.question ?? "";
   }
 
+  /** plans are the plans that a turn runs on. */
+  plans(): string[] {
+    return [...this.running.keys()];
+  }
+
+  /** reopen starts turns again, after a close for a restart that did not come. */
+  reopen(): void {
+    this.closed = false;
+  }
+
   /** checkFree throws while a turn runs on the plan, and when the app closes. */
   checkFree(plan: string): void {
     if (this.running.has(plan)) throw new Error(turnRunning);

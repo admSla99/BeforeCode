@@ -21,7 +21,8 @@ export const firstLine = (text: string) => text.trim().split("\n", 1)[0];
  */
 export class Firstmate {
   private queue: Job[] = [];
-  private running: { stop: AbortController; done: Promise<void> } | null = null;
+  /** The turn that runs; turn names it, "" for a wake that shows nothing yet. */
+  private running: { stop: AbortController; done: Promise<void>; turn: string } | null = null;
   private draining = false;
   private lastID = 0;
   private closed = false;
@@ -77,19 +78,21 @@ export class Firstmate {
     let job: Job | undefined;
     while ((job = this.queue.shift())) {
       const stop = new AbortController();
-      const done = this.run(job, stop.signal);
-      this.running = { stop, done };
-      await done;
+      const running = { stop, done: Promise.resolve(), turn: "" };
+      this.running = running;
+      running.done = this.run(job, stop.signal, (turn) => (running.turn = turn));
+      await running.done;
       this.running = null;
     }
     this.draining = false;
   }
 
-  private async run(job: Job, signal: AbortSignal): Promise<void> {
+  private async run(job: Job, signal: AbortSignal, name: (turn: string) => void): Promise<void> {
     // shown says that "started" went out.
     let shown = false;
     const start = () => {
       shown = true;
+      name(job.wake ? "the First mate's turn after a change" : `the First mate's turn on "${firstLine(job.message)}"`);
       this.report(job, { kind: "started" });
     };
     let timer: NodeJS.Timeout | undefined;
@@ -119,6 +122,14 @@ export class Firstmate {
     else if (shown) this.report(job, { kind: "idle" });
   }
 
+  /** turns names what close would end: the turn that shows, and the messages that wait. */
+  turns(): string[] {
+    const turns = this.running?.turn ? [this.running.turn] : [];
+    const waiting = this.queue.filter((job) => !job.wake).length;
+    if (waiting) turns.push(`${waiting} message${waiting > 1 ? "s" : ""} waiting for the First mate`);
+    return turns;
+  }
+
   /** stop stops the turn that runs, if one does, and waits for its end. A message that waits goes next. */
   async stop(): Promise<void> {
     const running = this.running;
@@ -135,6 +146,11 @@ export class Firstmate {
     this.closed = true;
     this.queue = [];
     await this.stop();
+  }
+
+  /** reopen takes messages again, after a close for a restart that did not come. */
+  reopen(): void {
+    this.closed = false;
   }
 }
 
