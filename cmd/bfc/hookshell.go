@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -16,7 +14,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/shellgate"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
@@ -24,7 +24,8 @@ import (
 // This file is the shell gate of the sessions that bfc starts (ADR 0042):
 // bfc hook shell, the PreToolUse hook on Bash. It refuses the fixed denials
 // and the commands of a short table that gate.allow does not permit; every
-// other command runs. Outside a session that bfc started, which bfc marks
+// other command runs. The First mate has a list of commands instead, and the
+// fixed denials hold for it too (ADR 0051). Outside a session that bfc started, which bfc marks
 // with BFC_RUN, the hook allows every command.
 
 func newHookShellCmd() *cobra.Command {
@@ -74,13 +75,21 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 	if in.ToolName != "Bash" || strings.TrimSpace(command) == "" {
 		return nil
 	}
+	g := &shellGate{cmd: cmd, mark: mark, command: command, cwd: in.Cwd}
 	if mark == firstmateMark {
-		if refusal := firstmateRefusal(shellgate.Parse(command)); refusal != "" {
+		if refusal := g.judgeFirstmate(); refusal != "" {
 			return deny(cmd, refusal)
 		}
-		return nil
+		// A Grill that the First mate starts inherits its mark, and an allow
+		// would override the shorter list of its session.
+		if kind, _ := lookupEnv(cmd, claude.StartedEnv); kind != firstmateMark {
+			return nil
+		}
+		// The list of its session is the same, but a hook of the developer may
+		// rewrite the command, as one that shortens outputs does, and in
+		// dontAsk mode Claude Code then refuses what bfc let pass.
+		return allow(cmd, "bfc hook shell: a command of the First mate")
 	}
-	g := &shellGate{cmd: cmd, mark: mark, command: command, cwd: in.Cwd}
 	verdict := g.judge()
 	g.log(verdict)
 	if verdict.allow {
@@ -124,22 +133,74 @@ func (g *shellGate) shortID() string {
 	return id
 }
 
-func (g *shellGate) judge() verdict {
-	ctx := g.cmd.Context()
+// repo reads the repository from the session's directory.
+func (g *shellGate) repo() repoGit { return repoGit{g.cmd.Context(), g.cwd, extraEnv(g.cmd)} }
+
+// open finds the repository that the command runs in.
+func (g *shellGate) open() (*store.Store, error) {
 	wd, err := workDir(g.cmd)
 	if err != nil {
-		return verdict{false, "error", err.Error()}
+		return nil, err
 	}
 	if g.cwd == "" {
 		g.cwd = wd
 	}
 	s, err := openStoreAt(g.cmd, g.cwd)
 	if err != nil {
-		return verdict{false, "error", "cannot read the repository of " + g.cwd + ": " + err.Error()}
+		return nil, fmt.Errorf("cannot read the repository of %s: %w", g.cwd, err)
 	}
 	g.root = s.Root()
-	if g.common, err = s.CommonDir(ctx); err != nil {
-		return verdict{false, "error", "cannot find the git directory: " + err.Error()}
+	if g.common, err = s.CommonDir(g.cmd.Context()); err != nil {
+		return nil, fmt.Errorf("cannot find the git directory: %w", err)
+	}
+	return s, nil
+}
+
+// judgeFirstmate says why the First mate may not run the command, "" when it
+// may: it has its own commands and those of the config, or with commands: all
+// what a Task may run, and the fixed denials hold for all of them (ADR 0051).
+func (g *shellGate) judgeFirstmate() string {
+	s, err := g.open()
+	if err != nil {
+		return firstmateCannot + err.Error()
+	}
+	line := shellgate.Parse(g.command)
+	refusal := firstmateRefusal(line, nil)
+	// A Gate stands only in a line of its own commands: another one could hide
+	// from bfc that an agent takes it (env -u CLAUDECODE bfc approve), and then
+	// nobody checks the developer's words (ADR 0049).
+	gate := shellgate.Fixed(line, shellgate.Facts{Gates: core.Gates})
+	hasGate := gate != nil && gate.Rule == shellgate.RuleGate
+	if refusal != "" && !hasGate { // the config is read only for a line that needs it
+		role, err := loadRole(g.cmd.Context(), s, roleFirstmate)
+		switch {
+		case err != nil:
+			return firstmateCannot + err.Error()
+		case !role.AllCommands:
+			refusal = firstmateRefusal(line, role.Commands)
+		default:
+			refusal = ""
+			if v := g.table(line); !v.allow {
+				refusal = firstmateCannot + v.reason + "."
+			}
+		}
+	}
+	if refusal != "" {
+		return refusal
+	}
+	d, err := g.fixed(line)
+	switch {
+	case err != nil:
+		return firstmateCannot + err.Error()
+	case d != nil:
+		return firstmateCannot + d.Rule + ": " + d.Reason + "."
+	}
+	return ""
+}
+
+func (g *shellGate) judge() verdict {
+	if _, err := g.open(); err != nil {
+		return verdict{false, "error", err.Error()}
 	}
 	line := shellgate.Parse(g.command)
 
@@ -150,12 +211,16 @@ func (g *shellGate) judge() verdict {
 		return verdict{false, "fixed", d.Rule + ": " + d.Reason}
 	}
 
-	// Step 2: the table. The config is read only for a command that is in it.
+	return g.table(line)
+}
+
+// table is step 2. The config is read only for a command that is in the table.
+func (g *shellGate) table(line shellgate.Line) verdict {
 	refusal := shellgate.Refused(line, g.permitted())
 	if refusal == nil {
 		return verdict{true, "allow", "no rule refuses it"}
 	}
-	cfg, err := g.config()
+	cfg, err := g.repo().config()
 	if err != nil {
 		return verdict{false, "error", err.Error()}
 	}
@@ -183,20 +248,27 @@ func openStoreAt(cmd *cobra.Command, dir string) (*store.Store, error) {
 // fixed is step 1. It returns the first fixed denial the command reaches.
 func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	facts := shellgate.Facts{Gates: gateCommands}
+	if g.mark == firstmateMark { // bfc checks its Gates against the developer's words (ADR 0049)
+		facts.Gates = slices.DeleteFunc(slices.Clone(gateCommands), func(c string) bool { return slices.Contains(core.Gates, c) })
+	}
 	if line.MentionsPush() {
-		def, _, err := g.defaultBranch()
-		if err != nil {
-			return nil, err
-		}
-		facts.Default = def
-		facts.Current, _ = g.git("symbolic-ref", "--short", "-q", "HEAD")
+		facts.Default, _ = g.repo().defaultBranch()
+		facts.Current, _ = g.repo().git("symbolic-ref", "--short", "-q", "HEAD")
 	}
 	if d := shellgate.Fixed(line, facts); d != nil {
 		return d, nil
 	}
 	root := realPath(g.root)
+	// The First mate's own bfc commands take IDs and texts, such as a message
+	// that starts with /tmp, and no path. A line that only the config lets
+	// through may name one anywhere, as in bfc export -o or after a >, so
+	// there every word is judged, as for a Task.
+	own := g.mark == firstmateMark && firstmateRefusal(line, nil) == ""
 	commands := line.Commands()
 	for i, words := range commands {
+		if own && words[0] == "bfc" {
+			continue
+		}
 		for j, w := range words {
 			if j == 0 && opensComment(w, commands[i:]) {
 				continue
@@ -374,65 +446,6 @@ func afterEquals(w string) string {
 	}
 	_, v, _ := strings.Cut(w, "=")
 	return v
-}
-
-// git runs git in the session's directory and returns its output.
-func (g *shellGate) git(args ...string) (string, error) {
-	c := exec.CommandContext(g.cmd.Context(), "git", args...)
-	c.Dir = g.cwd
-	c.Env = append(os.Environ(), extraEnv(g.cmd)...)
-	var stderr bytes.Buffer
-	c.Stderr = &stderr
-	out, err := c.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// defaultBranch returns the name of the default branch and the ref of its
-// committed copy: the remote's branch where this clone has one, else the
-// local branch.
-func (g *shellGate) defaultBranch() (name, ref string, err error) {
-	remotes, _ := g.git("remote")
-	for _, r := range strings.Fields(remotes) {
-		if head, err := g.git("symbolic-ref", "-q", "refs/remotes/"+r+"/HEAD"); err == nil {
-			if b, ok := strings.CutPrefix(head, "refs/remotes/"+r+"/"); ok {
-				return b, "refs/remotes/" + r + "/" + b, nil
-			}
-		}
-	}
-	for _, b := range []string{"main", "master"} {
-		for _, r := range strings.Fields(remotes) {
-			if _, err := g.git("rev-parse", "--verify", "-q", "refs/remotes/"+r+"/"+b); err == nil {
-				return b, "refs/remotes/" + r + "/" + b, nil
-			}
-		}
-		if _, err := g.git("rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
-			return b, "refs/heads/" + b, nil
-		}
-	}
-	return "main", "", nil
-}
-
-// config reads gate.allow from the default
-// branch's committed copy of the config, never from the worktree, which the
-// session can change (ADR 0042). A repository whose default branch has no
-// config gets the defaults.
-func (g *shellGate) config() (config.Config, error) {
-	_, ref, err := g.defaultBranch()
-	if err != nil || ref == "" {
-		return config.Config{}, err
-	}
-	data, err := g.git("show", ref+":"+config.Path)
-	if err != nil {
-		return config.Config{}, nil
-	}
-	cfg, err := config.Parse([]byte(data))
-	if err != nil {
-		return config.Config{}, fmt.Errorf("the default branch's %v", err)
-	}
-	return cfg, nil
 }
 
 func clip(s string, n int) string {

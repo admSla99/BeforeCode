@@ -1,4 +1,4 @@
-# ADR 0003: `.beforecode/config.yaml` version 1 (and versions 2 to 7)
+# ADR 0003: `.beforecode/config.yaml` version 1 (and versions 2 to 12)
 
 Date: 2026-11-17. Status: accepted. Settled with the maintainer for issue #8 (`bfc init`).
 
@@ -187,3 +187,33 @@ Version 11 adds `run.parallel`, an optional positive integer limiting simultaneo
 run:
   parallel: 2
 ```
+
+## Version 12 (2026-12-23, plan bfc-p4jw)
+
+An optional section `roles` sets what the sessions that `bfc` starts begin with, per role ([ADR 0051](0051-what-a-session-starts-with.md)).
+
+```yaml
+roles:
+  firstmate:
+    effort: low
+    skills: project         # off, project, all, or a list of names
+    tools: [WebSearch]      # beside the tools of the role
+    commands: [go test]     # beside the commands of the First mate, or all
+  task:
+    mcp: [playwright]       # servers of the repository's .mcp.json
+```
+
+| Key of a role | Type | Rule |
+| --- | --- | --- |
+| `effort` | `low`, `medium`, `high`, `xhigh` or `max` | Replaces the effort of the role. |
+| `skills` | `off`, `project`, `all` or a list of names | A name is the directory of a `SKILL.md` in `.claude/skills` or `.agents/skills`. |
+| `tools` | list of built-in tools of Claude Code | Adds to the tools of the role. A tool that writes files is refused for a role that has none, `Skill` always (`skills: all` gives it), and one that runs commands beside the shell gate. |
+| `mcp` | list of servers of `.mcp.json` | Adds them; without the key a session has no MCP server. |
+| `commands` | `all` or a list of command prefixes | `firstmate` only. |
+
+- The roles are `firstmate`, `grill`, `write-plan`, `thread`, `task`, `review-fix`, `review`, `plan-check`, `pull-request` and `doctor`. Any other name, key or value is an error that names the key.
+- The section is allowed only in version 12; in an older file it is an error that names version 12.
+- The section counts only from the default branch's committed copy, like `gate.allow`.
+- A developer's own settings of the first four roles have the same form, without `version`, in `beforecode/config.yaml` of the common git directory. That file has no other section.
+- `bfc init` writes version 12 and no `roles` section, so a new repository has the built-in defaults.
+- A version 11 binary stops on a version 12 file with "update bfc".

@@ -90,6 +90,7 @@ var checks = []check{
 	{name: "skills", run: checkSkills},
 	{name: "claude", run: checkClaude},
 	{name: "claude models", run: checkClaudeModels},
+	{name: "roles", run: checkRoles},
 	{name: "gh", run: checkGh},
 	{name: "claude hook", run: checkClaudeHook},
 	{name: "claude shell hook", run: checkClaudeShellHook},

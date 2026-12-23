@@ -170,7 +170,7 @@ func TestImplementPrepareShowsTheCommandAndTheLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{fakeClaude(t), " -p ", "--permission-mode acceptEdits", "--allowedTools 'Bash(bfc:*)' 'Bash(git status:*)'", "-- <implementation prompt of the Task>"} {
+	for _, want := range []string{fakeClaude(t), " -p ", "--permission-mode acceptEdits", "--effort medium", "--tools Bash Read Edit Write Grep Glob", "--allowedTools 'Bash(bfc:*)' 'Bash(git status:*)'", "-- <implementation prompt of the Task>"} {
 		if !strings.Contains(r.CommandLine, want) {
 			t.Errorf("command line lacks %q: %s", want, r.CommandLine)
 		}

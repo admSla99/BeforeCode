@@ -208,8 +208,8 @@ func TestInitCreatesConfigTemplatesAndPlansRefWithoutCommitting(t *testing.T) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
 	}
 	// Issue #223: init writes the current config version without optional exempt paths.
-	if data := readFile(t, filepath.Join(clone, ".beforecode", "config.yaml")); !strings.Contains(data, "version: 11\n") || strings.Contains(data, "exempt") {
-		t.Errorf("config.yaml is not version 11 without exempt paths:\n%s", data)
+	if data := readFile(t, filepath.Join(clone, ".beforecode", "config.yaml")); !strings.Contains(data, "version: 12\n") || strings.Contains(data, "exempt") {
+		t.Errorf("config.yaml is not version 12 without exempt paths:\n%s", data)
 	}
 	for _, name := range []string{"intent.md", "plan.md"} {
 		want := readFile(t, filepath.Join(defaults, name))

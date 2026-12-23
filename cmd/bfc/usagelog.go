@@ -15,7 +15,8 @@ import (
 )
 
 // This file is the usage log (ADR 0050): one line for each session that bfc
-// started, in the clone, and one file for each that has not ended. Every session starts through usageLog.start.
+// started, in the clone, and one file for each that has not ended. Every session
+// starts through sessions.start, which starts it here.
 
 // The roles of the sessions that bfc starts, as the usage log names them.
 const (

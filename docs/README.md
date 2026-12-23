@@ -18,7 +18,7 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 
 - [`adr/0001-plans-in-a-hidden-git-ref.md`](adr/0001-plans-in-a-hidden-git-ref.md): plans live in a hidden git ref.
 - [`adr/0002-data-format-v1.md`](adr/0002-data-format-v1.md): the first data format of the plans ref.
-- [`adr/0003-config-file-v1.md`](adr/0003-config-file-v1.md): the `.beforecode/config.yaml` versions 1 to 7.
+- [`adr/0003-config-file-v1.md`](adr/0003-config-file-v1.md): the `.beforecode/config.yaml` versions 1 to 12.
 - [`adr/0004-sync-merge-and-retry.md`](adr/0004-sync-merge-and-retry.md): syncing the plans ref by merge, retry and conflicts.
 - [`adr/0005-index-cache.md`](adr/0005-index-cache.md): the SQLite index as a disposable cache.
 - [`adr/0006-doctor.md`](adr/0006-doctor.md): `bfc doctor` checks, severities and safe fixes.
@@ -66,4 +66,5 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0048-worktrees-outside-the-git-directory.md`](adr/0048-worktrees-outside-the-git-directory.md): the worktrees of Tasks live in `~/.beforecode/worktrees/<clone>`, outside `.git`, where Claude Code refuses to write.
 - [`adr/0049-gates-in-the-developers-words.md`](adr/0049-gates-in-the-developers-words.md): an agent carries out a Gate that the developer asked for in words, which `bfc` checks; one step approves one's own draft.
 - [`adr/0050-usage-stays-in-the-clone.md`](adr/0050-usage-stays-in-the-clone.md): each session `bfc` starts leaves a line with its tokens and cost in a log of the clone, never in the Plans ref.
+- [`adr/0051-what-a-session-starts-with.md`](adr/0051-what-a-session-starts-with.md): the tools, effort, skills and MCP servers of each role, set by the team or by one developer.
 - [`adr/0052-the-desktop-app-on-electron.md`](adr/0052-the-desktop-app-on-electron.md): the Desktop app is built on Electron with React, in `desktop/app/`, in place of Wails with Svelte.
