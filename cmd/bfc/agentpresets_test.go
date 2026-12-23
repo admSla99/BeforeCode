@@ -27,6 +27,9 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 	for _, c := range []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync", "submit", "approve", "request-changes", "withdraw", "close", "done"} {
 		first = append(first, "Bash(bfc "+c+":*)")
 	}
+	for _, c := range readingCommands { // plan bfc-p4jw AC-3, AC-12
+		first = append(first, "Bash("+c+":*)")
+	}
 	tests := []struct {
 		name    string
 		role    string

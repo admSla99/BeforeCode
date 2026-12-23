@@ -185,6 +185,9 @@ func mcpServers(data string) (map[string]json.RawMessage, error) {
 // when it names its tools.
 var notInToolName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
+// bashPrefix allows the commands that start with prefix.
+func bashPrefix(prefix string) string { return "Bash(" + prefix + ":*)" }
+
 // equip gives t the settings of its role. What the config adds is allowed too,
 // because a headless session cannot ask. An effort that the preset names
 // itself stays, as that of a wake of the First mate.
@@ -195,6 +198,12 @@ func (r roleSettings) equip(t agent.Task) agent.Task {
 			t.Tools = append(t.Tools, tool)
 			t.AllowedTools = append(t.AllowedTools, tool)
 		}
+	}
+	if r.AllCommands {
+		t.AllowedTools = append(t.AllowedTools, "Bash")
+	}
+	for _, prefix := range r.Commands {
+		t.AllowedTools = append(t.AllowedTools, bashPrefix(prefix))
 	}
 	if len(t.Tools) == 0 {
 		t.Tools = agent.NoTools

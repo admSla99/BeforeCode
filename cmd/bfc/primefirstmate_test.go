@@ -211,6 +211,7 @@ func TestFirstmateSkillHoldsTheRulesOfADR0044(t *testing.T) {
 		"`bfc grill <id>`",
 		"`bfc approve <id> --words", "ask which one", "the ID, the title and the goal",
 		"`Read`, `Grep` and `Glob`",
+		"`git status`, `log`, `diff` and `show`", "`gh run view <run> --log-failed | tail -n 40`", "`bfc usage`", "`head`, `tail`, `grep` or `wc`", // plan bfc-p4jw
 		"`bfc run <id> --background`", "as soon as a plan the developer authors is `approved`", "Never on a `draft` or a plan `in-review`",
 	} {
 		if !strings.Contains(do, want) {

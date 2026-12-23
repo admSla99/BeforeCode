@@ -27,12 +27,35 @@ const firstmateMark = "firstmate"
 // bfc takes only on the developer's words (ADR 0049).
 var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, core.Gates...)
 
+// firstmateReads are the commands that only read (ADR 0051). The last four cut
+// a long output before it stays in the conversation.
+var firstmateReads = []string{
+	"git status", "git log", "git diff", "git show",
+	"gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh run view", "gh run list",
+	"bfc usage",
+	"head", "tail", "grep", "wc",
+}
+
+// firstmatePrefixes are the commands of the First mate as prefixes, with those
+// that the config adds.
+func firstmatePrefixes(added []string) []string {
+	var all []string
+	for _, name := range firstmateCommands {
+		all = append(all, "bfc "+name)
+	}
+	return append(append(all, firstmateReads...), added...)
+}
+
 // firstmateRefusal says why the First mate may not run line and what it may,
-// so that one corrected call passes. It is "" for a line of its preset.
-func firstmateRefusal(line shellgate.Line) string {
+// so that one corrected call passes. It is "" for a line of its commands and
+// of the prefixes that the config adds, matched word by word.
+func firstmateRefusal(line shellgate.Line, added []string) string {
 	var why string
 	bad := slices.IndexFunc(line.Parts, func(p shellgate.Part) bool {
-		return len(p.Words) < 2 || p.Words[0] != "bfc" || !slices.Contains(firstmateCommands, p.Words[1])
+		return !slices.ContainsFunc(firstmatePrefixes(added), func(prefix string) bool {
+			want := strings.Fields(prefix)
+			return len(p.Words) >= len(want) && slices.Equal(p.Words[:len(want)], want)
+		})
 	})
 	switch {
 	case len(line.Parts) == 0:
@@ -52,12 +75,15 @@ func firstmateRefusal(line shellgate.Line) string {
 	default:
 		return ""
 	}
-	return "The First mate cannot run this line: " + why + ".\n" +
-		"It runs only bfc with " + strings.Join(firstmateCommands, ", ") + " (ADR 0044), alone or joined with ;, &&, || or |.\n" +
+	return firstmateCannot + why + ".\n" +
+		"It runs only bfc with " + strings.Join(firstmateCommands, ", ") + " (ADR 0044), and to read " + strings.Join(append(slices.Clone(firstmateReads), added...), ", ") + " (ADR 0051), alone or joined with ;, &&, || or |.\n" +
 		"It gives a text on stdin in a heredoc: the end mark in quotes, and alone on the last line:\n" +
 		"bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF\n" +
 		"It reads code with Read, Grep and Glob."
 }
+
+// firstmateCannot starts every refusal of a line of the First mate.
+const firstmateCannot = "The First mate cannot run this line: "
 
 func newFirstmateCmd() *cobra.Command {
 	var message string
@@ -82,13 +108,14 @@ func newFirstmateCmd() *cobra.Command {
 }
 
 // dontAsk keeps a denied command from becoming a permission prompt outside
-// this one-turn command; the preset grants only ADR 0044's commands.
+// this one-turn command; the preset grants only the commands of ADR 0044 and
+// ADR 0051.
 //
 // A wake is no message of the developer, so it runs at low effort.
 func firstmateTask(prompt, session, model, root string, wake bool) agent.Task {
 	allowed := []string{"Read", "Grep", "Glob"}
-	for _, name := range firstmateCommands {
-		allowed = append(allowed, "Bash(bfc "+name+":*)")
+	for _, prefix := range firstmatePrefixes(nil) {
+		allowed = append(allowed, bashPrefix(prefix))
 	}
 	effort := ""
 	if wake {

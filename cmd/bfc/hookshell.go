@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/shellgate"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
@@ -21,7 +22,8 @@ import (
 // This file is the shell gate of the sessions that bfc starts (ADR 0042):
 // bfc hook shell, the PreToolUse hook on Bash. It refuses the fixed denials
 // and the commands of a short table that gate.allow does not permit; every
-// other command runs. Outside a session that bfc started, which bfc marks
+// other command runs. The First mate has a list of commands instead, and the
+// fixed denials hold for it too (ADR 0051). Outside a session that bfc started, which bfc marks
 // with BFC_RUN, the hook allows every command.
 
 func newHookShellCmd() *cobra.Command {
@@ -71,13 +73,13 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 	if in.ToolName != "Bash" || strings.TrimSpace(command) == "" {
 		return nil
 	}
+	g := &shellGate{cmd: cmd, mark: mark, command: command, cwd: in.Cwd}
 	if mark == firstmateMark {
-		if refusal := firstmateRefusal(shellgate.Parse(command)); refusal != "" {
+		if refusal := g.judgeFirstmate(); refusal != "" {
 			return deny(cmd, refusal)
 		}
 		return nil
 	}
-	g := &shellGate{cmd: cmd, mark: mark, command: command, cwd: in.Cwd}
 	verdict := g.judge()
 	g.log(verdict)
 	if verdict.allow {
@@ -124,22 +126,66 @@ func (g *shellGate) shortID() string {
 // repo reads the repository from the session's directory.
 func (g *shellGate) repo() repoGit { return repoGit{g.cmd.Context(), g.cwd, extraEnv(g.cmd)} }
 
-func (g *shellGate) judge() verdict {
-	ctx := g.cmd.Context()
+// open finds the repository that the command runs in.
+func (g *shellGate) open() (*store.Store, error) {
 	wd, err := workDir(g.cmd)
 	if err != nil {
-		return verdict{false, "error", err.Error()}
+		return nil, err
 	}
 	if g.cwd == "" {
 		g.cwd = wd
 	}
 	s, err := openStoreAt(g.cmd, g.cwd)
 	if err != nil {
-		return verdict{false, "error", "cannot read the repository of " + g.cwd + ": " + err.Error()}
+		return nil, fmt.Errorf("cannot read the repository of %s: %w", g.cwd, err)
 	}
 	g.root = s.Root()
-	if g.common, err = s.CommonDir(ctx); err != nil {
-		return verdict{false, "error", "cannot find the git directory: " + err.Error()}
+	if g.common, err = s.CommonDir(g.cmd.Context()); err != nil {
+		return nil, fmt.Errorf("cannot find the git directory: %w", err)
+	}
+	return s, nil
+}
+
+// judgeFirstmate says why the First mate may not run the command, "" when it
+// may: it has its own commands and those of the config, or with commands: all
+// what a Task may run, and the fixed denials hold for all of them (ADR 0051).
+func (g *shellGate) judgeFirstmate() string {
+	s, err := g.open()
+	if err != nil {
+		return firstmateCannot + err.Error()
+	}
+	line := shellgate.Parse(g.command)
+	refusal := firstmateRefusal(line, nil)
+	if refusal != "" { // the config is read only for a line that needs it
+		role, err := loadRole(g.cmd.Context(), s, roleFirstmate)
+		switch {
+		case err != nil:
+			return firstmateCannot + err.Error()
+		case !role.AllCommands:
+			refusal = firstmateRefusal(line, role.Commands)
+		default:
+			refusal = ""
+			if v := g.table(line); !v.allow {
+				refusal = firstmateCannot + v.reason + "."
+			}
+		}
+	}
+	if refusal != "" {
+		return refusal
+	}
+	d, err := g.fixed(line)
+	switch {
+	case err != nil:
+		return firstmateCannot + err.Error()
+	case d != nil:
+		return firstmateCannot + d.Rule + ": " + d.Reason + "."
+	}
+	return ""
+}
+
+func (g *shellGate) judge() verdict {
+	if _, err := g.open(); err != nil {
+		return verdict{false, "error", err.Error()}
 	}
 	line := shellgate.Parse(g.command)
 
@@ -150,7 +196,11 @@ func (g *shellGate) judge() verdict {
 		return verdict{false, "fixed", d.Rule + ": " + d.Reason}
 	}
 
-	// Step 2: the table. The config is read only for a command that is in it.
+	return g.table(line)
+}
+
+// table is step 2. The config is read only for a command that is in the table.
+func (g *shellGate) table(line shellgate.Line) verdict {
 	refusal := shellgate.Refused(line, g.permitted())
 	if refusal == nil {
 		return verdict{true, "allow", "no rule refuses it"}
@@ -183,6 +233,9 @@ func openStoreAt(cmd *cobra.Command, dir string) (*store.Store, error) {
 // fixed is step 1. It returns the first fixed denial the command reaches.
 func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 	facts := shellgate.Facts{Gates: gateCommands}
+	if g.mark == firstmateMark { // bfc checks its Gates against the developer's words (ADR 0049)
+		facts.Gates = slices.DeleteFunc(slices.Clone(gateCommands), func(c string) bool { return slices.Contains(core.Gates, c) })
+	}
 	if line.MentionsPush() {
 		facts.Default, _ = g.repo().defaultBranch()
 		facts.Current, _ = g.repo().git("symbolic-ref", "--short", "-q", "HEAD")
