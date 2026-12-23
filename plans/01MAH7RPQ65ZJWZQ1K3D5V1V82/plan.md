@@ -4,7 +4,9 @@ The app today is a Go module in `desktop/` (Wails v3): `internal/bfccli` runs `b
 
 Kept: ADR 0027 decision 4 (only through `bfc … --json`), the Gates submit and approve (ADR 0033), the First mate (ADR 0044). Changed: ADR 0027 decision 5 (Wails with Svelte). The tracking issue is #316.
 
-Assumed, not yet grilled: React with Tailwind CSS and shadcn/ui; the bridge is TypeScript in Electron's main process; the new app is built in `desktop/app/` beside the Wails app, which stays the released one until the next plan.
+Decided by the maintainer: Electron replaces the Wails app; there are never two Desktop apps for users. The code of both is in the repository only from this plan until `bfc-efwv`, because the release needs an app it can install; until then every release has the Wails app alone.
+
+Assumed, not yet grilled: React with Tailwind CSS and shadcn/ui; the bridge is TypeScript in Electron's main process; the new app is built in `desktop/app/`. The Wails app gets only fixes meanwhile.
 
 Where a plain translation goes wrong:
 
