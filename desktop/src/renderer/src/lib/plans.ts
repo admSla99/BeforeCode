@@ -69,6 +69,9 @@ export function planGroups({ work, plans, inbox }: PlanSources, now: Date): Plan
   return (Object.keys(titles) as GroupId[]).filter((id) => rows[id].length).map((id) => ({ id, title: titles[id], rows: rows[id] }));
 }
 
+/** stateWord is the state of a plan in the search, which has done ones of any age. */
+export const stateWord = ({ state }: Pick<Plan, "state">): string => ({ draft: "Draft", "in-review": "In review", approved: "Approved", "in-progress": "In progress", done: "Done" })[state] ?? state;
+
 /** searchPlans finds plans by a part of their title or Short ID, in bfc's order. */
 export function searchPlans(plans: Plan[], query: string): Plan[] {
   const part = query.trim().toLowerCase();

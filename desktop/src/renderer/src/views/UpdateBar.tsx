@@ -9,9 +9,9 @@ export function UpdateBar({ update, onInstall, onRestart }: { update: UpdateStat
   if (!update || (update.phase === "none" && !update.error)) return null;
   const { phase, version, percent, error, running, releaseURL } = update;
   return (
-    <div role="region" aria-label="Update" className="flex flex-wrap items-center gap-3 border-b bg-card px-5 py-2">
+    <div role="region" aria-label="Update" className="m-2.5 flex flex-col items-start gap-2 rounded-xl border bg-card p-3 text-xs wrap-anywhere">
       {phase === "available" && (
-        <Button variant="default" onClick={onInstall}>
+        <Button variant="default" className="h-7 max-w-full px-2.5" onClick={onInstall}>
           Update to {version} and restart
         </Button>
       )}
@@ -20,7 +20,7 @@ export function UpdateBar({ update, onInstall, onRestart }: { update: UpdateStat
           <span>
             Downloading {version}… {percent} %
           </span>
-          <progress aria-label="Download of the update" max={100} value={percent} />
+          <progress className="w-full accent-foreground" aria-label="Download of the update" max={100} value={percent} />
         </>
       )}
       {phase === "ready" && (
@@ -28,7 +28,7 @@ export function UpdateBar({ update, onInstall, onRestart }: { update: UpdateStat
           <span>
             {version} is downloaded. Restarting ends {running.join(", ")}. A runner goes on.
           </span>
-          <Button variant="default" onClick={onRestart}>
+          <Button variant="default" className="h-7 max-w-full px-2.5" onClick={onRestart}>
             Restart now
           </Button>
         </>

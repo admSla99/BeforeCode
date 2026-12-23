@@ -12,13 +12,19 @@ export type Tab = "inbox" | "plans" | "conversation";
 export interface State {
   status: BfcStatus | null;
   repository: string;
+  /** The repositories opened last, for the menu. */
+  repositories: string[];
   plans: Plan[] | null;
   inbox: InboxData | null;
   tab: Tab;
   exchanges: Exchange[];
+  /** The turns of the log, and why it could not be read. */
   conversation: FirstmateTurn[];
+  logError: string;
   error: string;
   loading: boolean;
+  /** Set once the start knows whether there is a repository to open. */
+  ready: boolean;
   /** The open plan. */
   current: PlanDetail | null;
   /** The turn of Claude on it. */
@@ -73,13 +79,16 @@ export class AppStore {
     this.state = {
       status: null,
       repository: "",
+      repositories: [],
       plans: null,
       inbox: null,
       tab: "inbox",
       exchanges: [],
       conversation: [],
+      logError: "",
       error: "",
       loading: false,
+      ready: false,
       current: null,
       turn: null,
       submitted: [],
@@ -131,7 +140,7 @@ export class AppStore {
         // A turn may have written plans, and its turn is in the log.
         if (e.kind === "answered" || e.kind === "failed" || e.kind === "stopped") {
           void this.reload();
-          if (this.state.tab === "conversation") void this.loadConversation();
+          void this.loadConversation();
         }
       }),
     ];
@@ -163,11 +172,13 @@ export class AppStore {
       this.set({ paneOpen: await this.service.TasksPaneOpen() });
       const status = await this.service.Bfc();
       this.set({ status });
+      this.set({ repositories: await this.service.Repositories() });
       const last = await this.service.LastRepository();
       if (last && status.found) await this.open(last);
     } catch (e) {
       this.set({ error: errorText(e) });
     }
+    this.set({ ready: true });
   }
 
   setFocused(focused: boolean): void {
@@ -219,7 +230,7 @@ export class AppStore {
     try {
       const [plans, inbox] = await Promise.all([this.service.Plans(repository), this.service.Inbox(repository)]);
       if (!same()) return;
-      this.set({ plans, inbox });
+      this.set({ plans, inbox, error: "" });
       const id = this.state.current?.short_id;
       if (!id) return;
       const next = await this.service.Plan(repository, id);
@@ -244,6 +255,7 @@ export class AppStore {
       repository: dir,
       current: null,
       turn: null,
+      lastSync: null,
       plans: null,
       inbox: null,
       work: null,
@@ -251,28 +263,39 @@ export class AppStore {
       openError: "",
       exchanges: [],
       conversation: [],
+      logError: "",
       submitted: [],
       tab: "inbox",
       error: "",
       loading: true,
     });
+    void this.loadConversation();
     await this.reload();
     void this.service.OpenRepository(dir);
     this.set({ loading: false });
+    // Only a folder that did open is offered again.
+    if (this.state.repository === dir && this.state.plans) this.set({ repositories: await this.service.RememberRepository(dir) });
   }
 
-  async choose(): Promise<void> {
+  /** reopen opens a repository of the menu; one that is gone or no clone rejects, and the open one stays. */
+  readonly reopen = async (dir: string): Promise<void> => {
+    if (dir === this.state.repository) return;
+    await this.service.Plans(dir);
+    await this.open(dir);
+  };
+
+  readonly choose = async (): Promise<void> => {
     try {
       const dir = await this.service.ChooseRepository();
       if (dir) await this.open(dir);
     } catch (e) {
       this.set({ error: errorText(e) });
     }
-  }
+  };
 
-  refresh(): void {
-    void this.service.SyncNow(this.state.repository);
-  }
+  readonly refresh = async (): Promise<void> => {
+    await this.service.SyncNow(this.state.repository);
+  };
 
   async show(tab: Tab): Promise<void> {
     this.set({ tab });
@@ -280,10 +303,13 @@ export class AppStore {
   }
 
   private async loadConversation(): Promise<void> {
+    const { repository } = this.state;
+    const same = () => this.state.repository === repository;
     try {
-      this.set({ conversation: await this.service.FirstmateLog(this.state.repository) });
+      const conversation = await this.service.FirstmateLog(repository);
+      if (same()) this.set({ conversation, logError: "" });
     } catch (e) {
-      this.set({ error: errorText(e) });
+      if (same()) this.set({ logError: errorText(e) });
     }
   }
 

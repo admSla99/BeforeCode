@@ -33,8 +33,10 @@ export function guard(contents: WebContents): void {
 export function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     title: "BeforeCode",
-    width: 1100,
-    height: 720,
+    width: 1200,
+    height: 780,
+    minWidth: 900,
+    minHeight: 560,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
