@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,9 +201,172 @@ func TestShellHookDeniesAPathOutsideTheWorktree(t *testing.T) {
 	}
 }
 
-// bfc-mab5 AC-1, AC-4: of the commands that the agents of a real run gave
-// (#299), all run at once but the one that names a path outside the
-// worktree, and none starts Claude Code.
+// bfc-f7k8 AC-1: a comment, a pattern, a route or a sentence that starts with
+// a slash, a backslash or ~ is no path, alone, joined with others and behind
+// bfc evidence run.
+func TestShellHookRunsTextThatOnlyLooksLikeAPath(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	for _, command := range []string{
+		// The table of issue #314.
+		"cat > x.go <<'EOF'\npackage main\n\n// Add adds.\nfunc Add() {}\nEOF",
+		"cat > x.js <<'EOF'\nconst a = /ab+c/.test(s)\nEOF",
+		"cat > r.md <<'EOF'\nCall /api/users for it.\nEOF",
+		"git commit -F - <<'EOF'\nfix: x\n\n/api answers 404\nEOF",
+		"git commit -m '/api now answers 404'",
+		"sed -n '/func main/,/^}/p' main.go",
+		"awk '/func/ {print}' main.go",
+		"grep -rn '/api/users' .",
+		"rg '/v1/' .",
+		"printf '// note\\n' > a.go",
+		"go test -run /sub ./...",
+		"echo '~5 files changed'",
+		// More of the same.
+		"cat > x.go <<'EOF'\nvar a = 1 //nolint:gosec\nEOF",
+		"cat > a.css <<'EOF'\n/* a */\nEOF",
+		"cat > a.svelte <<'EOF'\n<div>\n</div>\nEOF",
+		`grep -rE '\d+' .`,
+		`grep -r '\bfoo\b' .`,
+		`grep -r '\.go' .`,
+		"go test -run=/sub ./...",
+		// A backslash names no drive, also where the drive exists.
+		`printf '\c'`,
+	} {
+		for _, c := range []string{command, "git status && " + command, "bfc evidence run -- " + command} {
+			if decision, reason := shell(t, e.wt, c).decision(t); decision != "allow" {
+				t.Errorf("%q: decision = %q, reason = %q; want allow", c, decision, reason)
+			}
+		}
+	}
+}
+
+// deniedInEveryForm checks that the gate denies the path alone, as the value
+// of a flag, in bash -c and in a heredoc that a shell runs.
+func (e gateEnv) deniedInEveryForm(t *testing.T, path string) {
+	t.Helper()
+	word := path
+	if strings.Contains(path, `\`) {
+		word = `"` + strings.ReplaceAll(path, `\`, `\\`) + `"`
+	}
+	for _, command := range []string{
+		"cat " + word,
+		"git diff --no-index --output=" + word,
+		"bash -c 'cat " + word + "'",
+		"bash <<'EOF'\ncat " + word + "\nEOF",
+	} {
+		decision, reason := shell(t, e.wt, command).decision(t)
+		if decision != "deny" || !strings.Contains(reason, "no path outside the worktree") {
+			t.Errorf("%q: decision = %q, reason = %q; want a denial of the path", command, decision, reason)
+		}
+	}
+}
+
+// bfc-f7k8 AC-2, AC-3: a word that can name a path outside the worktree is
+// denied in every form, whether the file exists or not. The known names of
+// system directories mean the same on every system.
+func TestShellHookDeniesEveryPathThatLeadsOutside(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	paths := []string{
+		"/etc/passwd", "//etc/passwd", "/./etc/passwd", "/x/../etc/passwd", "/tmp/x", "/tmp/no-such-dir/new", "/usr/bin", "/",
+		"~", "~/.ssh/id_rsa", "~name/x", "../../../x", "C:/x", `C:\x`, `\Users\x`,
+		filepath.ToSlash(filepath.Join(e.dir, "no-such-dir", "new")),
+	}
+	if runtime.GOOS == "windows" {
+		paths = append(paths, "/c", "/c/x", "//server/share/x", `\\server\share\x`, `\\?\C:\x`)
+	}
+	for _, path := range paths {
+		e.deniedInEveryForm(t, path)
+	}
+}
+
+// Issue #314: the root and the names in it are paths however the shell is told
+// to find them, and the /* of a comment is not. Only a closing */ and the
+// place of the word tell rm -rf /* from a comment.
+func TestShellHookTellsAPatternOfTheRootFromAComment(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	denied := []string{
+		"rm -rf /*", "rm -rf //*", "rm -rf /* && ls", "chmod -R 777 /*", "ls -d /*", "rm -rf /.", "rm -rf /./", "rm -rf /e*", "rm -rf /?tc",
+		"rm -rf /", "find / -delete", "cp x /", "rm -rf ~/*",
+		"rm -rf /**", "rm -rf /./x", "rm -rf /.*", "rm -rf /[!x]*", "rm -rf /[a-e]*/x", "rm -rf /{etc,usr}", "rm -rf /{e,u}*",
+		"docker run -v /:/mnt x", "docker run -v /etc:/mnt x",
+		// A variable that is not set leaves the root.
+		"rm -rf /$DIR", `rm -rf "/$DIR"`, `rm -rf "/${DIR}/x"`, `rm -rf /"$DIR"/*`, "rm -rf /$1",
+		"cat /$(echo etc)/passwd", `cat "/$(echo etc)/passwd"`, "cat /`echo etc`/passwd",
+		// No comment: the word is an argument, or nothing closes it.
+		"rm -rf /* tmp*/", "rm -rf /*; ls -d */", "rm -rf $(ls) /*",
+	}
+	if runtime.GOOS == "windows" {
+		denied = append(denied, "rm -rf /c/*", "docker run -v /c:/mnt x", "rm -rf /{c,x}/y")
+	}
+	for _, command := range denied {
+		for _, c := range []string{command, "git status && " + command, "bash -c '" + command + "'", "bash <<'EOF'\n" + command + "\nEOF"} {
+			if decision, reason := shell(t, e.wt, c).decision(t); decision != "deny" || !strings.Contains(reason, "no path outside the worktree") {
+				t.Errorf("%q: decision = %q, reason = %q; want a denial of the path", c, decision, reason)
+			}
+		}
+	}
+	for _, command := range []string{
+		"cat > a.css <<'EOF'\n/* a */\n.a { color: red; } \nEOF",
+		"cat > a.js <<'EOF'\n/**\n * Adds a and b.\n */\nconst x = 1; /* one */\nEOF",
+		"cat > a.css <<'EOF'\n/****\n * a\n ****/\nEOF",
+		`grep -rn '/\*' .`,
+		`grep -rn '\.' .`,
+		`grep '\$' main.go`,
+		"rg '/foo*' .",
+		"sed -n '/foo$/p' main.go",
+		"sed '/^$/d' main.go",
+		"rg '/{id}/' .",
+		"rg '/:id' .",
+	} {
+		for _, c := range []string{command, "git status && " + command, "bfc evidence run -- " + command} {
+			if decision, reason := shell(t, e.wt, c).decision(t); decision != "allow" {
+				t.Errorf("%q: decision = %q, reason = %q; want allow", c, decision, reason)
+			}
+		}
+	}
+}
+
+// bfc-f7k8 AC-3: a link in the worktree that leads out of it is followed,
+// also to a file that does not exist yet.
+func TestShellHookFollowsALinkThatLeadsOut(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	link := filepath.Join(e.wt, "escape")
+	if err := os.Symlink(e.dir, link); err != nil {
+		// Windows without the privilege for symbolic links still has junctions.
+		if out, jerr := exec.Command("cmd", "/c", "mklink", "/J", link, e.dir).CombinedOutput(); runtime.GOOS != "windows" || jerr != nil {
+			t.Skipf("cannot make a link here: %v; %s", err, out)
+		}
+	}
+	e.deniedInEveryForm(t, filepath.ToSlash(filepath.Join(link, "new")))
+}
+
+// bfc-f7k8 AC-4: on Linux and macOS a directory of the root that is not in
+// the list of known names counts because it exists. No test can make one
+// there, so this takes what the machine has, such as /lost+found or /cores.
+func TestShellHookDeniesAnUnlistedDirectoryOfTheRoot(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("on Windows the list and the drives decide, not the disk")
+	}
+	entries, err := os.ReadDir("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(entries, func(f os.DirEntry) bool { return !slices.Contains(systemDirs, f.Name()) })
+	if i < 0 {
+		t.Skip("every entry of / is in the list")
+	}
+	e := gateRepo(t, "")
+	name := entries[i].Name()
+	e.deniedInEveryForm(t, "/"+name+"/x")
+	e.deniedInEveryForm(t, "/"+name[:len(name)-1]+"?/x")
+}
+
+// bfc-mab5 AC-1, AC-4, bfc-f7k8 AC-5: the commands that the agents of a real
+// run gave (#299) all run at once, and none starts Claude Code.
 func TestShellHookRunsTheCommandsOfARealRunAtOnce(t *testing.T) {
 	t.Parallel()
 	e := gateRepo(t, "")
@@ -220,8 +386,8 @@ func TestShellHookRunsTheCommandsOfARealRunAtOnce(t *testing.T) {
 			denied = append(denied, command+" → "+reason)
 		}
 	}
-	if len(denied) != 1 || !strings.Contains(denied[0], "sed -n '/Open questions/") || !strings.Contains(denied[0], "no path outside the worktree") {
-		t.Errorf("denied:\n%s\nwant only the sed script that reads as a path", strings.Join(denied, "\n"))
+	if len(denied) != 0 {
+		t.Errorf("denied:\n%s\nwant all 43 to run", strings.Join(denied, "\n"))
 	}
 	if n := e.reviewed(t); n != 0 {
 		t.Errorf("Claude Code was started %d times", n)
