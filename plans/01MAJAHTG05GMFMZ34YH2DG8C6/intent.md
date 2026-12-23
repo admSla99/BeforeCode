@@ -1,20 +1,28 @@
 ---
 title: 'Desktop app: the base of the new design'
-labels: []
+labels: [desktop-app]
 ---
+
+## The ask
+
+> "chcem nieco moderne a minimalisticke celu apku by som chcel spravit v style apple alebo ako t3 code . cize cisty dizajn"
+
+> "ano, toto je ten smer"
+
+> "priprav plán na základ dizajnu"
 
 ## Problem
 
-<!-- What is wrong or missing today? A few sentences. -->
+The Desktop app shows the same work in the Inbox, in the Plans list and in the Tasks pane, and the First mate is one box among them. It has many borders, IDs and colours, so what really waits for the developer does not stand out.
 
 ## Who it is for
 
-<!-- Who has the problem, and who benefits when it is solved. -->
+The developer who works with the First mate in the Desktop app, and the reviewer who opens it to approve a plan.
 
 ## How we know it worked
 
-<!-- An observable result, not a task list. -->
+The app opens on the conversation with the First mate, with the plans on the left. What waits for the developer stands out as the only colour, each thing is in one place, and nothing the app could do before is missing.
 
 ## Out of scope
 
-<!-- What this plan deliberately does not solve. -->
+- The crewmates (`bfc-hpc6`), the new page of a plan with its Discussion, the First mate's live step and Settings: the later slices of #330.
