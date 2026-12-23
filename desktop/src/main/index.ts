@@ -14,7 +14,7 @@ import { handleCalls, handleUpdates } from "./ipc";
 import { Service } from "./service";
 import { appDir, settingsPath } from "./settings";
 import { startBfc, tellStart, type Started } from "./shared";
-import { Updates } from "./update";
+import { runsAsAppImage, Updates } from "./update";
 import { createWindow, isAppPage, openExternal } from "./window";
 
 const configDir = userConfigDir(process.env, process.platform, homedir());
@@ -52,7 +52,9 @@ function realPath(path: string): string {
 const testFeed = app.isPackaged ? undefined : process.env.BFC_TEST_UPDATE_CONFIG;
 function appUpdater() {
   if (process.platform === "darwin" || !(app.isPackaged || testFeed)) return null;
-  const updater = electronUpdater.autoUpdater;
+  // autoUpdater goes by the file package-type, which packing the .deb writes
+  // into the folder that the AppImage is packed from too.
+  const updater = runsAsAppImage(process.env, process.execPath) ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater;
   if (testFeed) {
     updater.forceDevUpdateConfig = true;
     updater.updateConfigPath = testFeed;

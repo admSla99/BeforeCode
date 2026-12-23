@@ -173,20 +173,34 @@ async function install(options: StartOptions, notes: string[]): Promise<string> 
     notes.push(`Could not install bfc in ${dir}: ${(e as Error).message}`);
     return "";
   }
-  if (platform !== "win32" && !onPath(dir, options)) {
+  if (platform === "win32") {
+    await joinUserPath(dir, options, notes);
+  } else if (!onPath(dir, options)) {
     // As install.sh, which edits no shell profile.
     notes.push(`${dir} is not on your PATH. Add it in your shell profile (~/.profile, ~/.bashrc or ~/.zshrc): export PATH="${dir}:$PATH"`);
   }
   return path;
 }
 
-/** joinUserPath puts dir on the user's Path on Windows when the app does not have it on PATH. */
+/**
+ * pathPending is a file beside bfc that says that the app could not put dir on
+ * the user's Path. The next start tries again only then: a Path without dir may
+ * also be what the person wants, as with BFC_SKIP_PATH of install.ps1.
+ */
+const pathPending = (dir: string) => join(dir, ".path-pending");
+
+/** joinUserPath puts dir on the user's Path on Windows. */
 async function joinUserPath(dir: string, options: StartOptions, notes: string[]): Promise<void> {
-  const { platform, addPath = addToUserPath } = options;
-  if (platform !== "win32" || onPath(dir, options)) return;
+  const { addPath = addToUserPath } = options;
   try {
-    await addPath(dir);
+    if (!onPath(dir, options)) await addPath(dir);
+    rmSync(pathPending(dir), { force: true });
   } catch (e) {
+    try {
+      writeFileSync(pathPending(dir), "");
+    } catch {
+      // then no later start tries again
+    }
     notes.push(`bfc is installed, but ${dir} could not be added to your user Path; add it yourself: ${(e as Error).message}`);
   }
 }
@@ -224,13 +238,12 @@ export async function startBfc(options: StartOptions): Promise<Started> {
 
   const dir = installDir(options);
   let path = look() ?? firstIn([dir], platform);
-  if (path) await update(path, options, notes);
-  else path = (await install(options, notes)) || null;
+  if (path) {
+    await update(path, options, notes);
+    if (platform === "win32" && existsSync(pathPending(dir))) await joinUserPath(dir, options, notes);
+  } else path = (await install(options, notes)) || null;
   if (!path) return { bfc: new Bfc({ notFound: new NotFoundError(["PATH", dir]) }), path: "", notes, oldApp: "" };
 
-  // At each start, not only at the one that installs bfc: that one may have
-  // failed to change the Path, and terminals would stay without bfc.
-  if (dirname(path) === dir) await joinUserPath(dir, options, notes);
   // What the app starts, such as the hooks of a session, runs this bfc too.
   if (!onPath(dirname(path), options)) env.PATH = [env.PATH, dirname(path)].filter(Boolean).join(delimiter);
   let oldApp = "";

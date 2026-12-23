@@ -23,6 +23,15 @@ export interface UpdatesOptions {
   interval?: number;
 }
 
+/**
+ * runsAsAppImage says whether the program at exe runs from the AppImage of the
+ * environment. APPIMAGE alone may come from another AppImage that started it,
+ * such as a terminal.
+ */
+export function runsAsAppImage(env: NodeJS.ProcessEnv, exe: string): boolean {
+  return !!env.APPIMAGE && !!env.APPDIR && exe.startsWith(env.APPDIR.replace(/\/*$/, "/"));
+}
+
 const firstLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n", 1)[0];
 
 export class Updates implements UpdateCalls {

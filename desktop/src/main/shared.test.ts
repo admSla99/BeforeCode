@@ -119,6 +119,14 @@ describe("AC-5: a bfc that is there", () => {
     c.options.env = { ...c.options.env, PATH: c.onPath };
     expect((await startBfc(c.options)).notes).toEqual([]);
     expect(addPath.mock.calls).toEqual([[c.installDir], [c.installDir]]);
+    expect(readdirSync(c.installDir)).toEqual([name]);
+  });
+
+  it("leaves the user's Path to a person who keeps the directory of the scripts out of it", async () => {
+    const c = computer();
+    file(join(c.installDir, name), "v1.2.0");
+    expect((await startBfc(c.options)).notes).toEqual([]);
+    expect(c.addPath).not.toHaveBeenCalled();
   });
 
   it.each(["v1.2.0", "v1.2.1", "v2.0.0", "dev", "something else"])("leaves %s as it is", async (version) => {

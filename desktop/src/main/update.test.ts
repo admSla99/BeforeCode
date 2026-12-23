@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { UpdateState } from "@shared/update";
 import { waitFor } from "../../test/fake";
 import { newUpdater, serveRelease } from "../../test/updateServer";
-import { releaseURL, timing, Updates, type UpdatesOptions } from "./update";
+import { releaseURL, runsAsAppImage, timing, Updates, type UpdatesOptions } from "./update";
 
 // Plan bfc-efwv T-2: the real electron-updater against a release on a local
 // server.
@@ -33,6 +33,18 @@ async function start() {
 }
 
 const downloads = (requests: string[]) => requests.filter((path) => path.endsWith(".exe"));
+
+describe("the kind of the package", () => {
+  const mount = "/tmp/.mount_BeforeAbc123";
+  it.each([
+    ["an AppImage", { APPIMAGE: "/home/a/BeforeCode.AppImage", APPDIR: mount }, `${mount}/beforecode`, true],
+    ["the .deb", {}, "/opt/BeforeCode/beforecode", false],
+    ["the .deb, started from another AppImage", { APPIMAGE: "/home/a/Terminal.AppImage", APPDIR: mount }, "/opt/BeforeCode/beforecode", false],
+    ["a directory that only starts with the same name", { APPIMAGE: "/home/a/x.AppImage", APPDIR: mount }, `${mount}4/beforecode`, false],
+  ])("knows %s", (_, env, exe, want) => {
+    expect(runsAsAppImage(env, exe)).toBe(want);
+  });
+});
 
 describe("the check", () => {
   // AC-6: without a click nothing is downloaded.
