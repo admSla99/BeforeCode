@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/config"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/shellgate"
@@ -77,6 +78,11 @@ func runShellHook(cmd *cobra.Command, _ []string) error {
 	if mark == firstmateMark {
 		if refusal := g.judgeFirstmate(); refusal != "" {
 			return deny(cmd, refusal)
+		}
+		// A Grill that the First mate starts inherits its mark, and an allow
+		// would override the shorter list of its session.
+		if kind, _ := lookupEnv(cmd, claude.StartedEnv); kind != firstmateMark {
+			return nil
 		}
 		// The list of its session is the same, but a hook of the developer may
 		// rewrite the command, as one that shortens outputs does, and in
@@ -159,7 +165,12 @@ func (g *shellGate) judgeFirstmate() string {
 	}
 	line := shellgate.Parse(g.command)
 	refusal := firstmateRefusal(line, nil)
-	if refusal != "" { // the config is read only for a line that needs it
+	// A Gate stands only in a line of its own commands: another one could hide
+	// from bfc that an agent takes it (env -u CLAUDECODE bfc approve), and then
+	// nobody checks the developer's words (ADR 0049).
+	gate := shellgate.Fixed(line, shellgate.Facts{Gates: core.Gates})
+	hasGate := gate != nil && gate.Rule == shellgate.RuleGate
+	if refusal != "" && !hasGate { // the config is read only for a line that needs it
 		role, err := loadRole(g.cmd.Context(), s, roleFirstmate)
 		switch {
 		case err != nil:
@@ -247,12 +258,19 @@ func (g *shellGate) fixed(line shellgate.Line) (*shellgate.Denial, error) {
 		return d, nil
 	}
 	root := realPath(g.root)
-	for _, w := range line.Words() {
-		if where, outside := outsideRoot(root, g.cwd, w); outside {
-			return &shellgate.Denial{
-				Rule:   shellgate.RuleOutside,
-				Reason: fmt.Sprintf("%s resolves to %s, outside the worktree %s that this session works in; name only paths inside it", w, filepath.ToSlash(where), filepath.ToSlash(root)),
-			}, nil
+	for _, words := range line.Commands() {
+		// The First mate's bfc commands take IDs and texts, such as a message
+		// that starts with /login, and no path.
+		if g.mark == firstmateMark && words[0] == "bfc" {
+			continue
+		}
+		for _, w := range words {
+			if where, outside := outsideRoot(root, g.cwd, w); outside {
+				return &shellgate.Denial{
+					Rule:   shellgate.RuleOutside,
+					Reason: fmt.Sprintf("%s resolves to %s, outside the worktree %s that this session works in; name only paths inside it", w, filepath.ToSlash(where), filepath.ToSlash(root)),
+				}, nil
+			}
 		}
 	}
 	return nil, nil

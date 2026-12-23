@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 )
 
 // readingCommands are the commands of the plan bfc-p4jw that the First mate
@@ -23,6 +25,7 @@ var readingCommands = []string{
 func mayRun(t *testing.T, dir string, commands map[string]string) {
 	t.Helper()
 	setEnv(t, runEnv, firstmateMark)
+	setEnv(t, claude.StartedEnv, firstmateMark)
 	for command, want := range commands {
 		decision, reason := shell(t, dir, command).decision(t)
 		if want == "" && decision != "allow" || want != "" && (decision != "deny" || !strings.Contains(reason, want)) {
@@ -51,6 +54,7 @@ func TestTheFirstMateReadsWithCommands(t *testing.T) {
 		"git log --oneline -5 | head -n 3 && git status; gh pr checks 12 || bfc usage --json": "",
 		"gh run view 5 --log-failed 2>&1 | grep -n FAIL | wc -l":                              "",
 		"bfc approve bfc-7k2m --words 'Approve it.'":                                          "",
+		"bfc comment bfc-7k2m -m '/login returns 500'":                                        "",
 		"git log > log.txt":              list,
 		"git diff --output=x":            list,
 		"git show $(git rev-parse HEAD)": list,
@@ -101,13 +105,33 @@ func TestTheCommandsThatTheConfigAdds(t *testing.T) {
 		"go vet ./... > vet.txt":       "",
 		"for f in *; do echo $f; done": "",
 		"bfc approve bfc-7k2m":         "",
-		"curl https://example.com":     `"curl" in gate.allow`,
-		"git push origin bfc-x":        `"git push" in gate.allow`,
-		"cat ../secret":                "no path outside the worktree",
+		// The Gate must see that an agent takes it.
+		"env -u CLAUDECODE bfc approve bfc-7k2m":  "It runs only bfc with",
+		"CLAUDECODE= bfc approve bfc-7k2m":        "It runs only bfc with",
+		"unset CLAUDECODE; bfc approve bfc-7k2m":  "It runs only bfc with",
+		"bash -c 'CLAUDECODE= bfc done bfc-7k2m'": "It runs only bfc with",
+		"curl https://example.com":                `"curl" in gate.allow`,
+		"git push origin bfc-x":                   `"git push" in gate.allow`,
+		"cat ../secret":                           "no path outside the worktree",
 	})
 	mayRun(t, dir, refusedAlways)
 	setEnv(t, runEnv, "")
 	if got := tell(t, dir, args)["--allowedTools"]; got[len(got)-1] != "Bash" {
 		t.Errorf("allowed %q", got)
+	}
+}
+
+// A Grill that the First mate starts inherits BFC_RUN. The hook refuses it
+// what the First mate may not run, but allows it nothing: that would override
+// the shorter list of its own session (AC-3).
+func TestAGrillInsideTheFirstMateGetsNoMore(t *testing.T) {
+	t.Parallel()
+	dir, _, _ := teamRepo(t, "roles:\n  firstmate:\n    commands: all\n")
+	setEnv(t, runEnv, firstmateMark)
+	setEnv(t, claude.StartedEnv, "1")
+	for command, want := range map[string]string{"bfc run bfc-7k2m --background": "", "git log": "", "go vet ./...": "", "git push --force origin x": "deny"} {
+		if decision, reason := shell(t, dir, command).decision(t); decision != want {
+			t.Errorf("%q: decision = %q, reason = %q; want %q", command, decision, reason, want)
+		}
 	}
 }

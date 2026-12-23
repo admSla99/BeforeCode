@@ -6,7 +6,8 @@
 //
 // The lexer is conservative: where it cannot tell what the shell would do
 // (a substitution, a variable, a group), it says so with Dynamic, and the
-// First mate, which runs only plain bfc commands, cannot run the line.
+// First mate, which runs only plain commands of a list, cannot run the line
+// unless its commands are all (ADR 0051).
 package shellgate
 
 import (
