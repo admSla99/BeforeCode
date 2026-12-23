@@ -13,7 +13,7 @@ import (
 // Issue #260 AC-2 distinguishes offered tools from pre-approved tools.
 func TestOfferedToolsCommandLine(t *testing.T) {
 	t.Parallel()
-	for _, tools := range [][]string{nil, {}, {"Bash", "Read", "Grep", "Glob"}} {
+	for _, tools := range [][]string{nil, {}, agent.NoTools, {"Bash", "Read", "Grep", "Glob"}} {
 		t.Run(strings.Join(tools, ","), func(t *testing.T) {
 			t.Parallel()
 			record := filepath.Join(t.TempDir(), "args")
@@ -25,7 +25,7 @@ func TestOfferedToolsCommandLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, args, _ := strings.Cut(string(data), "\n")
-			want := "-p\n--output-format\nstream-json\n--verbose\n"
+			want := "-p\n--output-format\nstream-json\n--verbose\n--strict-mcp-config\n"
 			if len(tools) > 0 {
 				want += "--tools\n" + strings.Join(tools, "\n") + "\n"
 			}

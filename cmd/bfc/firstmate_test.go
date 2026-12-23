@@ -151,6 +151,14 @@ func TestFirstmateWakeAndDelta(t *testing.T) {
 	if !strings.Contains(a, "Question "+q+" answered") || !strings.HasPrefix(a[strings.LastIndex(a, "\n--\n")+4:], "Changes in the Plans ref") {
 		t.Fatal(a)
 	}
+	// Plan bfc-p4jw AC-14: only a message of the developer is worth more.
+	if !strings.Contains(a, "\n--effort\nlow\n") {
+		t.Fatal("a wake does not run at low effort: ", a)
+	}
+	mustBfc(t, dir, "firstmate", "-m", "Anything else?")
+	if a := readFile(t, args); !strings.Contains(a, "\n--effort\nmedium\n") {
+		t.Fatal("a message does not run at the effort of the role: ", a)
+	}
 	if out := mustBfc(t, dir, "firstmate", "wake", "--json"); strings.TrimSpace(out) != `{"woke":false}` {
 		t.Fatal(out)
 	}
@@ -291,7 +299,7 @@ func TestFirstmateRefusalSaysWhatPasses(t *testing.T) {
 	dir, _, _, _ := grillRepo(t)
 	setEnv(t, runEnv, firstmateMark)
 	for _, c := range []struct{ command, names string }{
-		{"git status", "`git status`"},
+		{"git stash", "`git stash`"},
 		{"bfc list && touch changed", "`touch changed`"},
 		{"bfc acknowledge x", "`bfc acknowledge`"},
 		{"cat <<'EOF' | bfc edit bfc-7k2m --intent --stdin\ntext\nEOF", "`cat"},
@@ -303,7 +311,7 @@ func TestFirstmateRefusalSaysWhatPasses(t *testing.T) {
 		if decision != "deny" {
 			t.Errorf("%q: decision = %q", c.command, decision)
 		}
-		for _, want := range []string{c.names, "prime, show, list, inbox, new, edit, ask, comment, grill, run, sync, submit, approve, request-changes, withdraw, close, done", "bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF", "Read, Grep and Glob"} {
+		for _, want := range []string{c.names, "prime, show, list, inbox, new, edit, ask, comment, grill, run, sync, submit, approve, request-changes, withdraw, close, done", "bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF", "git status, git log", "Read, Grep and Glob"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("%q: the refusal lacks %q: %s", c.command, want, reason)
 			}
@@ -330,7 +338,7 @@ func TestFirstmateShellPreset(t *testing.T) {
 		{"bfc acknowledge 01JA0000000000000000000000 -m ok", false},
 		{"bfc reply message -m EUR", false},
 		{"bfc start bfc-7k2m", false},
-		{"git status", false},
+		{"git stash", false},
 		{"bfc list && touch changed", false},
 		{"bfc list > changed", false},
 		{"bfc show $(touch changed)", false},

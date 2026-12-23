@@ -274,7 +274,15 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	if err != nil {
 		return tui.ImplementRun{}, err
 	}
-	line := su.agent.CommandLine(su.sessionTask("T-<n>", su.root))
+	s, err := openPlans(im.cmd, forReading)
+	if err != nil {
+		return tui.ImplementRun{}, err
+	}
+	role, err := loadRole(ctx, s, roleTask)
+	if err != nil {
+		return tui.ImplementRun{}, err
+	}
+	line := su.agent.CommandLine(role.equip(su.sessionTask("T-<n>", su.root)))
 	shown := make([]string, 0, len(line))
 	for _, a := range line[:len(line)-1] { // the prompt is too long to show
 		shown = append(shown, shellQuote(a))
@@ -285,10 +293,6 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	// checked, not what it allows.
 	settings := filepath.Join(filepath.FromSlash(su.root), filepath.FromSlash(claude.SettingsPath))
 	_, statErr := os.Stat(settings)
-	s, err := openPlans(im.cmd, forReading)
-	if err != nil {
-		return tui.ImplementRun{}, err
-	}
 	held, err := s.BranchCheckout(ctx, su.branch.name)
 	if err != nil {
 		return tui.ImplementRun{}, err

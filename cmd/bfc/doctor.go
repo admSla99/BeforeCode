@@ -94,8 +94,9 @@ func printDoctor(out io.Writer, results []doctor.Result, fix bool) (failed int) 
 func doctorSelf(cmd *cobra.Command, version string) doctor.Self {
 	self := doctor.Self{Version: version}
 	self.Start = func(ctx context.Context, s *store.Store, a agent.Agent, t agent.Task) (<-chan agent.Event, error) {
-		return usageLogOf(ctx, s).start(ctx, a, work{role: roleDoctor}, t)
+		return sessionsOf(ctx, s).start(ctx, a, work{role: roleDoctor}, t)
 	}
+	self.Roles = checkRoles
 	if exe, err := executable(cmd); err == nil {
 		self.Path = exe
 	}

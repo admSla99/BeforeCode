@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 11). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 12). It works on bytes only.
 package config
 
 import (
@@ -20,7 +20,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 11
+const Version = 12
 
 // The values of check.run (version 5, ADR 0035).
 const (
@@ -102,6 +102,10 @@ type Config struct {
 	// plan whose Intent sets none. Empty means not set; use
 	// core.RigorInForce.
 	Rigor core.Rigor
+	// Roles is the section roles (version 12, ADR 0051): what the team sets
+	// for the sessions of a role. The settings in force are those of the
+	// default branch's copy, with the personal ones over them.
+	Roles map[string]Role
 }
 
 // Model returns the model that bfc starts Claude Code with: the first of
@@ -194,6 +198,7 @@ type file struct {
 		Model *string   `yaml:"model"`
 	} `yaml:"gate"`
 	Rigor yaml.Node `yaml:"rigor"`
+	Roles yaml.Node `yaml:"roles"`
 }
 
 // Parse reads and validates a config file. Unknown keys are errors.
@@ -245,6 +250,8 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("%s: gate.model must not be empty; remove it, it does nothing", Path)
 	case f.Rigor.Kind != 0 && *f.Version < 10:
 		return Config{}, fmt.Errorf("%s: rigor needs version 10", Path)
+	case f.Roles.Kind != 0 && *f.Version < 12:
+		return Config{}, fmt.Errorf("%s: the section roles needs version 12", Path)
 	case f.Done != nil && *f.Version < 6:
 		return Config{}, fmt.Errorf("%s: the done section needs version 6", Path)
 	case f.Done != nil && f.Done.OnMerge != nil && *f.Done.OnMerge != DoneOffer && *f.Done.OnMerge != DoneAuto:
@@ -270,6 +277,10 @@ func Parse(data []byte) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	team, err := parseRoles(f.Roles, Path, false)
+	if err != nil {
+		return Config{}, err
+	}
 	c := Config{RequiredApprovals: *f.Approval.RequiredApprovals, SyncEnabled: *f.Sync.Enabled}
 	if f.Sync.Remote != nil {
 		c.Remote = *f.Sync.Remote
@@ -290,6 +301,7 @@ func Parse(data []byte) (Config, error) {
 	}
 	c.Allow = allow
 	c.Rigor = rigor
+	c.Roles = team
 	if f.Gate != nil && f.Gate.Model != nil {
 		c.GateModel = *f.Gate.Model
 	}
@@ -497,6 +509,7 @@ done:
 	if c.RunParallel != 0 {
 		fmt.Fprintf(&b, "\nrun:\n  # Maximum Task sessions at once; Tasks still wait for their after: Tasks.\n  parallel: %d\n", c.Parallel())
 	}
+	renderRoles(&b, c.Roles)
 	return b.Bytes()
 }
 

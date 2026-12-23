@@ -235,3 +235,138 @@ func TestFixedJudgesAPushWithoutARefspecByTheCheckedOutBranch(t *testing.T) {
 		t.Errorf("a detached HEAD: denial = %+v", d)
 	}
 }
+
+// Plan bfc-p4jw AC-12: only a whole descriptor after >& writes no file.
+func TestADescriptorEndsWhereItsWordEnds(t *testing.T) {
+	t.Parallel()
+	for command, redirect := range map[string]bool{
+		"git log 2>&1": false, "git log >&2": false, "git log >&2 | wc": false, "git log 2>&1|wc": false,
+		"git log 2>&1;ls": false, "git log 2>&-": false, "git log 1>&2-": false, "git log >&10 -5": false,
+		"git log >&2foo": true, "git log >&2\rx": true, "git log >&2.txt": true, "git log >&-x": true, "git log >&2'x'": true,
+		"git log >&2\\x": true, "git log >&2/x": true, "git log >&x": true, "git log >& 2foo": true,
+	} {
+		if got := shellgate.Parse(command).Redirect; got != redirect {
+			t.Errorf("Parse(%q).Redirect = %v, want %v", command, got, redirect)
+		}
+	}
+}
+
+// Plan bfc-p4jw AC-12: where a # or a carriage return can be read in two ways,
+// the commands of both are there, so neither hides one, and the line is
+// Dynamic.
+func TestNoReadingHidesACommand(t *testing.T) {
+	t.Parallel()
+	for command, hidden := range map[string]string{
+		"git log # it's\nrm -rf src #'":                          "rm -rf src",
+		"# don't\ngit push --force\n#'":                          "git push --force",
+		"git log;# \"\nrm x\n#\"":                                "rm x",
+		"(# it's\nrm x\n#')":                                     "rm x",
+		"# don't\nv=${line%% #*}; git push --force origin x\n#'": "git push --force origin x",
+		"# a'\n# b\"\nx=${y# #}; rm x\n#'\"":                     "rm x",
+		"v=${line%% #*}; git push --force origin x":              "git push --force origin x",
+		"echo $(( 2 #1 )); rm x":                                 "rm x",
+		"echo $(ls)#x; rm x":                                     "rm x",
+		"git log \\\r'$\nrm x":                                   "rm x",
+		"echo $'it\\'s'; rm x":                                   "rm x",
+		"git log \"\\\r\"\nrm x\"\nrm y":                         "rm y",
+		"git log \r#; rm x":                                      "rm x",
+	} {
+		l := shellgate.Parse(command)
+		if !l.Dynamic {
+			t.Errorf("Parse(%q) is sure of the line", command)
+		}
+		if !slices.ContainsFunc(l.Parts, func(p shellgate.Part) bool { return strings.HasPrefix(strings.Join(p.Words, " "), hidden) }) {
+			t.Errorf("Parse(%q) = %q, which hides %q", command, l.Parts, hidden)
+		}
+	}
+	for _, command := range []string{"git show HEAD#1", "git show 'a #b'", "git show a\\ #b \\#d"} {
+		if l := shellgate.Parse(command); l.Dynamic || len(l.Parts) != 1 {
+			t.Errorf("Parse(%q) = %+v, want one plain command", command, l)
+		}
+	}
+}
+
+// What follows the file of a redirection is still an argument.
+func TestARedirectionDoesNotEndTheCommand(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"git push >&log --force", "git push >&2x --force", "git push &>log --force", "git push >>log --force"} {
+		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "x"}); d == nil || d.Rule != shellgate.RuleForcePush {
+			t.Errorf("Fixed(%q) = %+v, want no force push", command, d)
+		}
+	}
+}
+
+// Plan bfc-p4jw AC-12: a command that only reads a ref may still write to it.
+func TestARedirectionToThePlansRefIsRefused(t *testing.T) {
+	t.Parallel()
+	for command, refused := range map[string]bool{
+		"git log -1 --format=%H > .git/refs/beforecode/plans": true,
+		"git log -1 >>.git/refs/beforecode/plans":             true,
+		"git log -1 &>.git/refs/beforecode/plans":             true,
+		"git log -1 >& '.git/refs/beforecode/plans'":          true,
+		"git log > x; bfc list >| .git/refs/beforecode/plans": true,
+		"git log refs/beforecode/plans > log.txt":             false,
+		"git log > log.txt refs/beforecode/plans":             false,
+		"git log --output=.git/refs/beforecode/plans":         true,
+		"git log --output .git/refs/beforecode/plans":         true,
+		"git log --output=x refs/beforecode/plans":            false,
+		"git log refs/beforecode/plans 2>&1":                  false,
+	} {
+		d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{})
+		if (d != nil) != refused || d != nil && d.Rule != shellgate.RulePlansRef {
+			t.Errorf("Fixed(%q) = %+v, want refused %v", command, d, refused)
+		}
+	}
+}
+
+func TestTheOldArithmeticIsDynamic(t *testing.T) {
+	t.Parallel()
+	for command, dynamic := range map[string]bool{
+		"git log $[a['$(touch x)']]": true, "git log \"-n$[1+1]\"": true,
+		"git log $\\\n[a['$(touch x)']]": true, "git log \"$\\\n(touch x)\"": true,
+		"grep 'x$[a-z]' f": false, "grep \"x$\" f": false,
+	} {
+		if got := shellgate.Parse(command).Dynamic; got != dynamic {
+			t.Errorf("Parse(%q).Dynamic = %v, want %v", command, got, dynamic)
+		}
+	}
+}
+
+// A redirection before the command does not hide its name.
+func TestALeadingRedirectionHidesNoCommand(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{">log git push --force", "2>log git push --force", "&>log git push --force", "<in git push --force", "2>&1 git push --force", "x=1 >log git push --force", "{fd}>log git push --force", ">a 2>b git push --force", "git >log push --force", "git 2>&1 push --force"} {
+		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "x"}); d == nil || d.Rule != shellgate.RuleForcePush {
+			t.Errorf("Fixed(%q) = %+v, want no force push", command, d)
+		}
+	}
+}
+
+// A long file with many comments, as an agent writes it in a heredoc, is read
+// once, not once more for each comment.
+func TestManyCommentsAreReadOnce(t *testing.T) {
+	t.Parallel()
+	for name, line := range map[string]string{"plain": "# a comment\nx = 1\n", "with a quote": "# it's\nx = 1\n"} {
+		const lines = 5000
+		l := shellgate.Parse("cat > f.py <<'EOF'\n" + strings.Repeat(line, lines) + "EOF\ngit push --force")
+		if len(l.Parts) > 5*lines {
+			t.Errorf("%s: %d parts for %d lines", name, len(l.Parts), 2*lines)
+		}
+		if last := l.Parts[len(l.Parts)-1]; !slices.ContainsFunc(l.Parts, func(p shellgate.Part) bool { return strings.Join(p.Words, " ") == "git push --force" }) {
+			t.Errorf("%s: the last command is %q", name, last.Words)
+		}
+	}
+}
+
+// A redirection at the end is no refspec: the push still names none.
+func TestATrailingRedirectionIsNoArgument(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"git push origin 2>&1", "git push origin > log", "git push origin 2>&1 | tail -n 5", "git push origin &>log", "git push 2>/dev/null", "git push origin </dev/null"} {
+		if d := shellgate.Fixed(shellgate.Parse(command), shellgate.Facts{Default: "main", Current: "main"}); d == nil || d.Rule != shellgate.RuleDefaultBranch {
+			t.Errorf("Fixed(%q) = %+v, want no push to the default branch", command, d)
+		}
+	}
+	if d := shellgate.Fixed(shellgate.Parse("git push origin x 2>&1"), shellgate.Facts{Default: "main", Current: "main"}); d != nil {
+		t.Errorf("a push of another branch is refused: %+v", d)
+	}
+}

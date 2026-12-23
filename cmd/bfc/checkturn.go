@@ -43,10 +43,10 @@ func checkPrompt(shortID string, pr int) string {
 // against its plan, in a new session that has not seen the work it checks
 // (ADR 0035).
 type checkTurn struct {
-	agent claude.Agent
-	task  agent.Task
-	work  work
-	usage usageLog
+	agent    claude.Agent
+	task     agent.Task
+	work     work
+	sessions sessions
 	// PR is the pull request it checks.
 	PR int
 	// Log is where every Event of the turn goes, one JSON line each.
@@ -68,12 +68,12 @@ func newCheckTurn(ctx context.Context, env []string, s *store.Store, v index.Pla
 		return checkTurn{}, err
 	}
 	return checkTurn{
-		agent: claude.New(claude.Options{Command: command, Env: env, Unset: []string{agentEnv}}),
-		task:  planCheckTask(v.ShortID, pr, model, loc.Root),
-		work:  work{role: rolePlanCheck, plan: v.ShortID},
-		usage: usageLogOf(ctx, s),
-		PR:    pr,
-		Log:   filepath.Join(loc.GitDir, "beforecode", "check", v.ID.String()+"-"+ulid.Make().String()+".log"),
+		agent:    claude.New(claude.Options{Command: command, Env: env, Unset: []string{agentEnv}}),
+		task:     planCheckTask(v.ShortID, pr, model, loc.Root),
+		work:     work{role: rolePlanCheck, plan: v.ShortID},
+		sessions: sessionsOf(ctx, s),
+		PR:       pr,
+		Log:      filepath.Join(loc.GitDir, "beforecode", "check", v.ID.String()+"-"+ulid.Make().String()+".log"),
 	}, nil
 }
 
@@ -88,7 +88,7 @@ func (c checkTurn) run(ctx context.Context, progress func(agent.Event)) (string,
 		return "", err
 	}
 	defer func() { _ = log.Close() }()
-	events, err := c.usage.start(ctx, c.agent, c.work, c.task)
+	events, err := c.sessions.start(ctx, c.agent, c.work, c.task)
 	if err != nil {
 		return "", fmt.Errorf("starting %s: %w", c.agent.CommandLine(c.task)[0], err)
 	}

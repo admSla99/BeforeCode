@@ -604,7 +604,7 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 	if task == "" {
 		what.role = rolePullRequest
 	}
-	events, err := usageLogOf(w.ctx, w.s).start(w.ctx, w.su.agent, what, t)
+	events, err := sessionsOf(w.ctx, w.s).start(w.ctx, w.su.agent, what, t)
 	if err != nil {
 		return "", false, fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)
 	}
