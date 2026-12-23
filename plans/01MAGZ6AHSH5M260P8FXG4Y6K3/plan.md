@@ -1,6 +1,6 @@
 ## Context
 
-Issue #301, part of #299. Every session `bfc` starts runs through `claude.Agent.Run` (`internal/agent/claude/claude.go`), which reads the `result` line of Claude Code's stream and keeps only its text. The callers are in `cmd/bfc` (`implementwork.go`, `changereview.go`, `checkturn.go`, `tuigrill.go`, `tuithread.go`, `firstmate.go`, `hookshell.go`) and in `internal/doctor/models.go`.
+Issue #301, part of #299. Every session `bfc` starts runs through `claude.Agent.Run` (`internal/agent/claude/claude.go`), which reads the `result` line of Claude Code's stream and keeps only its text. The callers are in `cmd/bfc` (`implementwork.go`, `changereview.go`, `checkturn.go`, `tuigrill.go`, `tuithread.go`, `firstmate.go`) and in `internal/doctor/models.go`.
 
 Measured with Claude Code 2.1.356 on 2026-12-23:
 
@@ -8,6 +8,8 @@ Measured with Claude Code 2.1.356 on 2026-12-23:
 - One turn may use several models: a small helper model stands beside the main one in `modelUsage`. `usage` leaves the helper out.
 - A failed turn (`is_error: true`) has the same fields. A session that was stopped prints no `result` line, so it reports nothing.
 - `costUSD` is at API list prices, also for a subscription.
+
+It comes after #303 (plan bfc-mab5), which removes the model of the shell gate, so there is no role for it.
 
 Assumed, because the issue leaves it open:
 
@@ -21,7 +23,7 @@ Assumed, because the issue leaves it open:
 
 The adapter does not see role names (ADR 0044, decision 7), so the log is written in `cmd/bfc`: one function starts an agent Task for a role, a plan and a Task, passes every Event on, and appends the line. It appends before it passes on the `Result`, because some callers stop reading there and the process may end. When the stream ends without a `result`, it appends a line without usage. Each line is one write to a file opened for appending, as in `gate.log`, so that two sessions never mix their lines. A failed write is ignored. `internal/doctor` gets the same recorder as a function from its caller.
 
-The roles are `task`, `pull-request`, `review`, `review-fix`, `plan-check`, `grill`, `write-plan`, `thread`, `gate`, `firstmate` and `doctor`.
+The roles are `task`, `pull-request`, `review`, `review-fix`, `plan-check`, `grill`, `write-plan`, `thread`, `firstmate` and `doctor`.
 
 `bfc usage` reads the file, skips lines it cannot read and says how many.
 
@@ -58,4 +60,4 @@ The roles are `task`, `pull-request`, `review`, `review-fix`, `plan-check`, `gri
 - AC-6: No line has a prompt, a command, an answer or an email address, and the Plans ref does not change.
 - AC-7: When the log cannot be written, every role ends as it does today, with the same output and exit status. When the log cannot be read, only `bfc usage` reports it.
 - AC-8: `bfc usage` prints the sessions, the tokens and the cost per plan and per role; sessions without a plan have a row of their own. `bfc usage <id>` prints them per role for one plan. Both name the number of sessions that reported nothing and of lines they could not read, and say that the cost is at API list prices. `--json` prints the same sums and, with `<id>`, each session.
-- AC-9: In a test repository, a real run of a plan with one Task records at least a Task, a gate and a review session, and the sum of `bfc usage` equals the sum of what Claude Code reported for them. The numbers stand in the pull request.
+- AC-9: In a test repository, a real run of a plan with one Task records at least a Task and a review session, and the sum of `bfc usage` equals the sum of what Claude Code reported for them. The numbers stand in the pull request.
