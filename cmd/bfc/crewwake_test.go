@@ -179,7 +179,7 @@ func TestAnAnswerInTheRunThatLeftItStuck(t *testing.T) {
 	mustBfc(t, r.dir, "firstmate", "-m", "Watch")
 	r.start()
 	r.began("T-2")
-	r.eventually("T-1 stuck", func() bool { return r.crewmate("T-1").State == crewStuck })
+	r.isStuck("T-1")
 	r.wake()
 	mustBfc(t, r.dir, "reply", openQuestionsOf(t, r.dir, r.id)[0].ID.String(), "-m", "CSV.")
 	r.eventually("T-1 completed", func() bool { return taskStates(t, r.dir, r.id)["T-1"] == core.TaskCompleted })

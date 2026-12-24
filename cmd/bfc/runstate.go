@@ -308,8 +308,11 @@ type mergeConflict struct {
 }
 
 func (d runDir) readRecord(short, task string) (taskRecord, bool) {
-	data, err := os.ReadFile(d.taskRecord(short, task))
-	if err != nil {
+	var data []byte
+	if whileInUse(func() (err error) {
+		data, err = os.ReadFile(d.taskRecord(short, task))
+		return err
+	}) != nil {
 		return taskRecord{}, false
 	}
 	var rec taskRecord
@@ -323,11 +326,7 @@ func (d runDir) writeRecord(short, task string, rec taskRecord) error {
 	if err := os.MkdirAll(d.plan(short), 0o755); err != nil {
 		return err
 	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(d.taskRecord(short, task), data, 0o600)
+	return writeJSON(d.taskRecord(short, task), rec)
 }
 
 // ours says whether the Claim on task in v is one this runner made: a record

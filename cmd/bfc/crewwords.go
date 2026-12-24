@@ -103,6 +103,8 @@ func (d runDir) locked(short, task string, f func() error) error {
 	return f()
 }
 
+// writeJSON writes a file that another process may read at any time: it finds
+// the old content or the new one, never a part.
 func writeJSON(path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -112,7 +114,18 @@ func writeJSON(path string, v any) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return whileInUse(func() error { return os.Rename(tmp, path) })
+}
+
+// whileInUse runs f again for a moment while it fails, as Windows refuses to
+// replace or open a file that another process has open or is replacing. A file
+// that is not there is no reason to wait.
+func whileInUse(f func() error) error {
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(2 * time.Millisecond) {
+		if err := f(); err == nil || errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
+			return err
+		}
+	}
 }
 
 func (d runDir) wordsFile(short, task, id string) string {

@@ -59,6 +59,15 @@ func (r *crewRun) firstTurns(scripts ...string) {
 `+cases.String()+`esac;; esac; `+mustTestEnv(r.t, "FAKECLAUDE_EXEC"))
 }
 
+// isStuck waits until the crewmate of the Task is stuck. The runner may take up
+// an independent Task before it, so at first there may be no such crewmate.
+func (r *crewRun) isStuck(task string) {
+	r.t.Helper()
+	r.eventually(task+" stuck", func() bool {
+		return slices.ContainsFunc(crewOf(r.t, r.dir), func(c crewmateJSON) bool { return c.Task == task && c.State == crewStuck })
+	})
+}
+
 // independentTasks makes T-2 wait for nothing.
 func (r *crewRun) independentTasks() {
 	r.t.Helper()
@@ -276,7 +285,7 @@ func TestWordsStartAStuckCrewmateInTheSameRun(t *testing.T) {
 	r.firstTurns(`$BFC crew report stuck -m 'Which client?'`)
 	r.start()
 	r.began("T-2")
-	r.eventually("T-1 stuck", func() bool { return r.crewmate("T-1").State == crewStuck })
+	r.isStuck("T-1")
 	if p := planWork(t, r.dir, r.short); p.Phase == nil || p.Phase.Name != core.PhaseWorking || strings.Contains(p.Phase.Message, "T-1") {
 		t.Errorf("phase while T-2 goes on = %+v", p.Phase)
 	}
