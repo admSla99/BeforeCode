@@ -80,6 +80,9 @@ Seen with Claude Code 2.1.356 on 2026-12-24 (issue #324), started with `-p
   `control_response`, then a `result` with `is_error: true` and
   `model_usage_since_last_result`. With the input closed the process exits
   with 1. Words that were still unread start another turn first.
+- The `result` of an interrupted turn comes before its command has ended: with
+  the process killed 1 ms after the `result` the command went on, with 500 ms
+  it had ended (Windows). The adapter waits a second.
 
 ## Written by hand
 

@@ -205,6 +205,42 @@ func TestCancellingATurnWithWordsInterruptsIt(t *testing.T) {
 	}
 }
 
+// AC-3: the command ends too when unread words would start another turn and
+// the process is killed: Claude Code ends the command only after the result.
+func TestCancellingATurnWithUnreadWordsEndsItsCommand(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ticks := filepath.Join(t.TempDir(), "ticks")
+	size := func() int {
+		data, _ := os.ReadFile(ticks)
+		return len(data)
+	}
+	w := startWords(ctx, t, "FAKECLAUDE_FIXTURE="+fixture(t, "hello.jsonl"),
+		"FAKECLAUDE_EXEC=[ \"$FAKECLAUDE_PROMPT\" = --go ] || exit 0; i=0; while [ $i -lt 100 ]; do i=$((i+1)); echo >> '"+filepath.ToSlash(ticks)+"'; sleep 0.1; done")
+	for deadline := time.Now().Add(10 * time.Second); size() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the command did not start")
+		}
+	}
+	w.say("unread", "Wait.")
+	// The words are in the input before the interrupt.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if data, _ := os.ReadFile(w.stdin); strings.Contains(string(data), "Wait.") {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("the input has:\n%s", data)
+		}
+	}
+	cancel()
+	wantKinds(t, w.end(), "error", "error")
+	before := size()
+	time.Sleep(time.Second)
+	if after := size(); after != before {
+		t.Errorf("the command went on after the turn ended: %d lines, then %d", before, after)
+	}
+}
+
 // AC-3: a session that does not answer the interrupt is killed.
 func TestASessionThatIgnoresTheInterruptIsKilled(t *testing.T) {
 	t.Parallel()

@@ -17,8 +17,8 @@ import (
 // session is a Claude Code with --input-format stream-json, as 2.1.356 was
 // seen to behave (testdata/README.md): messages that come while the command of
 // a turn runs are read when it ends, those that come later get a turn of their
-// own, and an interrupt ends the turn and its command. It ends when the input
-// is closed and nothing is unread.
+// own, and an interrupt ends the turn and, a moment after its result, its
+// command. It ends when the input is closed and nothing is unread.
 //
 // $FAKECLAUDE_EXEC is the command of each turn, with the message that began
 // the turn in $FAKECLAUDE_PROMPT. $FAKECLAUDE_HANG makes the first turn go on
@@ -36,6 +36,8 @@ type session struct {
 	id string
 	// interrupted is set by an interrupt and cleared when a turn begins.
 	interrupted bool
+	// ending is closed when the command of an interrupted turn has ended.
+	ending chan struct{}
 }
 
 type message struct {
@@ -164,6 +166,9 @@ func (s *session) run() {
 	for first := true; ; first = false {
 		for len(s.queue) == 0 {
 			if !s.next(nil) {
+				if s.ending != nil {
+					<-s.ending
+				}
 				os.Exit(code)
 			}
 		}
@@ -204,8 +209,13 @@ func (s *session) turn(prompt string, hang bool) {
 		}()
 		s.wait(done)
 		if s.interrupted {
-			_ = c.Process.Kill()
-			<-done
+			// Killed before this, Claude Code leaves the command running.
+			s.ending = make(chan struct{})
+			time.AfterFunc(300*time.Millisecond, func() {
+				_ = c.Process.Kill()
+				<-done
+				close(s.ending)
+			})
 			return
 		}
 		if err != nil {

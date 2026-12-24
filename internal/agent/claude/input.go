@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/admSla99/BeforeCode/internal/agent"
 )
@@ -104,12 +105,17 @@ func (in *input) interrupt() {
 	in.close()
 }
 
+// commandEnds is how long Claude Code gets after the result of an interrupted
+// turn to end the command of that turn. It prints the result first, and killed
+// at once it leaves the command running (testdata/README.md).
+const commandEnds = time.Second
+
 // interruptID names the only request that bfc makes.
 const interruptID = "bfc-interrupt"
 
 // answer takes a line that Claude Code printed: it returns the Event of words
 // that were read, closes the input after the result of the last turn, and
-// kills p when an interrupted turn ended and unread words would start another.
+// kills p soon after an interrupted turn when unread words start another.
 func (in *input) answer(lineType string, data []byte, p *os.Process) []agent.Event {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -135,7 +141,7 @@ func (in *input) answer(lineType string, data []byte, p *os.Process) []agent.Eve
 	case "result":
 		if in.interrupted && len(in.unread) > 0 {
 			in.killed = true
-			_ = p.Kill()
+			time.AfterFunc(commandEnds, func() { _ = p.Kill() })
 			return nil
 		}
 		// Words that a whole turn passed by are never confirmed: do not wait
