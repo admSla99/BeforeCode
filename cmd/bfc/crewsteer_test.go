@@ -413,8 +413,14 @@ func TestStopKeepsTheCrewmateUntilWordsStartItAgain(t *testing.T) {
 	if got := taskStates(t, r.dir, r.id); got["T-1"] != core.TaskCompleted || claimsOf(t, r.dir, r.id)["T-1"] != 1 {
 		t.Errorf("states = %v, claims %v", got, claimsOf(t, r.dir, r.id))
 	}
-	if got := r.said("T-1"); !slices.Equal(got, []string{"developer: Go on, with tabs."}) {
-		t.Errorf("said = %q", got)
+	var kinds []string
+	for _, e := range crewLogOf(t, r.dir, crew).Entries {
+		if e.Kind != "bfc" {
+			kinds = append(kinds, strings.TrimSpace(string(e.Kind)+" "+e.Text))
+		}
+	}
+	if want := []string{"words Go on, with tabs.", "text hi", "result hi"}; !slices.Equal(kinds, want) {
+		t.Errorf("the log has %q, want %q: the words before the answer", kinds, want)
 	}
 }
 

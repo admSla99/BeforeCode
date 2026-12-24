@@ -734,6 +734,10 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 			heard.read(e.WordsID, e.Session)
 			continue
 		}
+		// The words in the prompt go into the log before what it says to them.
+		if e.Kind == agent.Text || e.Kind == agent.ToolUse || e.Kind == agent.Result {
+			heard.readPrompt(e.Session)
+		}
 		// What Claude Code prints of a turn that was stopped is no failure.
 		if w.log != nil && (e.Kind != agent.Error || !errors.Is(context.Cause(w.ctx), errHalted)) {
 			writeLogLine(w.log, e)
@@ -748,9 +752,7 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		switch e.Kind {
 		case agent.Text, agent.ToolUse:
 			acted = true
-			heard.readPrompt(e.Session)
 		case agent.Result:
-			heard.readPrompt(e.Session)
 			result = joinAnswers(result, e.Text)
 		case agent.Error:
 			if runErr == nil {
