@@ -16,6 +16,7 @@ import (
 
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // Issue #322, plan bfc-hpc6: bfc crew.
@@ -210,27 +211,68 @@ func TestCrewStatusAfterTheSession(t *testing.T) {
 }
 
 // AC-3: 20 minutes without a line is quiet, 19 are not, and a new line ends
-// the mark.
+// the mark. The log stays open as the runner keeps it, with a change time that
+// Windows did not bring up to date.
 func TestCrewStatusMarksAQuietCrewmate(t *testing.T) {
 	t.Parallel()
 	dir, short, _, log := workingCrewmate(t)
-	age := func(d time.Duration) {
-		at := time.Now().Add(-d)
-		if err := os.Chtimes(log, at, at); err != nil {
+	s, err := store.Open(dir, envOf(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(log, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	began := time.Now()
+	say := func(at time.Time, text string) {
+		t.Helper()
+		data, _ := json.Marshal(logLine{At: &at, Kind: agent.Text, Text: text})
+		if _, err := f.Write(append(data, '\n')); err != nil {
+			t.Fatal(err)
+		}
+		old := began.Add(-time.Hour)
+		if err := os.Chtimes(log, old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
-	age(19 * time.Minute)
-	if c := oneCrewmate(t, dir); c.State != crewWorking || c.Quiet {
-		t.Errorf("after 19 minutes: %+v", c)
+	look := func(at time.Time) crewmateJSON {
+		t.Helper()
+		crew, err := gatherCrew(inPlace(t, dir), s, at)
+		if err != nil || len(crew) != 1 || crew[0].State != crewWorking {
+			t.Fatalf("crew = %+v, %v", crew, err)
+		}
+		return crew[0]
 	}
-	age(20 * time.Minute)
-	if c := oneCrewmate(t, dir); c.State != crewWorking || !c.Quiet {
+	said := began.Add(5 * time.Minute)
+	say(said, "Reading.")
+	if c := look(said.Add(19 * time.Minute)); c.Quiet || !c.LastActivity.Equal(said.UTC().Truncate(time.Second)) {
+		t.Errorf("after 19 minutes: %+v, want no mark and the time of the line", c)
+	}
+	if c := look(said.Add(20 * time.Minute)); !c.Quiet {
 		t.Errorf("after 20 minutes: %+v", c)
 	}
-	crewLog(t, dir, short, "T-1", agent.Event{Kind: agent.Text, Text: "Back."})
-	if c := oneCrewmate(t, dir); c.Quiet {
+	say(said.Add(21*time.Minute), "Back.")
+	if c := look(said.Add(22 * time.Minute)); c.Quiet {
 		t.Errorf("after a new line: %+v", c)
+	}
+
+	// A log of an earlier session does not mark one that just began, nor one
+	// that a new run of the plan continues.
+	if err := os.Truncate(log, 0); err != nil {
+		t.Fatal(err)
+	}
+	say(began.Add(-time.Hour), "Before.")
+	if c := look(began.Add(time.Minute)); c.Quiet {
+		t.Errorf("just claimed: %+v", c)
+	}
+	runState(t, dir, planState{ShortID: short, State: runRunning, At: began.Add(time.Hour)})
+	if c := look(began.Add(time.Hour + time.Minute)); c.Quiet {
+		t.Errorf("just continued: %+v", c)
+	}
+	if c := look(began.Add(time.Hour + 21*time.Minute)); !c.Quiet {
+		t.Errorf("continued and said nothing: %+v", c)
 	}
 }
 

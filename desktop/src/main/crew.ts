@@ -2,6 +2,9 @@ import * as decode from "@shared/decode";
 import type { Bfc } from "./bfc";
 import type { Emit } from "./emit";
 
+/** What a bfc without crew says: it reads the flags before the command. */
+const olderBfc = /^unknown (flag: --json|command "crew)/;
+
 /**
  * CrewReader looks at the crewmates of the open repository and sends the crew
  * event when they changed (#322). It is apart from WorkReader, because the
@@ -42,7 +45,7 @@ export class CrewReader {
       this.last = out;
       this.emit("crew", { repository: dir, crewmates });
     } catch (e) {
-      if (dir === this.dir && (e as Error).message.startsWith('unknown command "crew')) this.unknown = true;
+      if (dir === this.dir && olderBfc.test((e as Error).message)) this.unknown = true;
     } finally {
       this.running = false;
     }

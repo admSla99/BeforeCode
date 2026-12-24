@@ -78,6 +78,7 @@ it("rests without the focus and after another repository opened", async () => {
 // goes on.
 it("is silent with a bfc that does not know crew", async () => {
   const repo = repoWith();
+  write(repo, { "crew_status_--json.err": "Error: unknown flag: --json\n" }); // as v0.11.0 does
   const { service, sent } = watching();
   await service.OpenRepository(repo);
   await waitFor(() => lines(repo, "calls.log").filter((l) => l === "work|--json|--local").length >= 5, 20_000);

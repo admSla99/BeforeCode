@@ -104,7 +104,7 @@ export function crewmateWords(c: Crewmate, now: Date): string {
   const running = c.start ? ` for ${duration(c.start, now)}` : "";
   const state = {
     working: c.quiet ? `${quietWords(c, now)}, still at work${running}` : `At work${running}`,
-    interrupted: "Interrupted. The runner takes it up again",
+    interrupted: "Interrupted. It goes on when the runner starts again",
     paused: `Paused${ended}`,
     blocked: `Waits for an answer${ended}`,
     completed: `Done${ended}`,

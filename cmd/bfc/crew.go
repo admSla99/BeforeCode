@@ -112,7 +112,7 @@ stops it. It reads only this clone.`,
 			if err != nil {
 				return err
 			}
-			crew, err := gatherCrew(cmd.Context(), s)
+			crew, err := gatherCrew(cmd.Context(), s, time.Now())
 			if err != nil {
 				return err
 			}
@@ -185,8 +185,9 @@ func printIndented(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-// gatherCrew reads the Crewmates of the clone, in the order of bfc work.
-func gatherCrew(ctx context.Context, s *store.Store) ([]crewmateJSON, error) {
+// gatherCrew reads the Crewmates of the clone at the time now, in the order of
+// bfc work.
+func gatherCrew(ctx context.Context, s *store.Store, now time.Time) ([]crewmateJSON, error) {
 	crew := []crewmateJSON{}
 	views, err := loadPlansWithDocuments(ctx, s)
 	if err != nil {
@@ -196,7 +197,7 @@ func gatherCrew(ctx context.Context, s *store.Store) ([]crewmateJSON, error) {
 	if err != nil {
 		return nil, err
 	}
-	since := time.Now().Add(-doneShown)
+	since := now.Add(-doneShown)
 	started := d.stateShorts()
 	shown := slices.DeleteFunc(shownPlans(views, since), func(v index.Plan) bool { return !slices.Contains(started, v.ShortID) })
 	files, err := readWorkFiles(ctx, s, shown)
@@ -211,7 +212,7 @@ func gatherCrew(ctx context.Context, s *store.Store) ([]crewmateJSON, error) {
 			continue
 		}
 		in := crewPlan{
-			Plan: v, dir: d, runner: runner[v.ID], events: events,
+			Plan: v, now: now, dir: d, runner: runner[v.ID], events: events,
 			since:    core.TaskSince(v.ID, events, f.planBlob),
 			handoffs: parsed(f.files["handoff"], core.ParseHandoff),
 		}
@@ -232,6 +233,7 @@ func gatherCrew(ctx context.Context, s *store.Store) ([]crewmateJSON, error) {
 // crewPlan is what the Crewmates of one plan are read from.
 type crewPlan struct {
 	index.Plan
+	now      time.Time
 	dir      runDir
 	runner   core.RunnerView
 	events   []core.Event
@@ -304,12 +306,29 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 		c.LastActivity = crewTime(info.ModTime())
 	}
 	if hasLog && c.State == crewWorking {
-		c.Quiet = time.Since(info.ModTime()) >= quietAfter
-		if c.LastEntry, err = lastEntry(log); err != nil {
+		entry, written, err := lastEntry(log)
+		if err != nil {
 			return c, false, err
 		}
+		c.LastEntry = entry
+		// The runner keeps the log open, and Windows may bring the change time
+		// of an open file up to date only when it is closed.
+		last := latest(info.ModTime(), written)
+		c.LastActivity = crewTime(last)
+		// The log of an earlier session is older than this Claim or this run.
+		if c.Start != nil {
+			last = latest(last, *c.Start)
+		}
+		c.Quiet = p.now.Sub(latest(last, p.runner.At)) >= quietAfter
 	}
 	return c, true, nil
+}
+
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func crewTime(t time.Time) *time.Time {
@@ -318,12 +337,18 @@ func crewTime(t time.Time) *time.Time {
 }
 
 // lastEntry returns the last text or tool call in the tail of a log, nil when
-// there is none. bfc crew status runs every few seconds, so it is cut to what
+// there is none, and when the last line of any kind was written, the zero time
+// when no line says it. bfc crew status runs every few seconds, so it is cut to what
 // one line can show.
-func lastEntry(log string) (*crewEntryJSON, error) {
+func lastEntry(log string) (entry *crewEntryJSON, written time.Time, err error) {
 	entries, _, err := readRunLog(log, -1)
 	if err != nil {
-		return nil, err
+		return nil, written, err
+	}
+	for _, e := range entries {
+		if e.At != nil {
+			written = latest(written, *e.At)
+		}
 	}
 	for _, e := range slices.Backward(entries) {
 		if e.Kind != agent.Text && e.Kind != agent.ToolUse {
@@ -331,9 +356,9 @@ func lastEntry(log string) (*crewEntryJSON, error) {
 		}
 		out := e.json()
 		out.Text, out.Input = clip(out.Text, entryShown), clipInput(out.Input)
-		return &out, nil
+		return &out, written, nil
 	}
-	return nil, nil
+	return nil, written, nil
 }
 
 // entryShown is how many characters of a text the last entry keeps.
