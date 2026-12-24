@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,15 +43,21 @@ func newPlan(t *testing.T, dir, title string) (string, ulid.ULID) {
 	return "", ulid.ULID{}
 }
 
-// eventSeq keeps the event IDs of addEvent apart; tests run in parallel.
-var eventSeq atomic.Uint64
-
 // addEvent writes an event for plan straight into the plans ref, as the
-// commands of later issues will.
+// commands of later issues will. Its ULID is the wall clock, later only when
+// the plan already has an Event as new, so an Event the test writes after it
+// is later too.
 func addEvent(t *testing.T, dir string, plan ulid.ULID, e core.Event) {
 	t.Helper()
-	e.ID = ulid.MustNew(ulid.Now()+eventSeq.Add(1), strings.NewReader(strings.Repeat("\x01", 16)))
-	e.Plan = plan
+	s, err := store.Open(dir, envOf(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := eventIDs(context.Background(), s, plan, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ID, e.Plan = ids.Next(), plan
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
