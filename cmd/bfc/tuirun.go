@@ -38,7 +38,9 @@ func (p *tuiPlans) TaskRuns(ctx context.Context, short string) ([]tui.TaskRun, e
 		if !ours && len(lines) == 0 {
 			continue
 		}
-		runs = append(runs, tui.TaskRun{Task: t.ID, Running: ours && alive && st.State == runRunning && t.State == core.TaskClaimed, Elapsed: time.Since(rec.Claimed), Lines: lines})
+		// x gives the Task of a stopped Crewmate back too.
+		_, stopped := d.stopped(v, t.ID)
+		runs = append(runs, tui.TaskRun{Task: t.ID, Running: stopped || ours && alive && st.State == runRunning && t.State == core.TaskClaimed, Stopped: stopped, Elapsed: time.Since(rec.Claimed), Lines: lines})
 	}
 	return runs, nil
 }

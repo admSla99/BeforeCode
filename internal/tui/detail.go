@@ -1187,7 +1187,7 @@ func (m PlanDetailScreen) renderTasks() string {
 		}
 		state := string(t.State)
 		if r, ok := m.runFor(t.ID); ok && r.Running {
-			state = "running " + elapsed(r.Elapsed)
+			state = r.state()
 		}
 		line := fmt.Sprintf("%s  %s  %s  %s", t.ID, state, holder, first)
 		if t.Latest != "" {

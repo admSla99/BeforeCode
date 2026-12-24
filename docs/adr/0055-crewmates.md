@@ -1,6 +1,6 @@
 # ADR 0055: A Crewmate is the session of a Task, and its live work is one click away
 
-Date: 2026-12-24. Status: accepted. Decided by the maintainer in #312 and in plan bfc-hpc6 (#322), the first of the five slices of #312, on the prototype of #330. Amends [ADR 0044](0044-the-first-mate.md), decision 5 (a live session is one click away) and decision 3 (the First mate runs `bfc crew status` and `bfc crew log`). The next slices of #312 amend this ADR.
+Date: 2026-12-24. Status: accepted. Decided by the maintainer in #312 and in plan bfc-hpc6 (#322), the first of the five slices of #312, on the prototype of #330. Amends [ADR 0044](0044-the-first-mate.md), decision 5 (a live session is one click away) and decision 3 (the First mate runs `bfc crew status` and `bfc crew log`). The next slices of #312 amend this ADR. Amended by [ADR 0057](0057-steer-and-stop-a-crewmate.md) on 2026-12-24: a Crewmate can also be `stopped` (decision 2), the developer and the First mate say something to one and stop it, and the sheet has a text box and Stop (decisions 4 and 5).
 
 ## Context
 

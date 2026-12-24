@@ -61,6 +61,7 @@ func taskPrompt(shortID, task, taskBranch, planBranch string) string {
 		"Do not run `bfc start`, `bfc claim` or `bfc handoff " + shortID + " " + task + " --done`: bfc hands " + task + " off as completed once it has merged your commits into " + planBranch + ".\n\n" +
 		"Commit your work on " + taskBranch + " with `git add` and `git commit`; do not push, switch branches or change files outside this directory. " +
 		"When a Handoff of " + task + " names merge conflicts, run `git merge " + planBranch + "` here, resolve them and commit.\n\n" +
+		"While you work, the developer or the First mate may say something to you; each time the message names its sender. " + wordsRule(task) + "\n\n" +
 		"When the work must depart from plan.md, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
 		"When only a person can decide (a choice plan.md leaves open, access, a sign-in), ask the plan author once with `bfc ask " + shortID + "`, " + blockedEnd(shortID, task) + "\n" +
 		"When a check fails and you cannot fix it, hand the Task off without `--done`, so that it is Paused: `bfc handoff " + shortID + " " + task + " -m <note>`, then `bfc push`, and stop there.\n\n" +
@@ -283,6 +284,8 @@ func (im *tuiImplement) Prepare(ctx context.Context, shortID string) (tui.Implem
 	if err != nil {
 		return tui.ImplementRun{}, err
 	}
+	// The runner gives the prompt through the input, where words can follow it
+	// (hearing). A person who runs the line gives it as an argument.
 	line := su.agent.CommandLine(role.equip(su.sessionTask("T-<n>", su.root)))
 	shown := make([]string, 0, len(line))
 	for _, a := range line[:len(line)-1] { // the prompt is too long to show
@@ -341,12 +344,20 @@ type logLine struct {
 	ToolID  string          `json:"tool_id,omitempty"`
 	Input   json.RawMessage `json:"input,omitempty"`
 	Session string          `json:"session,omitempty"`
+	// ID and From are those of words that the Crewmate read.
+	ID   string `json:"id,omitempty"`
+	From string `json:"from,omitempty"`
 }
 
-// writeLogLine writes e to the log; a failed write loses only that line.
+// writeLogLine writes e to the log.
 func writeLogLine(f *os.File, e agent.Event) {
 	now := time.Now().UTC()
-	data, err := json.Marshal(logLine{At: &now, Kind: e.Kind, Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input, Session: e.Session})
+	writeLog(f, logLine{At: &now, Kind: e.Kind, Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input, Session: e.Session})
+}
+
+// writeLog writes one line; a failed write loses only that line.
+func writeLog(f *os.File, l logLine) {
+	data, err := json.Marshal(l)
 	if err != nil {
 		return
 	}

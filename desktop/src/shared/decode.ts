@@ -10,6 +10,7 @@ import type {
   CrewEntry,
   CrewLog,
   Crewmate,
+  CrewWords,
   FirstmateLogEvent,
   FirstmateTurn,
   GateResult,
@@ -29,6 +30,7 @@ import type {
   Plan,
   PlanDetail,
   Ref,
+  Steered,
   Work,
   WorkPhase,
   WorkPlan,
@@ -51,6 +53,12 @@ const nullable =
   <T>(decode: Decoder<T>): Decoder<T | null> =>
   (v, at) =>
     v == null ? null : decode(v, at);
+
+/** optional is a field that an older bfc does not print, and that says so by being undefined. */
+const optional =
+  <T>(decode: Decoder<T>): Decoder<T | undefined> =>
+  (v, at) =>
+    v === undefined ? undefined : decode(v, at);
 
 const list =
   <T>(decode: Decoder<T>): Decoder<T[]> =>
@@ -175,7 +183,7 @@ export const work = object<Work>({
 /** record is an object whose fields the app does not know, {} without one. */
 const record: Decoder<Record<string, unknown>> = (v, at = "") => (v == null ? {} : typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : fail(at, "an object"));
 
-const crewEntry = object<CrewEntry>({ at: nullable(text), kind: text, text, tool: text, tool_id: text, input: record });
+const crewEntry = object<CrewEntry>({ at: nullable(text), kind: text, text, tool: text, tool_id: text, input: record, id: optional(text), from: optional(text) });
 
 /** crew is bfc crew status --json; the app adds repository. */
 export const crew = object<Crew>({
@@ -188,6 +196,7 @@ export const crew = object<Crew>({
       task: text,
       text,
       state: text,
+      stopped_by: optional(nullable(text)),
       model: nullable(text),
       start: nullable(text),
       end: nullable(text),
@@ -200,7 +209,10 @@ export const crew = object<Crew>({
 });
 
 /** crewLog is bfc crew log --json. */
-export const crewLog = object<CrewLog>({ id: text, entries: list(crewEntry), next: number });
+export const crewLog = object<CrewLog>({ id: text, entries: list(crewEntry), unread: optional(list(object<CrewWords>({ id: text, from: text, text }))), next: number });
+
+/** steered is bfc crew steer --json. */
+export const steered = object<Steered>({ words: text, state: text });
 
 /** firstmateLog is bfc firstmate log --json. */
 export const firstmateLog = list(

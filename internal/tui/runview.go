@@ -18,7 +18,8 @@ type TaskRuns interface {
 
 type TaskRun struct {
 	Task    string
-	Running bool
+	Running bool // it holds the Task, so that x can give it back
+	Stopped bool // its crewmate is stopped (bfc crew stop)
 	Elapsed time.Duration
 	Lines   []string
 }
@@ -124,10 +125,19 @@ func (m PlanDetailScreen) pressRun(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, boo
 	}
 	return m, nil, true
 }
+
+// state is what the crewmate of a running Task does.
+func (r TaskRun) state() string {
+	if r.Stopped {
+		return "stopped"
+	}
+	return "running " + elapsed(r.Elapsed)
+}
+
 func (m PlanDetailScreen) renderRunLog(r TaskRun) string {
 	state := "finished"
 	if r.Running {
-		state = "running " + elapsed(r.Elapsed)
+		state = r.state()
 	}
 	lines := []string{m.th.title.Render(r.Task + " · run log of its crewmate · " + state), ""}
 	if len(r.Lines) == 0 {

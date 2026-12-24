@@ -3,7 +3,7 @@
 // the old app.
 import type { Calls } from "@shared/api";
 import * as decode from "@shared/decode";
-import type { BfcStatus, CrewLog, FirstmateTurn, GateResult, InboxData, Message, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
+import type { BfcStatus, CrewLog, FirstmateTurn, GateResult, InboxData, Message, Plan, PlanDetail, Steered, SyncResult, Work } from "@shared/types";
 import { NotFoundError, type Bfc } from "./bfc";
 import { CrewReader } from "./crew";
 import type { Emit } from "./emit";
@@ -53,6 +53,8 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   private readonly emit: Emit;
   private readonly timing: typeof timing;
   private readonly syncing = new Lock();
+  /** Words to the crewmates, one at a time, so that they arrive in their order. */
+  private readonly steering = new Lock();
   private readonly turns: Turns;
   private readonly firstmate: Firstmate;
   private readonly work: WorkReader;
@@ -188,6 +190,19 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   /** CrewLog reads the session of a crewmate from the offset after on, or with -1 from its tail. */
   CrewLog(dir: string, id: string, after: number): Promise<CrewLog> {
     return this.bfc.json(dir, ["crew", "log", id, "--json", ...(after < 0 ? [] : ["--after", String(after)])], decode.crewLog);
+  }
+
+  /** SteerCrewmate says text to a crewmate and looks at once at what it does now. */
+  async SteerCrewmate(dir: string, id: string, text: string): Promise<Steered> {
+    const steered = await this.steering.run(() => this.bfc.json(dir, ["crew", "steer", id, "-m", text, "--json"], decode.steered));
+    void this.crew.check(dir);
+    return steered;
+  }
+
+  /** StopCrewmate ends the turn of a crewmate; its Task and its work stay. */
+  async StopCrewmate(dir: string, id: string): Promise<void> {
+    await this.bfc.run(dir, ["crew", "stop", id, "--json"]);
+    void this.crew.check(dir);
   }
 
   /** Comment writes a comment that addresses nobody, on the part ref names or, with ref "", on the whole plan. */

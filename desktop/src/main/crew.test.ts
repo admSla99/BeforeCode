@@ -127,3 +127,39 @@ it("reads a session from its tail, then from an offset, and passes on the error 
     ["crew", "log", "bfc-1aaa/T-1", "--json", "--after", "90"],
   ]);
 });
+
+// Plan bfc-nkp3 AC-11 (#324): the text goes to bfc as typed, words one after
+// the other, and the window hears at once what the crewmate does now.
+it("steers and stops a crewmate", async () => {
+  const repo = repoWith(status(crewmate()));
+  const runs: string[][] = [];
+  const bfc = fakeBfc();
+  let free = () => {};
+  const { service, sent } = newService({ bfc });
+  await service.OpenRepository(repo);
+  await sent.syncs(1);
+  bfc.run = async (_dir, args) => {
+    runs.push([...args]);
+    if (args[1] === "status") return status(crewmate({ state: "stopped", stopped_by: "developer" }));
+    if (args[1] === "stop") return "{}";
+    if (args[4] === "first") await new Promise<void>((resolve) => (free = resolve));
+    return JSON.stringify({ id: args[2], words: `01-${args[4]}`, state: "read", message: "x" });
+  };
+  const first = service.SteerCrewmate(repo, "bfc-1aaa/T-1", "first");
+  const second = service.SteerCrewmate(repo, "bfc-1aaa/T-1", "-m \"$x\"\n ");
+  await waitFor(() => runs.length);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(runs).toHaveLength(1);
+  free();
+  expect(await first).toEqual({ words: "01-first", state: "read" });
+  await second;
+  await waitFor(() => sent.crew.some((c) => c.crewmates[0]?.stopped_by === "developer"));
+  await service.StopCrewmate(repo, "bfc-1aaa/T-1");
+  expect(runs.filter((r) => r[1] !== "status")).toEqual([
+    ["crew", "steer", "bfc-1aaa/T-1", "-m", "first", "--json"],
+    ["crew", "steer", "bfc-1aaa/T-1", "-m", "-m \"$x\"\n ", "--json"],
+    ["crew", "stop", "bfc-1aaa/T-1", "--json"],
+  ]);
+  bfc.run = async () => Promise.reject(new Error("bfc-1aaa/T-1 is completed"));
+  await expect(service.SteerCrewmate(repo, "bfc-1aaa/T-1", "x")).rejects.toThrow("is completed");
+});

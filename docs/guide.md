@@ -141,6 +141,19 @@ bfc worktree prune                 # those of done and closed plans
 
 On the tasks tab of an approved or in-progress plan, `p` copies a ready-to-paste Implementation prompt for Claude Code and `i` hands the plan to the runner after you confirm the command: a background process that works each Task in its own worktree with `claude -p`, outlives the TUI and ends itself when nothing is left (`bfc run <id>` does the same from a terminal, `bfc run status` shows it and `bfc run stop <id>` stops it); each Task's log goes to `.git/beforecode/run/<Short ID>/`. The tasks tab marks each local running Task with its elapsed time and last output line. Enter opens its updating log at the end; Esc returns without stopping it. `x` asks before stopping only that Task, releasing it with a stopped Handoff and keeping its worktree and branch. Either way the agent runs `bfc start` when the plan is not yet the Current plan, works every open or Paused Task with Claims and Handoffs, and when every Task is done opens the pull request with a line `Plan: <Short ID>` (ADR 0020, 0021, 0024, 0025). It never takes a Gate or merges.
 
+## Say something to a crewmate, or stop it
+
+Each Task that the runner works has a crewmate: one Claude Code session in its own worktree. `bfc crew status` lists them, and `bfc crew log <Short ID>/T-<n>` prints what one did. You need not wait for its end to say something:
+
+```
+bfc crew steer bfc-5v7x/T-2 -m "Use the client we have, do not add a new one."
+bfc crew stop bfc-5v7x/T-2
+```
+
+A working crewmate reads your words when the command it runs ends, and goes on in the same session. Without `-m` the text comes from stdin. The words say how to do the Task: they do not widen it or change an acceptance criterion. When you ask for that, the crewmate says so and names it in its Handoff; edit the plan instead. A blocked crewmate waits for the answer to its Question and a completed one is done, so both refuse words.
+
+Stop ends the turn and the command it runs. The Task stays claimed, and the session and every change in the worktree stay. The other Tasks go on. Nothing but your next words starts it again, not even `bfc run <id>`; to give the Task back instead, use `bfc run stop <id>` or `x` in the TUI. In the Desktop app a crewmate's sheet has a text box and Stop, and you can ask the First mate to do either.
+
 ## Choose the model Claude Code runs
 
 By default `bfc` names no model, so every session it starts runs on Claude Code's default. `claude.models` in `.beforecode/config.yaml` (config version 8, ADR 0041) lists model names from the one that runs Tasks to stronger ones. `bfc` starts every run it begins with `--model` set to the first one: `i` on the tasks tab, the Grill, the answers of `ai` in a Discussion and the plan check.

@@ -66,6 +66,20 @@ type Task struct {
 	// Env is added, as NAME=value, to the environment of this turn after
 	// the adapter's own.
 	Env []string
+	// Words, when not nil, are read while the turn runs: the agent gets each
+	// of them as soon as its harness can hand it over, and Run answers with an
+	// Event of the kind Read. Words the agent has not read when the turn
+	// ends give it one more turn, with a Result of its own. Run stops taking
+	// them once the last turn ended, so a sender also watches for the end of
+	// the Events; words without an Event were not read.
+	Words <-chan Words
+}
+
+// Words are what someone says to an agent during its turn.
+type Words struct {
+	// ID comes back in the Event that says the agent read them.
+	ID   string
+	Text string
 }
 
 // NoTools are the Tools of a Task that offers no built-in tool.
@@ -80,6 +94,7 @@ const (
 	ToolUse Kind = "tool_use" // the agent calls a tool
 	Result  Kind = "result"   // the turn ended; it carries the Session
 	Error   Kind = "error"    // the turn or the harness failed
+	Read    Kind = "words"    // the agent read the Words named by WordsID
 )
 
 // Event is one item of a harness's output, not a plan Event.
@@ -96,6 +111,8 @@ type Event struct {
 	// Session is the conversation the turn belongs to. A Result always
 	// carries it; pass it as Task.Session to continue.
 	Session string
+	// WordsID is the ID of the Words of a Read.
+	WordsID string
 	// Err is the cause of an Error.
 	Err error
 	// Usage is what the turn used, on a Result and on the Error of a turn

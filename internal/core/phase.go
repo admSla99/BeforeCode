@@ -71,6 +71,9 @@ type RunnerView struct {
 	At                   time.Time
 	// Claims are the Tasks whose Claim the runner made.
 	Claims map[string]bool
+	// Stopped are the Tasks of Claims whose Crewmate was stopped, each with
+	// who stopped it: nothing takes them up until someone steers it.
+	Stopped map[string]string
 }
 
 // Works reports whether the runner that is alive works on the plan now. A
@@ -138,7 +141,7 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		msg := fmt.Sprintf("%s merged; the plan can be marked done.", pullRequestsAre(merges.Merged))
 		return Phase{Name: PhaseMerged, Message: msg, WaitsOn: author, Command: "bfc done " + st.ShortID}, true
 	}
-	held, others := holdersLine(tasks, run.Claims)
+	held, others := holdersLine(tasks, run)
 	if others || run.Works() && !completed {
 		msg := "The runner works on the plan."
 		if held != "" {
@@ -151,6 +154,9 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 	}
 	if run.Alive && run.Queued {
 		return Phase{Name: PhaseQueued, Message: "In the queue: the runner takes the plan up next."}, true
+	}
+	if msg, task := onlyStopped(st, tasks, run); msg != "" {
+		return Phase{Name: PhaseStopped, Message: msg, WaitsOn: author, Command: "bfc crew steer " + st.ShortID + "/" + task}, true
 	}
 	if r, ok := newestReview(in.Reviews); ok && len(r.Blocking()) > 0 {
 		n := len(r.Blocking())
@@ -232,12 +238,35 @@ func findingsLine(checks []PullRequestCheck) string {
 	return "The plan check of " + strings.Join(found, ", of ") + " to look at."
 }
 
-// holdersLine names the claimed Tasks with their holders. others says that
-// someone other than the runner of this clone holds one.
-func holdersLine(tasks []TaskView, runners map[string]bool) (line string, others bool) {
+// onlyStopped names the Tasks whose Crewmate is stopped, and the first of
+// them, when no other Task can go on without them; else it returns "".
+func onlyStopped(st Status, tasks []TaskView, run RunnerView) (msg, first string) {
+	var stopped []string
+	for _, t := range tasks {
+		by := run.Stopped[t.ID]
+		switch {
+		case by != "":
+			stopped = append(stopped, t.ID+" was stopped by "+by)
+			if first == "" {
+				first = t.ID
+			}
+		case t.State == TaskClaimed, t.State != TaskCompleted && DependenciesCompleted(st, t.Task):
+			return "", ""
+		}
+	}
+	if len(stopped) == 0 {
+		return "", ""
+	}
+	return strings.Join(stopped, ", ") + "; words to the crewmate start it again.", first
+}
+
+// holdersLine names the claimed Tasks that someone works on with their
+// holders. others says that someone other than the runner of this clone holds
+// one.
+func holdersLine(tasks []TaskView, run RunnerView) (line string, others bool) {
 	var held []string
 	for _, t := range tasks {
-		if t.State != TaskClaimed {
+		if t.State != TaskClaimed || run.Stopped[t.ID] != "" {
 			continue
 		}
 		who := personName(t.Holder)
@@ -245,7 +274,7 @@ func holdersLine(tasks []TaskView, runners map[string]bool) (line string, others
 			who += " with " + t.Agent
 		}
 		held = append(held, t.ID+" by "+who)
-		others = others || !runners[t.ID]
+		others = others || !run.Claims[t.ID]
 	}
 	return strings.Join(held, ", "), others
 }

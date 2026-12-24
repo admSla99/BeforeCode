@@ -358,6 +358,9 @@ export class AppStore {
   readonly closeCrewmate = () => this.set({ crewmate: null });
   readonly readCrewLog = (id: string, after: number) => this.service.CrewLog(this.state.repository, id, after);
 
+  readonly steerCrewmate = (id: string, text: string) => this.service.SteerCrewmate(this.state.repository, id, text);
+  readonly stopCrewmate = (id: string) => this.service.StopCrewmate(this.state.repository, id);
+
   readonly openPullRequest = async (number: number) => {
     const repository = await this.service.RepositoryURL(this.state.repository);
     await this.service.OpenURL(`${repository}/pull/${number}`);

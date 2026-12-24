@@ -57,6 +57,32 @@ the turn ended and what it used.
 | `usage-new.jsonl` | `--permission-mode plan` | two models in one turn: a helper and the one that answered |
 | `usage-resumed.jsonl` | `--resume <session> --tools ""` | `modelUsage` and `total_cost_usd` are sums of the conversation, `model_usage_since_last_result` is the turn |
 | `usage-failed.jsonl` | `--model no-such-model` | a failed turn reports its usage too |
+| `usage-two-results.jsonl` | see "Words during a turn" | two turns in one process |
+
+## Words during a turn
+
+Seen with Claude Code 2.1.356 on 2026-12-24 (issue #324), started with `-p
+--input-format stream-json --output-format stream-json --replay-user-messages
+--verbose`; `fakeclaude/words.go` behaves the same way:
+
+- The input is one JSON object on a line: `{"type":"user","uuid":"<UUID>",
+  "message":{"role":"user","content":[{"type":"text","text":"…"}]}}`. The
+  prompt is the first one.
+- Words written while a command runs are read when it ends, in the same turn.
+  Claude Code then prints the `user` line again with `isReplay: true` and the
+  same `uuid`. It does so for the prompt too.
+- Words written after the last command get a second turn with a `result` of
+  its own. `usage-two-results.jsonl` holds the two `result` lines, cut like
+  the other `usage-*` files: `modelUsage` is the sum of the session,
+  `model_usage_since_last_result` is the turn.
+- `{"type":"control_request","request_id":"…","request":{"subtype":
+  "interrupt"}}` ends the turn and its command within a second: a
+  `control_response`, then a `result` with `is_error: true` and
+  `model_usage_since_last_result`. With the input closed the process exits
+  with 1. Words that were still unread start another turn first.
+- The `result` of an interrupted turn comes before its command has ended: with
+  the process killed 1 ms after the `result` the command went on, with 500 ms
+  it had ended (Windows). The adapter waits a second.
 
 ## Written by hand
 

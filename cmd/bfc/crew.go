@@ -34,6 +34,7 @@ const quietAfter = 20 * time.Minute
 // The states of a Crewmate.
 const (
 	crewWorking     = "working"     // the runner is alive and holds the Claim
+	crewStopped     = "stopped"     // bfc crew stop ended its turn; words start it again
 	crewInterrupted = "interrupted" // the runner's Claim is held, but no runner works on it
 	crewPaused      = "paused"
 	crewBlocked     = "blocked"
@@ -46,10 +47,10 @@ const crewCommand = "bfc crew status"
 func newCrewCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "crew",
-		Short: "Show the crewmates of this clone: the sessions its runner started for Tasks",
+		Short: "Show, steer and stop the crewmates of this clone: the sessions its runner started for Tasks",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd())
+	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd())
 	return cmd
 }
 
@@ -68,6 +69,7 @@ type crewmateJSON struct {
 	Task         string     `json:"task"`
 	Text         string     `json:"text"`
 	State        string     `json:"state"`
+	StoppedBy    *string    `json:"stopped_by"` // developer or firstmate
 	Model        *string    `json:"model"`
 	Start        *time.Time `json:"start"`
 	End          *time.Time `json:"end"`
@@ -82,7 +84,9 @@ type crewmateJSON struct {
 type crewLogJSON struct {
 	ID      string          `json:"id"`
 	Entries []crewEntryJSON `json:"entries"`
-	Next    int64           `json:"next"`
+	// Unread are the words that the Crewmate has not read, oldest first.
+	Unread []crewWords `json:"unread"`
+	Next   int64       `json:"next"`
 }
 
 // crewEntryJSON is one line of a session's log. At is null in the lines of an
@@ -94,6 +98,9 @@ type crewEntryJSON struct {
 	Tool   string          `json:"tool,omitempty"`
 	ToolID string          `json:"tool_id,omitempty"`
 	Input  json.RawMessage `json:"input,omitempty"`
+	// ID and From are those of words that the Crewmate read.
+	ID   string `json:"id,omitempty"`
+	From string `json:"from,omitempty"`
 }
 
 func newCrewStatusCmd() *cobra.Command {
@@ -102,8 +109,9 @@ func newCrewStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "List the crewmates: what each works on, its state and its last activity",
 		Long: `Lists the crewmates of this clone: each Task that its runner started a session
-for, of the plans bfc work shows. A crewmate is working, interrupted (its
-Claim is held and no runner works on it), paused, blocked or completed. A
+for, of the plans bfc work shows. A crewmate is working, stopped (bfc crew stop
+ended its turn), interrupted (its Claim is held and no runner works on it),
+paused, blocked or completed. A
 working one whose session said nothing for 20 minutes is marked quiet; nothing
 stops it. It reads only this clone.`,
 		Args: cobra.NoArgs,
@@ -132,8 +140,8 @@ func newCrewLogCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "log <Short ID>/T-<n>",
 		Short: "Print the session of a crewmate",
-		Long: `Prints the session of a crewmate: its texts, tool calls, results, errors and
-the notes of bfc. A long session starts at its last 256 KiB. With --json, next
+		Long: `Prints the session of a crewmate: its texts, tool calls, results, errors,
+what was said to it and the notes of bfc. A long session starts at its last 256 KiB. With --json, next
 is the offset to give as --after in the next call, which then prints only what
 was written since.`,
 		Args: cobra.ExactArgs(1),
@@ -153,6 +161,9 @@ was written since.`,
 			if m == nil {
 				return fmt.Errorf("%q is not the ID of a crewmate, such as bfc-5v7x/T-2; `%s` lists them", args[0], crewCommand)
 			}
+			// Before the log: words that are read in between are in both, not
+			// in neither.
+			unread := d.unread(m[1], m[2])
 			entries, next, err := readRunLog(d.taskLog(m[1], m[2]), after)
 			if errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("this clone has no session log of %s: the log is gone, or no crewmate worked on it here; `%s` lists the crewmates", args[0], crewCommand)
@@ -160,10 +171,13 @@ was written since.`,
 			if err != nil {
 				return err
 			}
+			unread = slices.DeleteFunc(unread, func(m crewWords) bool {
+				return slices.ContainsFunc(entries, func(e logLine) bool { return e.ID == m.ID })
+			})
 			if !asJSON {
-				return printCrewLog(cmd.OutOrStdout(), entries)
+				return printCrewLog(cmd.OutOrStdout(), entries, unread)
 			}
-			out := crewLogJSON{ID: args[0], Entries: []crewEntryJSON{}, Next: next}
+			out := crewLogJSON{ID: args[0], Entries: []crewEntryJSON{}, Unread: append([]crewWords{}, unread...), Next: next}
 			for _, e := range entries {
 				out.Entries = append(out.Entries, e.json())
 			}
@@ -261,9 +275,12 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 	}
 	switch t.State {
 	case core.TaskClaimed:
+		st, stopped := p.dir.stopped(p.Plan, t.ID)
 		switch {
 		case !p.runner.Claims[t.ID]:
 			return c, false, nil
+		case stopped:
+			c.State, c.StoppedBy = crewStopped, &st.By
 		case p.runner.Works():
 			c.State = crewWorking
 		default:
@@ -433,7 +450,7 @@ func readRunLog(path string, after int64) (entries []logLine, next int64, err er
 }
 
 func (e logLine) json() crewEntryJSON {
-	return crewEntryJSON{At: e.At, Kind: e.Kind, Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input}
+	return crewEntryJSON{At: e.At, Kind: e.Kind, Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input, ID: e.ID, From: e.From}
 }
 
 // lines is the entry as text for a terminal, without control characters and
@@ -442,6 +459,9 @@ func (e logLine) lines() []string {
 	text := e.Text
 	if text == "" && e.Tool != "" {
 		text = e.Tool + " " + string(e.Input)
+	}
+	if e.Kind == agent.Read {
+		text = said(e.From) + text
 	}
 	var lines []string
 	for line := range strings.SplitSeq(text, "\n") {
@@ -472,6 +492,9 @@ func printCrew(w io.Writer, crew []crewmateJSON) error {
 		if c.LastActivity != nil {
 			note = "last activity " + formatTime(*c.LastActivity)
 		}
+		if c.StoppedBy != nil {
+			note = "by " + senderName(*c.StoppedBy)
+		}
 		if c.Quiet {
 			note = "quiet since " + formatTime(*c.LastActivity)
 		}
@@ -483,7 +506,13 @@ func printCrew(w io.Writer, crew []crewmateJSON) error {
 	return tw.Flush()
 }
 
-func printCrewLog(w io.Writer, entries []logLine) error {
+// said is how the log starts what someone said to the Crewmate.
+func said(from string) string { return "[" + senderName(from) + "] " }
+
+func printCrewLog(w io.Writer, entries []logLine, unread []crewWords) error {
+	for _, m := range unread {
+		entries = append(entries, logLine{At: &m.At, Kind: agent.Text, Text: "(not read yet) " + said(m.From) + m.Text})
+	}
 	for _, e := range entries {
 		at := strings.Repeat(" ", len("15:04:05"))
 		if e.At != nil {
