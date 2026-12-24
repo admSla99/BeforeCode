@@ -30,6 +30,10 @@ type input struct {
 	closed       bool
 	// interrupted says that Claude Code confirmed the interrupt.
 	interrupted bool
+	// killed says that the interrupted turn was the last one. What the process
+	// still prints belongs to a turn that nobody wanted. Only the goroutine
+	// that reads the output uses it.
+	killed bool
 }
 
 func newInput(w io.WriteCloser) *input {
@@ -130,6 +134,7 @@ func (in *input) answer(lineType string, data []byte, p *os.Process) []agent.Eve
 		in.interrupted = true
 	case "result":
 		if in.interrupted && len(in.unread) > 0 {
+			in.killed = true
 			_ = p.Kill()
 			return nil
 		}

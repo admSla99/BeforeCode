@@ -173,7 +173,7 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 			// Keep reading after a cancel, so that the process's output
 			// never blocks.
 			data, readErr := r.ReadBytes('\n')
-			if data = bytes.TrimSpace(data); len(data) > 0 {
+			if data = bytes.TrimSpace(data); len(data) > 0 && (in == nil || !in.killed) {
 				// The usage of a second result is that of the session too.
 				events, l := parse(data, t.Session != "" || results > 0)
 				if l == "result" {

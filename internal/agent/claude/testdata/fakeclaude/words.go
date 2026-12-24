@@ -249,4 +249,10 @@ func (s *session) turn(prompt string, hang bool) {
 	}
 	fmt.Fprint(os.Stderr, os.Getenv("FAKECLAUDE_STDERR"))
 	fmt.Print(strings.Join(results, ""))
+	if len(results) == 0 {
+		// Without a result the session failed: it ends by itself, also while
+		// its input is open.
+		code, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_EXIT"))
+		os.Exit(code)
+	}
 }

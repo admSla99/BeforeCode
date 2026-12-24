@@ -257,6 +257,18 @@ func TestASecondResultHasTheUsageOfItsTurn(t *testing.T) {
 	}
 }
 
+// A session that ends by itself without a result ends the turn, although its
+// input is still open.
+func TestASessionWithWordsThatFailsEndsTheTurn(t *testing.T) {
+	t.Parallel()
+	w := startWords(t.Context(), t, "FAKECLAUDE_STDERR=no credits left", "FAKECLAUDE_EXIT=1")
+	got := w.end()
+	wantKinds(t, got, "error")
+	if !strings.Contains(got[0].Text, "no credits left") {
+		t.Errorf("error = %q", got[0].Text)
+	}
+}
+
 func TestACommandLineWithWordsHasNoPrompt(t *testing.T) {
 	t.Parallel()
 	got := claude.New(claude.Options{Command: "claude"}).CommandLine(agent.Task{Prompt: "go", Words: make(chan agent.Words), Model: "opus"})
