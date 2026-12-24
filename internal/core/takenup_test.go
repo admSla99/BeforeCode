@@ -42,6 +42,9 @@ func TestAnswerTakenUp(t *testing.T) {
 	}{
 		{"a draft whose round has an open Question", StateDraft, nil, nil, []Message{ask(q1, "claude-code"), ask(q2, "claude-code"), reply(late, q1)}, false, true},
 		{"a draft whose round is finished", StateDraft, nil, nil, one, false, false},
+		{"a draft whose other Question ai has answered", StateDraft, nil, nil, []Message{ask(q1, "claude-code"),
+			{ID: ulid.MustParse(q2), Agent: "claude-code", To: []string{AI, ana.Email}, Body: "Which library?"},
+			{ID: ulid.MustParse(early), Agent: "claude-code", ReplyTo: q2, Body: "The one in use"}, reply(late, q1)}, false, false},
 		{"a Question a person asked on a draft with an open round", StateDraft, nil, nil, []Message{ask(q1, ""), ask(q2, "claude-code"), reply(late, q1)}, false, false},
 		{"an open round on a plan that is no draft", StateInProgress, nil, nil, []Message{ask(q1, "claude-code"), ask(q2, "claude-code"), reply(late, q1)}, false, false},
 		{"a Blocked Task that nobody takes up", StateInProgress, task(TaskPaused), named, one, false, false},

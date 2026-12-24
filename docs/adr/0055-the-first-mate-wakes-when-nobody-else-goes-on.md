@@ -31,4 +31,5 @@ Every answer on a plan of the developer woke the First mate, also when the runne
 
 - In a clone that did not run the plan, an answer to a Blocked Task starts nothing; the clone that ran the plan wakes when the answer arrives.
 - A wake reads the Handoffs of a plan only when the plan has a new answer.
-- An answer to a runner that is alive but ends without taking the Task up wakes the First mate at the next wake, not at once.
+- When a runner is alive but ends without taking the answered Task up, the First mate wakes at the next wake after that. When another turn ran in between, it does not: that turn was told of the answer.
+- A runner that `bfc reply` has just started is not alive until it takes its lock. A wake in that moment starts a turn that is not needed.

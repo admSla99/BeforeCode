@@ -121,8 +121,14 @@ func PausedOn(st Status, handoffs []Handoff, q Message) []string {
 // Handoffs of the plan.
 func AnswerTakenUp(st Status, handoffs []Handoff, msgs []Message, q, a Message, takesUp func(task string) bool) bool {
 	if st.State == StateDraft {
+		// Not GrillRound.Open: ai may have answered a Question that is also to
+		// the author, and nobody answers that one again.
+		open := OpenQuestions(msgs)
 		for _, r := range GrillRounds(msgs, st.Author.Email) {
-			if len(r.Open()) > 0 && slices.ContainsFunc(r, func(g GrillQuestion) bool { return g.Question.ID == q.ID }) {
+			has := func(m Message) bool {
+				return slices.ContainsFunc(r, func(g GrillQuestion) bool { return g.Question.ID == m.ID })
+			}
+			if has(q) && slices.ContainsFunc(open, has) {
 				return true
 			}
 		}
