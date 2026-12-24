@@ -114,7 +114,7 @@ it prints the answer, or after --timeout (default 9m) exits with code 2.`,
 
 // checkBeside refuses the First mate the Question q while an agent has open
 // Questions to the same person about the same part of v, unless beside names
-// each of them (ADR 0055). A developer would read the same Question twice.
+// each of them (ADR 0056). A developer would read the same Question twice.
 // The Grill asks several Questions about one part, so only the First mate's
 // own session is checked.
 func checkBeside(cmd *cobra.Command, s *store.Store, v index.Plan, q core.Message, beside []string) error {
