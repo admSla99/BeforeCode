@@ -584,6 +584,43 @@ func TestWordsDuringAPendingStop(t *testing.T) {
 	}
 }
 
+// AC-4: a stop after words wins over them too, also while an earlier stop is
+// still pending. The words stay for the next start.
+func TestAStopAfterWordsDuringAPendingStop(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _ := workingCrewmate(t)
+	d, crew := runDirIn(t, dir), short+"/T-1"
+	if err := writeJSON(d.halt(short, "T-1"), crewStop{By: fromFirstmate}); err != nil {
+		t.Fatal(err)
+	}
+	mustBfc(t, dir, "crew", "steer", crew, "-m", "Use tabs.")
+	if !slices.Equal(d.woken(short), []string{"T-1"}) {
+		t.Fatalf("woken = %v", d.woken(short))
+	}
+	stop := make(chan error, 1)
+	go func() {
+		_, err := bfcIn(t, dir, "crew", "stop", crew)
+		stop <- err
+	}()
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if req, _ := readStop(d.halt(short, "T-1")); req.By == fromDeveloper {
+			break
+		}
+	}
+
+	_, stopped, err := d.settleHalt(short, "T-1", claimEvents(t, dir, id)[0].ID.String())
+
+	if err != nil || !stopped {
+		t.Errorf("stopped = %v, %v; want the last stop to win", stopped, err)
+	}
+	if err := <-stop; err != nil {
+		t.Errorf("bfc crew stop: %v", err)
+	}
+	if got := d.unread(short, "T-1"); len(got) != 1 {
+		t.Errorf("unread = %+v, want the words kept", got)
+	}
+}
+
 // AC-5: words to a crewmate that gave its Task back, but whose session is still
 // running, are for the next session, which begins after it.
 func TestWordsWhileAPausedSessionStillRuns(t *testing.T) {

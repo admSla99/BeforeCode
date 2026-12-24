@@ -223,12 +223,17 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		// these words.
 		if c.State != crewWorking || isFile(d.halt(short, task)) {
 			out.State = steerStarting
-			if err := os.WriteFile(d.wake(short, task), nil, 0o600); err != nil {
-				d.dropWords(short, task, m.ID)
-				return err
-			}
+			// The mark goes first: the runner takes the wake without the lock,
+			// and must not find the Crewmate still stopped then.
 			mark, _ = os.ReadFile(d.mark(short, task))
 			_ = os.Remove(d.mark(short, task))
+			if err := os.WriteFile(d.wake(short, task), nil, 0o600); err != nil {
+				d.dropWords(short, task, m.ID)
+				if mark != nil {
+					err = errors.Join(err, os.WriteFile(d.mark(short, task), mark, 0o600))
+				}
+				return err
+			}
 		}
 		return nil
 	})
@@ -290,6 +295,7 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 			return fmt.Errorf("the stop came too late: %s has finished and its work is being merged", id)
 		case c.State == crewWorking:
 			working = true
+			d.takeWake(short, task) // of words before this stop, which wins
 			return writeJSON(d.halt(short, task), req)
 		case c.State == crewInterrupted:
 			req.Claim = c.plan.Status.Tasks[task].Claim.Event.String()
