@@ -69,5 +69,7 @@ it("says who works, for how long and how it ended", () => {
   expect(words({ state: "completed", end: at(14, 28), model: null })).toBe(`Crewmate on T-2. Done. Its session ended ${clock(at(14, 28), now)} after 2 min.`);
   expect(words({ state: "paused", start: null })).toBe("Crewmate on T-2 with opus. Paused. Its session ended.");
   expect(words({ state: "interrupted" })).toBe("Crewmate on T-2 with opus. Interrupted. It goes on when the runner starts again.");
+  expect(words({ state: "stopped", stopped_by: "developer" })).toBe("Crewmate on T-2 with opus. Stopped by you. Its work is kept, and it goes on when you say something to it.");
   expect([atWork(1), atWork(3)]).toEqual(["1 crewmate at work", "3 crewmates at work"]);
+  expect([atWork(0), atWork(2, 1), atWork(0, 2)]).toEqual(["No crewmate at work", "2 crewmates at work, 1 stopped", "2 crewmates stopped"]);
 });

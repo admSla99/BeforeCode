@@ -11,6 +11,7 @@ import type {
   Message,
   Plan,
   PlanDetail,
+  Steered,
   SyncResult,
   TurnEvent,
   Work,
@@ -34,6 +35,9 @@ export interface Calls {
   Work(dir: string): Promise<Work>;
   /** The session of a crewmate from the offset after on; -1 begins at its tail. */
   CrewLog(dir: string, id: string, after: number): Promise<CrewLog>;
+  /** Says text to a crewmate, exactly as typed. */
+  SteerCrewmate(dir: string, id: string, text: string): Promise<Steered>;
+  StopCrewmate(dir: string, id: string): Promise<void>;
   Comment(dir: string, id: string, ref: string, body: string): Promise<Message>;
   Ask(dir: string, id: string, to: string[], ref: string, body: string): Promise<Message>;
   Reply(dir: string, messageID: string, to: string[], body: string): Promise<Message>;
@@ -77,6 +81,8 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   Inbox: ["string"],
   Work: ["string"],
   CrewLog: ["string", "string", "number"],
+  SteerCrewmate: ["string", "string", "string"],
+  StopCrewmate: ["string", "string"],
   Comment: ["string", "string", "string", "string"],
   Ask: ["string", "string", "strings", "string", "string"],
   Reply: ["string", "string", "strings", "string"],

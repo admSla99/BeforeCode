@@ -1,7 +1,7 @@
 // What the panel of the crewmates and the sheet with a session say (#322).
 // bfc decides who is a crewmate and its state; the plan and its after: lines
 // come from bfc work.
-import type { Crewmate, Person, Work, WorkPlan, WorkTask } from "@shared/types";
+import type { Crewmate, CrewEntry, CrewWords, Person, Work, WorkPlan, WorkTask } from "@shared/types";
 import type { LineTask } from "./crewline";
 import { entryWords } from "./steps";
 import { duration, nameOf, waitsOn } from "./work";
@@ -23,8 +23,9 @@ export interface CrewTask extends LineTask {
 export interface CrewPlan {
   short_id: string;
   title: string;
-  /** How many crewmates are at work on it. */
+  /** How many crewmates are at work on it, and how many are stopped and wait for the developer. */
   working: number;
+  stopped: number;
   tasks: CrewTask[];
 }
 
@@ -49,6 +50,11 @@ export function clock(at: string, now: Date): string {
 
 const quietWords = (c: Crewmate, now: Date) => (c.last_activity ? `Quiet since ${clock(c.last_activity, now)}` : "Quiet");
 
+/** speaker names who said words to a crewmate or stopped it. */
+export const speaker = (from: string | null | undefined): string => (from === "firstmate" ? "First mate" : "You");
+
+const stoppedWords = (c: Crewmate) => `Stopped by ${c.stopped_by === "firstmate" ? "the First mate" : "you"}`;
+
 /** stateOf is the mark and the state of a Task; a crewmate knows it better than the plan, which is read less often. */
 function stateOf(task: WorkTask, crewmate: Crewmate | null, viewer: Person, mine: boolean, now: Date): Pick<CrewTask, "mark" | "state" | "step"> {
   const is = (mark: Mark, state: string, step = "") => ({ mark, state, step });
@@ -59,6 +65,8 @@ function stateOf(task: WorkTask, crewmate: Crewmate | null, viewer: Person, mine
     }
     case "claimed":
       return is("stopped", task.holder ? `Claimed by ${nameOf(task.holder, viewer)}` : "Claimed");
+    case "stopped":
+      return is("needs", stoppedWords(crewmate!));
     case "interrupted":
       return is("stopped", "Interrupted");
     case "paused":
@@ -85,6 +93,7 @@ export function crewPlans(work: Work | null, crewmates: Crewmate[], now: Date): 
       short_id,
       title: plan?.title ?? [...own.values()][0].title,
       working: [...own.values()].filter(works).length,
+      stopped: [...own.values()].filter((c) => c.state === "stopped").length,
       tasks: tasks.map((task, i) => {
         const crewmate = own.get(task.id) ?? null;
         const state = stateOf(task, crewmate, viewer, mine, now);
@@ -94,8 +103,53 @@ export function crewPlans(work: Work | null, crewmates: Crewmate[], now: Date): 
   });
 }
 
-/** atWork says how many crewmates work. */
-export const atWork = (count: number): string => (count === 1 ? "1 crewmate at work" : `${count} crewmates at work`);
+/** atWork says how many crewmates work, and how many are stopped. */
+export function atWork(working: number, stopped = 0): string {
+  const crewmates = (count: number) => (count === 1 ? "1 crewmate" : `${count} crewmates`);
+  if (!stopped) return working ? `${crewmates(working)} at work` : "No crewmate at work";
+  return working ? `${crewmates(working)} at work, ${stopped} stopped` : `${crewmates(stopped)} stopped`;
+}
+
+/** canSteer says whether bfc can say something to a crewmate and stop it. */
+export const canSteer = (c: Crewmate): boolean => c.stopped_by !== undefined;
+
+/** noWords says why a crewmate takes no words, "" when it does. */
+export const noWords = (c: Crewmate): string =>
+  ({
+    completed: "This crewmate is done and its work is merged. For something else, edit the plan.",
+    blocked: "This crewmate waits for the answer to its question. The answer belongs in the plan.",
+  })[c.state] ?? "";
+
+/** Sent are words that the developer sent from the open sheet. */
+export interface Sent {
+  key: number;
+  text: string;
+  /** Their ID, "" until bfc says it, which may take longer than the crewmate needs to read them. */
+  id: string;
+  /** The IDs of all words that were there when they were sent. */
+  before: ReadonlySet<string>;
+}
+
+/** wordsIn are the IDs of the words in a session. */
+export const wordsIn = (entries: CrewEntry[], unread: CrewWords[]): Set<string> => new Set([...entries, ...unread].flatMap((w) => w.id || []));
+
+/**
+ * unreadWords are the words that a crewmate has not read: those bfc knows, and
+ * those just sent that bfc has not named yet. Each is there once, and not any
+ * more when the session has it.
+ */
+export function unreadWords(entries: CrewEntry[], unread: CrewWords[], sent: Sent[]): { key: string; from: string; text: string }[] {
+  const known = [...entries.flatMap((e) => (e.kind === "words" && e.id ? [{ id: e.id, from: e.from, text: e.text }] : [])), ...unread];
+  const taken = new Set(sent.map((s) => s.id));
+  const found = sent.map((s) => {
+    if (s.id) return known.some((w) => w.id === s.id);
+    const same = known.find((w) => !taken.has(w.id) && !s.before.has(w.id) && w.from !== "firstmate" && w.text === s.text);
+    if (same) taken.add(same.id);
+    return !!same;
+  });
+  const read = new Set(entries.map((e) => e.id));
+  return [...unread.filter((w) => !read.has(w.id)).map((w) => ({ key: w.id, from: w.from, text: w.text })), ...sent.filter((_, i) => !found[i]).map((s) => ({ key: `sent ${s.key}`, from: "developer", text: s.text }))];
+}
 
 /** crewmateWords is the line under the title of a session: who, its state and for how long. */
 export function crewmateWords(c: Crewmate, now: Date): string {
@@ -104,6 +158,7 @@ export function crewmateWords(c: Crewmate, now: Date): string {
   const running = c.start ? ` for ${duration(c.start, now)}` : "";
   const state = {
     working: c.quiet ? `${quietWords(c, now)}, still at work${running}` : `At work${running}`,
+    stopped: `${stoppedWords(c)}. Its work is kept, and it goes on when you say something to it`,
     interrupted: "Interrupted. It goes on when the runner starts again",
     paused: `Paused${ended}`,
     blocked: `Waits for an answer${ended}`,

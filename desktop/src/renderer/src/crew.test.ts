@@ -285,6 +285,158 @@ describe("the session", () => {
   });
 });
 
+// Plan bfc-nkp3 (#324): words to a crewmate, and Stop.
+describe("steering", () => {
+  const steered = (n: number, over: object = {}) => crewmate(n, { stopped_by: null, ...over });
+  const box = () => within(sheet()!).getByRole("textbox", { name: "Message to this crewmate" }) as HTMLTextAreaElement;
+  /** passing lets an event end, which waits for a timer, while the timers are fake. */
+  async function passing(event: Promise<void>) {
+    await vi.advanceTimersByTimeAsync(1);
+    await event;
+  }
+  const type = (text: string) => passing(fireEvent.input(box(), { target: { value: text } }));
+  const enter = (over: object = {}) => passing(fireEvent.keyDown(box(), { key: "Enter", ...over }));
+  const heard = (id: string, text: string, from = "developer") => ({ ...said(text), kind: "words", id, from });
+  const waiting = () => [...session().querySelectorAll("div")].map((el) => el.textContent!).filter((t) => t.includes("not read yet"));
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  let unread: object[] = [];
+  /** answer ends the call of bfc crew steer that runs. */
+  let answer: { resolve: (id: string) => void; reject: (e: Error) => void };
+
+  async function openSheet(over: object = {}) {
+    await showApp();
+    await crew(steered(2, over));
+    vi.useFakeTimers();
+    node(/Wire the flag/).click();
+    await pass(0);
+  }
+  beforeEach(() => {
+    unread = [];
+    calls.CrewLog.mockImplementation((_dir: string, _id: string, after: number) => ({ id: "", unread, ...log(after) }));
+    calls.SteerCrewmate.mockImplementation(() => new Promise((resolve, reject) => (answer = { resolve: (id) => resolve({ words: id, state: "waiting" }), reject })));
+  });
+
+  // AC-11
+  it("sends the words as typed, shows them at once and turns them into read words, once", async () => {
+    await openSheet();
+    const text = "Use  “tabs”.\n  $HOME & `x` ";
+    await type(text);
+    await enter({ shiftKey: true });
+    expect(calls.SteerCrewmate).not.toHaveBeenCalled();
+    await enter();
+    expect(calls.SteerCrewmate).toHaveBeenCalledExactlyOnceWith("C:/work/shop", "bfc-aaaa/T-2", text);
+    expect(box().value).toBe("");
+    expect(document.activeElement).toBe(box());
+    expect(waiting()).toHaveLength(1);
+    expect(waiting()[0]).toMatch(/^You, not read yetUse/);
+    // The next look has them before bfc has answered the call.
+    unread = [{ id: "01A", from: "developer", text }];
+    await pass(2000);
+    expect(waiting()).toHaveLength(1);
+    await act(async () => answer.resolve("01A"));
+    expect(waiting()).toHaveLength(1);
+    unread = [];
+    entries.push(heard("01A", text));
+    await pass(2000);
+    expect(waiting()).toHaveLength(0);
+    expect(session().textContent!.split("“tabs”")).toHaveLength(2);
+    // The same words once more are new words.
+    await type(text);
+    await enter();
+    expect(waiting()).toHaveLength(1);
+    await act(async () => answer.resolve("01B"));
+    expect(waiting()).toHaveLength(1);
+    expect(calls.SendToFirstmate).not.toHaveBeenCalled();
+    expect((screen.getByRole("textbox", { name: "Message to the First mate" }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("says who spoke, also for words of the First mate", async () => {
+    entries.push(heard("01A", "Use tabs.", "firstmate"));
+    unread = [{ id: "01B", from: "firstmate", text: "No, spaces." }];
+    await openSheet();
+    expect(session().textContent).toContain("First mateUse tabs.");
+    expect(waiting()).toEqual(["First mate, not read yetNo, spaces."]);
+  });
+
+  it("puts the words back when bfc refuses them, before what was typed since", async () => {
+    await openSheet();
+    await type("Use tabs.");
+    await enter();
+    await type("And");
+    await act(async () => answer.reject(new Error("bfc-aaaa/T-2 has finished and its work is being merged")));
+    expect(box().value).toBe("Use tabs.\nAnd");
+    expect(waiting()).toHaveLength(0);
+    expect(within(sheet()!).getByRole("alert").textContent).toContain("is being merged");
+  });
+
+  it("stops a working crewmate with the keyboard and keeps the focus in the sheet", async () => {
+    let done = () => {};
+    calls.StopCrewmate.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
+    await openSheet();
+    const stop = within(sheet()!).getByRole("button", { name: "Stop" }) as HTMLButtonElement;
+    stop.focus();
+    stop.click();
+    await pass(0);
+    expect(calls.StopCrewmate).toHaveBeenCalledExactlyOnceWith("C:/work/shop", "bfc-aaaa/T-2");
+    expect(document.activeElement).toBe(box());
+    expect((within(sheet()!).getByRole("button", { name: "Stopping…" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => done());
+    await crew(steered(2, { state: "stopped", stopped_by: "developer" }));
+    expect(within(sheet()!).queryByRole("button", { name: /Stop/ })).toBeNull();
+    expect(sheet()!.textContent).toContain("Stopped by you. Its work is kept, and it goes on when you say something to it.");
+    expect(box().placeholder).toBe("Say what it should do now");
+  });
+
+  it("says why the stop failed", async () => {
+    calls.StopCrewmate.mockRejectedValue(new Error("the stop came too late: bfc-aaaa/T-2 has finished"));
+    await openSheet();
+    within(sheet()!).getByRole("button", { name: "Stop" }).click();
+    await pass(0);
+    expect(within(sheet()!).getByRole("alert").textContent).toContain("too late");
+  });
+
+  it("has one sentence instead of the box for a crewmate that is done or blocked", async () => {
+    await showApp();
+    await crew(steered(2, { state: "completed" }), steered(3, { state: "blocked" }), steered(1));
+    for (const [name, says] of [[/Wire the flag/, "edit the plan"], [/Write the guide/, "belongs in the plan"]] as const) {
+      await click(node(name));
+      await settle();
+      expect(within(sheet()!).queryByRole("textbox")).toBeNull();
+      expect(within(sheet()!).queryByRole("button", { name: "Stop" })).toBeNull();
+      expect(sheet()!.textContent).toContain(says);
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    }
+  });
+
+  // AC-12
+  it("keeps the panel while a crewmate is stopped, marked as waiting for the developer", async () => {
+    motion(false);
+    await showApp();
+    await crew(steered(2), steered(3));
+    await crew(steered(2, { state: "stopped", stopped_by: "firstmate" }), steered(3));
+    expect(fold().textContent).toContain("1 crewmate at work, 1 stopped");
+    expect(panel()!.querySelectorAll("[data-mark=back]")).toHaveLength(0);
+    expect(node(/Wire the flag/).textContent).toContain("Stopped by the First mate");
+    expect(node(/Wire the flag/).querySelector("svg")!.getAttribute("class")).toContain("text-warning");
+    motion(true);
+    await crew(steered(2, { state: "stopped", stopped_by: "firstmate" }), steered(3, { state: "completed" }));
+    expect(fold().textContent).toContain("1 crewmate stopped");
+    await crew(steered(2, { state: "completed" }));
+    expect(panel()).toBeNull();
+  });
+
+  it("has neither the box nor Stop with a bfc that cannot steer", async () => {
+    calls.CrewLog.mockImplementation((_dir: string, _id: string, after: number) => ({ id: "", ...log(after) }));
+    await showApp();
+    await crew(crewmate(2));
+    await click(node(/Wire the flag/));
+    await settle();
+    expect(within(sheet()!).queryByRole("textbox")).toBeNull();
+    expect(within(sheet()!).queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 // AC-11
 it("shows the plans and no panel with a bfc that does not know crew", async () => {
   await showApp();

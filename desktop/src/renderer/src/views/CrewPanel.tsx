@@ -119,15 +119,16 @@ function Line({ plan, width, back, onBack, onOpen }: { plan: CrewPlan; width: nu
  * (#322): how many do, and each plan as a line that starts at the First mate
  * and branches along its Tasks, each with at most its last step. When a
  * crewmate ends, a mark goes back along the line to the First mate; the panel
- * waits for the mark of the last one and is gone after it.
+ * waits for the mark of the last one and is gone after it. It also stays while
+ * one is stopped, which waits for the developer (#324).
  */
 export function CrewPanel({ plans, open, onFold, onOpen }: Props) {
   const [back, setBack] = useState<{ plan: string; task: string }[]>([]);
   const before = useRef(new Set<string>());
   useLayoutEffect(() => {
-    const all = plans.flatMap((p) => p.tasks.map((t) => ({ plan: p.short_id, task: t.id, on: t.crewmate?.state === "working" })));
+    const all = plans.flatMap((p) => p.tasks.map((t) => ({ plan: p.short_id, task: t.id, on: t.crewmate?.state === "working", stopped: t.crewmate?.state === "stopped" })));
     const key = (x: { plan: string; task: string }) => `${x.plan}/${x.task}`;
-    const ended = open && !still() ? all.filter((x) => !x.on && before.current.has(key(x))) : [];
+    const ended = open && !still() ? all.filter((x) => !x.on && !x.stopped && before.current.has(key(x))) : [];
     before.current = new Set(all.filter((x) => x.on).map(key));
     if (ended.length) setBack((list) => [...list.filter((x) => !ended.some((e) => key(e) === key(x))), ...ended]);
   }, [plans, open]);
@@ -136,10 +137,10 @@ export function CrewPanel({ plans, open, onFold, onOpen }: Props) {
     if (!open) setBack([]);
   }, [open]);
 
-  const shown = plans.filter((p) => p.working > 0 || back.some((x) => x.plan === p.short_id));
+  const shown = plans.filter((p) => p.working > 0 || p.stopped > 0 || back.some((x) => x.plan === p.short_id));
   if (!shown.length) return null;
-  const count = shown.reduce((n, p) => n + p.working, 0);
-  const busy = shown.flatMap((p) => p.tasks.filter(moves));
+  const count = (of: "working" | "stopped") => shown.reduce((n, p) => n + p[of], 0);
+  const busy = shown.flatMap((p) => p.tasks.filter((t) => moves(t) || t.crewmate?.state === "stopped"));
   const quiet = busy.filter((t) => t.mark === "quiet").length;
   const about = open ? shown.map((p) => p.title) : [...(quiet ? [`${quiet} quiet`] : []), ...busy.map((t) => t.title)];
   return (
@@ -148,7 +149,7 @@ export function CrewPanel({ plans, open, onFold, onOpen }: Props) {
       <div className="mx-auto max-w-2xl px-7 pt-2">
         <div className="rounded-2xl border bg-card">
           <button type="button" className="flex h-9 w-full items-center gap-2.5 rounded-2xl px-4 text-left -outline-offset-2" aria-expanded={open} onClick={() => onFold(!open)}>
-            <span className="shrink-0 font-medium">{count ? atWork(count) : "No crewmate at work"}</span>{" "}
+            <span className="shrink-0 font-medium">{atWork(count("working"), count("stopped"))}</span>{" "}
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{about.join(", ")}</span>
             <svg className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M2 8l4-4 4 4" />

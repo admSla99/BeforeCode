@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -346,11 +346,48 @@ test("shows the crewmates of two plans and follows a session", async () => {
     await expect(sheet).toBeHidden();
     await expect(node).toBeFocused();
 
+    // Plan bfc-nkp3 AC-11: words with the keyboard alone. The runner that would
+    // pass them on is played here.
+    await node.press("Enter");
+    const box = sheet.getByRole("textbox", { name: "Message to this crewmate" });
+    await box.focus();
+    await page.keyboard.type('Use "tabs"');
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("and $HOME.");
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByText("You, not read yet")).toBeVisible({ timeout: 1000 });
+    await expect(box).toHaveValue("");
+    const folder = join(run, short, "T-2.words");
+    await expect.poll(() => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith(".json")) : [])).toHaveLength(1);
+    const file = join(folder, readdirSync(folder)[0]);
+    const words = JSON.parse(readFileSync(file, "utf8")) as { id: string; from: string; text: string };
+    expect([words.from, words.text]).toEqual(["developer", 'Use "tabs"\nand $HOME.']);
+    appendFileSync(join(run, short, "T-2.log"), entry("words", words));
+    rmSync(file);
+    await expect(sheet.getByText("You, not read yet")).toBeHidden();
+    await expect(sheet.getByText('Use "tabs"')).toHaveCount(1);
+    expect(await wide(page).then((all) => all.filter((x) => !/overflow-auto/.test(x)))).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    // AC-12: a stopped one waits for the developer, and keeps the panel.
+    const claim = JSON.parse(await runBfc(bfc, ana, ["claim", short, "T-4", "--json"])) as { event: string };
+    writeFileSync(join(run, short, "T-4.json"), JSON.stringify({ model: "opus", worktree: "", claimed: new Date().toISOString() }));
+    writeFileSync(join(run, short, "T-4.log"), entry("text", { text: "I read the plan of T-4." }));
+    writeFileSync(join(run, short, "T-4.stopped.json"), JSON.stringify({ by: "firstmate", at: new Date().toISOString(), claim: claim.event }));
+    const stopped = panel.getByRole("button", { name: /^T-4: Build/ });
+    await expect(stopped).toContainText("Stopped by the First mate");
+    await expect(panel.getByRole("button", { name: /^4 crewmates at work, 1 stopped/ })).toBeVisible();
+    await stopped.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Crewmate on T-4" })).toContainText("Its work is kept");
+    await page.keyboard.press("Escape");
+
     // AC-9: a completed Task has its session too.
     await panel.getByRole("button", { name: /^T-1: Build/ }).click();
     const ended = page.getByRole("dialog", { name: "Crewmate on T-1" });
     await expect(ended).toContainText("Done. Its session ended");
     await expect(ended).toContainText("Built the part 1.");
+    await expect(ended).toContainText("its work is merged");
+    await expect(ended.getByRole("textbox")).toHaveCount(0);
     await page.keyboard.press("Escape");
   } finally {
     clearInterval(beat);

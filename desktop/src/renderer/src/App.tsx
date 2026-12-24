@@ -169,7 +169,7 @@ export function App() {
         bottom={update}
       />
       <main className="flex min-w-0 flex-1 flex-col">{page()}</main>
-      {s.crewmate && <CrewSheet key={s.crewmate.id} crewmate={s.crewmate} now={s.now} read={app.readCrewLog} onClose={closeCrewmate} />}
+      {s.crewmate && <CrewSheet key={s.crewmate.id} crewmate={s.crewmate} now={s.now} read={app.readCrewLog} onSay={app.steerCrewmate} onStop={app.stopCrewmate} onClose={closeCrewmate} />}
     </div>
   );
 }

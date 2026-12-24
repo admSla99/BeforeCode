@@ -87,3 +87,12 @@ it("names the field that has another type", () => {
   expect(() => decode.crewLog({ entries: [{ input: [1] }] })).toThrow("entries[0].input is not an object");
   expect(() => decode.gateResult({ approvals: "1" })).toThrow("approvals is not a number");
 });
+
+// Plan bfc-nkp3 AC-12: what an older bfc does not print is undefined, not empty.
+it("tells a bfc that cannot steer a crewmate from one that can", () => {
+  const of = (c: object) => decode.crew({ crewmates: [c] }).crewmates[0].stopped_by;
+  expect([of({}), of({ stopped_by: null }), of({ stopped_by: "firstmate" })]).toEqual([undefined, null, "firstmate"]);
+  expect(decode.crewLog({}).unread).toBeUndefined();
+  const words = { id: "01A", from: "developer", text: "Use tabs." };
+  expect(decode.crewLog({ entries: [{ kind: "words", ...words }], unread: [{ ...words, at: "2026-12-24T09:00:00Z" }] })).toMatchObject({ entries: [{ kind: "words", ...words }], unread: [words] });
+});

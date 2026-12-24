@@ -267,8 +267,10 @@ export interface Crewmate {
   title: string;
   task: string;
   text: string;
-  /** "working", "interrupted", "paused", "blocked" or "completed". */
+  /** "working", "stopped", "interrupted", "paused", "blocked" or "completed". */
   state: string;
+  /** Who stopped it, "developer" or "firstmate", else null; undefined with a bfc that cannot steer and stop one. */
+  stopped_by?: string | null;
   model: string | null;
   start: string | null;
   end: string | null;
@@ -280,7 +282,7 @@ export interface Crewmate {
   last_entry: CrewEntry | null;
 }
 
-/** CrewEntry is one line of a session: a text, a tool call, a result, an error or a note of bfc. */
+/** CrewEntry is one line of a session: a text, a tool call, a result, an error, words that someone said to the crewmate or a note of bfc. */
 export interface CrewEntry {
   at: string | null;
   kind: string;
@@ -288,13 +290,31 @@ export interface CrewEntry {
   tool: string;
   tool_id: string;
   input: Record<string, unknown>;
+  /** Of words: their ID and who said them, "developer" or "firstmate". */
+  id?: string;
+  from?: string;
+}
+
+/** CrewWords are words that a crewmate has not read. */
+export interface CrewWords {
+  id: string;
+  from: string;
+  text: string;
 }
 
 /** CrewLog is a part of a session, from bfc crew log --json; next is where the next part begins. */
 export interface CrewLog {
   id: string;
   entries: CrewEntry[];
+  /** All words not read yet, oldest first; undefined with an older bfc. */
+  unread?: CrewWords[];
   next: number;
+}
+
+/** Steered is what bfc crew steer says of the words with the ID words: "read", "waiting" or "starting". */
+export interface Steered {
+  words: string;
+  state: string;
 }
 
 /**
