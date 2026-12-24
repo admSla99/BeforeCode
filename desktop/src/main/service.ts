@@ -28,6 +28,10 @@ export const timing = {
   work: 5_000,
   /** How often it asks GitHub while a plan waits for its merge. */
   merge: 60_000,
+  /** How often it looks at the crewmates without the focus while one works or is stuck. */
+  away: 15_000,
+  /** The same while none does: a runner may have started elsewhere. */
+  idle: 60_000,
   /** How long a wake of the First mate runs before the window shows it. */
   wakeShown: 1_000,
 };
@@ -71,7 +75,7 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     this.firstmate = new Firstmate(this.bfc, this.emit, this.timing.wakeShown);
     const watched = (dir: string) => this.focused && this.open?.dir === dir;
     this.work = new WorkReader(this.bfc, this.emit, this.timing.merge, watched, options.now);
-    this.crew = new CrewReader(this.bfc, this.emit, watched);
+    this.crew = new CrewReader(this.bfc, this.emit, { watched, wake: (dir) => this.wake(dir), idle: this.timing.idle, now: options.now ?? Date.now });
   }
 
   /** Bfc reports the version of bfc, or that it was not found and where to get it. */
@@ -110,7 +114,8 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   /**
    * OpenRepository starts syncing dir: at once, then on the timer while the
    * window is focused. Beside it, it looks for changes of the work and of the
-   * crewmates in the clone. It stops all of it for the repository opened before.
+   * crewmates in the clone; the latter wakes the First mate for a new report
+   * also without the focus. It stops all of it for the repository opened before.
    */
   async OpenRepository(dir: string): Promise<void> {
     this.open?.stop.abort();
@@ -119,6 +124,7 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     this.crew.open(dir);
     void every(this.timing.work, stop.signal, () => this.work.check(dir));
     void every(this.timing.work, stop.signal, () => this.crew.check(dir));
+    void every(this.timing.away, stop.signal, () => this.crew.checkAway(dir));
     void this.syncLoop(dir, stop.signal);
   }
 
@@ -130,7 +136,7 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     });
   }
 
-  /** SetFocused tells whether the window has the focus; the timers rest without it. */
+  /** SetFocused tells whether the window has the focus; without it only the look for reports of the crewmates goes on. */
   async SetFocused(focused: boolean): Promise<void> {
     this.focused = focused;
   }

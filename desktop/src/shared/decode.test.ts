@@ -96,3 +96,13 @@ it("tells a bfc that cannot steer a crewmate from one that can", () => {
   const words = { id: "01A", from: "developer", text: "Use tabs." };
   expect(decode.crewLog({ entries: [{ kind: "words", ...words }], unread: [{ ...words, at: "2026-12-24T09:00:00Z" }] })).toMatchObject({ entries: [{ kind: "words", ...words }], unread: [words] });
 });
+
+// Plan bfc-g5ya AC-13 (#325): an older bfc has neither reports nor finished plans.
+it("tells a bfc whose crewmates do not report from one whose do", () => {
+  const old = decode.crew({ crewmates: [{}] });
+  expect([old.finished, old.crewmates[0].report]).toEqual([undefined, undefined]);
+  expect(decode.crew({ crewmates: [{ report: null }, { report: { id: "01", kind: "stuck" } }], finished: [{ plan: "01", short_id: "bfc-1aaa", at: "2026-12-24T09:00:00Z" }] })).toMatchObject({
+    crewmates: [{ report: null }, { report: { id: "01", kind: "stuck" } }],
+    finished: [{ short_id: "bfc-1aaa", at: "2026-12-24T09:00:00Z" }],
+  });
+});

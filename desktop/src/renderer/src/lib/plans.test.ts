@@ -27,6 +27,11 @@ describe("planGroups", () => {
     expect(groupsOf({ work: plans, plans: [], inbox: inbox() })).toEqual({ mine: "you", bens: "others" });
   });
 
+  // Plan bfc-g5ya: a stuck crewmate waits for the First mate, not for a person.
+  it("puts a plan with a stuck crewmate where it is worked on", () => {
+    expect(groupsOf({ work: work({ short_id: "a", state: "in-progress", phase: phase("stuck") }), plans: [], inbox: inbox() })).toEqual({ a: "working" });
+  });
+
   it("knows what is worked on, also when it is queued", () => {
     const plans = work(...["working", "reviewing", "queued"].map((name) => ({ short_id: name, state: "in-progress", phase: phase(name) })));
     expect(groupsOf({ work: plans, plans: [], inbox: inbox() })).toEqual({ working: "working", reviewing: "working", queued: "working Queued" });

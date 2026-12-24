@@ -257,6 +257,8 @@ export interface WorkStep {
 export interface Crew {
   repository: string;
   crewmates: Crewmate[];
+  /** The plans that the runner finished; undefined with a bfc whose crewmates do not report. */
+  finished?: { short_id: string; at: string }[];
 }
 
 /** Crewmate is the session of one Task that the runner of this clone started. What is not known is null. */
@@ -267,7 +269,7 @@ export interface Crewmate {
   title: string;
   task: string;
   text: string;
-  /** "working", "stopped", "interrupted", "paused", "blocked" or "completed". */
+  /** "working", "stopped", "stuck", "interrupted", "paused", "blocked" or "completed". */
   state: string;
   /** Who stopped it, "developer" or "firstmate", else null; undefined with a bfc that cannot steer and stop one. */
   stopped_by?: string | null;
@@ -278,6 +280,8 @@ export interface Crewmate {
   /** It works and said nothing for 20 minutes. */
   quiet: boolean;
   last_report: string | null;
+  /** Its newest report (#325): "done", "stuck" or "decision"; null or undefined without one. */
+  report?: { id: string; kind: string } | null;
   /** The last text or tool call of a working one, cut to a line. */
   last_entry: CrewEntry | null;
 }

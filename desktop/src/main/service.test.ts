@@ -241,7 +241,7 @@ describe("sync", () => {
   });
 
   it("runs at once and on the timer while focused, for the repository opened last", async () => {
-    expect(timing).toEqual({ sync: 15_000, work: 5_000, merge: 60_000, wakeShown: 1_000 });
+    expect(timing).toEqual({ sync: 15_000, work: 5_000, merge: 60_000, away: 15_000, idle: 60_000, wakeShown: 1_000 });
     const repos: string[] = [];
     const bfc = fakeBfc();
     bfc.run = async (dir) => {
