@@ -266,24 +266,32 @@ func writeRunnerPlans(b *strings.Builder, v firstmateView) {
 	}
 }
 
-// crewmatesAt says which Tasks of the plan a Crewmate works on, "" when none.
+// crewmatesAt says which Tasks of the plan a Crewmate works on and which are
+// stopped, "" when none.
 func crewmatesAt(p statusPlan) string {
 	if p.State != runRunning {
 		return ""
 	}
-	var ids []string
+	var ids, stopped, parts []string
 	for _, t := range p.Tasks {
 		if t.Running {
 			ids = append(ids, t.Task)
 		}
+		if t.Stopped {
+			stopped = append(stopped, t.Task)
+		}
 	}
 	switch len(ids) {
 	case 0:
-		return ""
 	case 1:
-		return "a crewmate at work on " + ids[0]
+		parts = append(parts, "a crewmate at work on "+ids[0])
+	default:
+		parts = append(parts, "crewmates at work on "+strings.Join(ids, ", "))
 	}
-	return "crewmates at work on " + strings.Join(ids, ", ")
+	if len(stopped) > 0 {
+		parts = append(parts, "the one of "+strings.Join(stopped, ", ")+" is stopped")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // fitInbox returns in as a fenced JSON block within budget bytes: the longest
