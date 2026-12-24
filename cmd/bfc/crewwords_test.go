@@ -131,6 +131,7 @@ func TestARecordIsNeverHalfWritten(t *testing.T) {
 		if _, ok := d.readRecord("bfc-1aaa", "T-1"); !ok {
 			missing++
 		}
+		time.Sleep(100 * time.Microsecond) // no reader has the file open all the time
 		select {
 		case err := <-done:
 			if err != nil || missing > 0 {

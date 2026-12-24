@@ -121,7 +121,7 @@ func writeJSON(path string, v any) error {
 // replace or open a file that another process has open or is replacing. A file
 // that is not there is no reason to wait.
 func whileInUse(f func() error) error {
-	for deadline := time.Now().Add(time.Second); ; time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		if err := f(); err == nil || errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
 			return err
 		}
