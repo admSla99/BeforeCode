@@ -1,6 +1,6 @@
 # ADR 0056: The First mate wakes only when nobody else goes on, and repeats no open Question
 
-Date: 2026-12-24. Status: accepted. Decided by the maintainer in plan bfc-sq6g (issue #304, part of #299). Amends [ADR 0044](0044-the-first-mate.md), decision 6. Builds on [ADR 0047](0047-a-blocked-task-waits-for-its-answer.md).
+Date: 2026-12-24. Status: accepted. Decided by the maintainer in plan bfc-sq6g (issue #304, part of #299). Amends [ADR 0044](0044-the-first-mate.md), decision 6. Builds on [ADR 0047](0047-a-blocked-task-waits-for-its-answer.md). Amended by [ADR 0058](0058-crewmates-report.md) on 2026-12-24: a report `stuck` or `decision` and a finished plan wake too.
 
 ## Context
 

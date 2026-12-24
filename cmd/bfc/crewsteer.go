@@ -205,16 +205,33 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 	if err != nil {
 		return fail(err)
 	}
+	wake := false
+	if from == fromFirstmate {
+		if wake, err = inWake(ctx, s); err != nil {
+			return fail(err)
+		}
+	}
 	m := crewWords{ID: ulid.Make().String(), From: from, Text: text, At: time.Now().UTC()}
 	out := steerJSON{ID: id, Words: m.ID, State: steerWaiting, Message: id + " reads it when the command it runs ends."}
-	// marks are what kept the Crewmate from its next turn.
-	marks := map[string][]byte{d.mark(short, task): nil, d.stuckMark(short, task): nil}
+	// before has the files of the Task that the words change, to put back when
+	// they cannot be said.
+	before := map[string][]byte{}
+	change := func(path string, data []byte) error {
+		before[path], _ = os.ReadFile(path)
+		if data != nil {
+			return os.WriteFile(path, data, 0o600)
+		}
+		_ = os.Remove(path)
+		return nil
+	}
 	putBack := func() error {
 		var err error
-		for path, data := range marks {
-			if data != nil {
-				err = errors.Join(err, os.WriteFile(path, data, 0o600))
+		for path, data := range before {
+			if data == nil {
+				_ = os.Remove(path)
+				continue
 			}
+			err = errors.Join(err, os.WriteFile(path, data, 0o600))
 		}
 		return err
 	}
@@ -223,11 +240,18 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		if err == nil {
 			err = c.refuseWords(ctx)
 		}
+		if err == nil && wake {
+			err = c.refuseHelp()
+		}
 		if err != nil {
 			return err
 		}
 		if err := d.addWords(short, task, m); err != nil {
 			return err
+		}
+		if from == fromDeveloper {
+			// The First mate may help it once more.
+			_ = change(d.helped(short, task), nil)
 		}
 		// A stop that the runner has not followed yet leaves no turn to read
 		// these words.
@@ -235,11 +259,14 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 			out.State = steerStarting
 			// The marks go first: the runner takes the wake without the lock,
 			// and must not find the Crewmate still stopped then.
-			for path := range marks {
-				marks[path], _ = os.ReadFile(path)
-				_ = os.Remove(path)
+			err := errors.Join(change(d.mark(short, task), nil), change(d.stuckMark(short, task), nil))
+			if from == fromFirstmate && c.State == crewStuck {
+				err = errors.Join(err, change(d.helped(short, task), []byte(c.plan.Status.Tasks[task].Claim.Event.String())))
 			}
-			if err := os.WriteFile(d.wake(short, task), nil, 0o600); err != nil {
+			if err == nil {
+				err = os.WriteFile(d.wake(short, task), nil, 0o600)
+			}
+			if err != nil {
 				d.dropWords(short, task, m.ID)
 				return errors.Join(err, putBack())
 			}

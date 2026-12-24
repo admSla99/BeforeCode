@@ -158,7 +158,7 @@ Stop ends the turn and the command it runs. The Task stays claimed, and the sess
 
 A crewmate ends each turn with a report: done, stuck, or a decision it needs. When it forgot its commit or its report, `bfc` asks it once more. When two Tasks changed the same lines, the second crewmate gets the files, resolves them in its own worktree, runs its checks again, and the merge is tried again. Only a second conflict makes it stuck.
 
-A stuck crewmate keeps its Task, its session and every change, and the other Tasks go on. `bfc crew status`, `bfc work` and the tasks tab of the TUI say what it waits for. You can always say something to it yourself with `bfc crew steer`. In a clone where neither the Desktop app nor `bfc firstmate` ever ran, its Task is Blocked at once and waits in your Inbox.
+A stuck crewmate keeps its Task, its session and every change, and the other Tasks go on. The First mate is woken while the Desktop app is open, or when it opens next. It says to the crewmate once how to go on, when the plan or the code has the answer. When it does not, or the crewmate gets stuck again, the Task is Blocked: one item in your Inbox, with the Question when it needs a decision. Your answer starts the work again. The First mate also tells you once when a whole plan is finished. `bfc crew status`, `bfc work` and the tasks tab of the TUI say what it waits for. You can always say something to it yourself with `bfc crew steer`. In a clone where neither the Desktop app nor `bfc firstmate` ever ran, its Task is Blocked at once and waits in your Inbox.
 
 ## Choose the model Claude Code runs
 

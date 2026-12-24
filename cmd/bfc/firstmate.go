@@ -235,6 +235,9 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 		if err := renderFirstmate(&b, gatherFirstmate(cmd)); err != nil {
 			return "", err
 		}
+		if crew := current.ended + reportLines(current.reports); crew != "" {
+			b.WriteString("\n## New from the crewmates\n\n" + crew)
+		}
 		return b.String() + "\n## Developer's message\n\n" + message, nil
 	}
 	prompt := changes + "\n\n## Developer's message\n\n" + message
@@ -324,6 +327,13 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 		// of that (ADR 0049).
 		if err := addOwnApprovals(ctx, s, &current, message); err != nil {
 			return err
+		}
+		if len(current.reports) > 0 {
+			d, err := runDirOf(ctx, s)
+			if err != nil {
+				return err
+			}
+			warn(cmd.ErrOrStderr(), blockUnhelped(ctx, cmd, s, d, current.reports, previous.Crew, current.Crew))
 		}
 		if err := saveFirstmateJSON(filepath.Join(dir, "snapshot.json"), current); err != nil {
 			return err

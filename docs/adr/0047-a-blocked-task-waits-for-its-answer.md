@@ -1,6 +1,6 @@
 # ADR 0047: A Blocked Task waits for its answer, and the answer starts the runner
 
-Date: 2026-12-21. Status: accepted. Decided in the plan for #224 (part of #219). Builds on [ADR 0037](0037-the-runner.md), which says a Task its agent cannot finish is Blocked, and on [ADR 0041](0041-a-stronger-model-for-a-blocked-task.md).
+Date: 2026-12-21. Status: accepted. Decided in the plan for #224 (part of #219). Builds on [ADR 0037](0037-the-runner.md), which says a Task its agent cannot finish is Blocked, and on [ADR 0041](0041-a-stronger-model-for-a-blocked-task.md). Amended by [ADR 0058](0058-crewmates-report.md) on 2026-12-24: `bfc` asks the Question and writes the Handoff of a Crewmate that needs a decision, once the First mate did not help; what a Blocked Task is does not change.
 
 ## Context
 

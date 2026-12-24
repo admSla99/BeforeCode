@@ -1,6 +1,6 @@
 # ADR 0037: The runner: a background process per clone that implements approved plans and ends itself
 
-Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #220. Amends [ADR 0008](0008-agents-use-the-cli.md) and [ADR 0020](0020-implement-from-the-tui.md) for the runner only. Amended by [ADR 0057](0057-steer-and-stop-a-crewmate.md) on 2026-12-24: the runner passes words to the sessions of its Tasks, gives a session one more turn for words that came as it ended, and keeps the Claim of a Crewmate that was stopped until words start it again.
+Date: 2026-12-17. Status: accepted. Decided by the maintainer after a Grill of the questions in #220. Amends [ADR 0008](0008-agents-use-the-cli.md) and [ADR 0020](0020-implement-from-the-tui.md) for the runner only. Amended by [ADR 0057](0057-steer-and-stop-a-crewmate.md) on 2026-12-24: the runner passes words to the sessions of its Tasks, gives a session one more turn for words that came as it ended, and keeps the Claim of a Crewmate that was stopped until words start it again. Amended by [ADR 0058](0058-crewmates-report.md) on 2026-12-24: the session of a Task ends with a report, not with `bfc handoff`; one that cannot go on keeps its Claim and waits for the First mate, and a merge conflict goes back to it once.
 
 ## Context
 
