@@ -51,6 +51,24 @@ it("fills the fields that bfc does not print", () => {
       steps: [{ step: "pull-request", state: "", round: 0, verdict: "", number: 0 }],
     },
   ]);
+  expect(decode.crew({ crewmates: [{ id: "bfc-1aaa/T-1", last_entry: {} }] }).crewmates).toEqual([
+    {
+      id: "bfc-1aaa/T-1",
+      short_id: "",
+      title: "",
+      task: "",
+      text: "",
+      state: "",
+      model: null,
+      start: null,
+      end: null,
+      last_activity: null,
+      quiet: false,
+      last_report: null,
+      last_entry: { at: null, kind: "", text: "", tool: "", tool_id: "", input: {} },
+    },
+  ]);
+  expect(decode.crewLog({ id: "bfc-1aaa/T-1" })).toEqual({ id: "bfc-1aaa/T-1", entries: [], next: 0 });
   expect(decode.firstmateLog([{ message: "hi" }])).toEqual([{ at: "", message: "hi", reply: "", events: [], error: "" }]);
   expect(decode.gateResult({}).approvers).toEqual([]);
   expect(decode.plans(null)).toEqual([]);
@@ -66,5 +84,6 @@ it("names the field that has another type", () => {
   expect(() => decode.plans([{}, { author: { name: 1 } }])).toThrow("[1].author.name is not a string");
   expect(() => decode.plans({})).toThrow("the answer is not a list");
   expect(() => decode.work({ plans: [{ phase: "x" }] })).toThrow("plans[0].phase is not an object");
+  expect(() => decode.crewLog({ entries: [{ input: [1] }] })).toThrow("entries[0].input is not an object");
   expect(() => decode.gateResult({ approvals: "1" })).toThrow("approvals is not a number");
 });
