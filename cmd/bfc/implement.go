@@ -58,20 +58,26 @@ func taskPrompt(shortID, task, taskBranch, planBranch string) string {
 	return "Implement the Task " + task + " of the plan " + shortID + " with BeforeCode.\n\n" +
 		"bfc has claimed " + task + " for you and made its worktree, which is your working directory, on the branch " + taskBranch + ", made from the plan branch " + planBranch + ". " +
 		"Work only there. Run `bfc prime implement " + shortID + "` and follow it for " + task + ". " +
-		"Do not run `bfc start`, `bfc claim` or `bfc handoff " + shortID + " " + task + " --done`: bfc hands " + task + " off as completed once it has merged your commits into " + planBranch + ".\n\n" +
+		"Do not run `bfc start`, `bfc claim` or `bfc handoff`, also where those steps say so: bfc hands " + task + " off as completed once it has merged your commits into " + planBranch + ".\n\n" +
 		"Commit your work on " + taskBranch + " with `git add` and `git commit`; do not push, switch branches or change files outside this directory. " +
 		"When a Handoff of " + task + " names merge conflicts, run `git merge " + planBranch + "` here, resolve them and commit.\n\n" +
 		"While you work, the developer or the First mate may say something to you; each time the message names its sender. " + wordsRule(task) + "\n\n" +
 		"When the work must depart from plan.md, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
-		"When only a person can decide (a choice plan.md leaves open, access, a sign-in), ask the plan author once with `bfc ask " + shortID + "`, " + blockedEnd(shortID, task) + "\n" +
-		"When a check fails and you cannot fix it, hand the Task off without `--done`, so that it is Paused: `bfc handoff " + shortID + " " + task + " -m <note>`, then `bfc push`, and stop there.\n\n" +
+		"End every turn with one report, as its last command: " + reportCommands + " " +
+		"Look in plan.md, the Grill and the code before you report that you are stuck or need a decision. " +
+		"Then stop: do not wait or guess. The First mate, who does not see your session, or the developer answers you here, or the Task waits for them.\n\n" +
 		"Never take a Gate (submit, approve, request-changes, withdraw, close, done) or acknowledge: they are for people in the bfc TUI. " +
 		"Do not open a pull request: bfc does that after the last Task. " +
 		"End your answer with a short summary of what you did and what you checked: it becomes the Handoff's note."
 }
 
-// blockedEnd is how both prompts end the Task of an agent that cannot go on
-// without a person (issue #224): the Question, then a Handoff that names it,
+// reportCommands are the reports that end the turn of a Crewmate (ADR 0058).
+const reportCommands = "`bfc crew report done -m <summary>` when the Task is finished, its checks pass and everything is committed; " +
+	"`bfc crew report stuck -m <text>` when you cannot go on, such as with a check that you cannot fix: say what fails and what you tried; " +
+	"`bfc crew report decision -m <question>` when only a person can decide (a choice plan.md leaves open, access, a sign-in), with 2 to 5 `--option <answer>` and your `--recommend <answer>` when there are likely answers."
+
+// blockedEnd is how the prompt that a person pastes ends the Task of an agent
+// that cannot go on without a person (issue #224): the Question, then a Handoff that names it,
 // which makes the Task Blocked until the author answers. The runner takes
 // it up again after the answer; the agent never waits for it.
 func blockedEnd(shortID, task string) string {

@@ -391,7 +391,7 @@ func TestWorkFollowsTheRunnerThroughItsSteps(t *testing.T) {
 		return `while [ ! -e '` + filepath.ToSlash(gate(name)) + `' ]; do sleep 0.05; done;; `
 	}
 	setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "You review the change"*) `+wait("review")+`"Every Task of the plan"*) `+wait("pr")+`esac; `+sessionScript(filepath.Join(t.TempDir(), "sessions")))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "You review the change"*) `+wait("review")+`"Every Task of the plan"*) `+wait("pr")+`esac; `+sessionScript(t, filepath.Join(t.TempDir(), "sessions")))
 	open := func(name string) { writeFile(t, gate(name), "") }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := goRunner(ctx, t, ana, short)

@@ -184,17 +184,6 @@ func (d runDir) stopped(v index.Plan, task string) (crewStop, bool) {
 	return st, ok && st.Claim == ts.Claim.Event.String()
 }
 
-// stoppedTasks are the Tasks of v whose Crewmate is stopped.
-func (d runDir) stoppedTasks(v index.Plan) []string {
-	var out []string
-	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		if _, ok := d.stopped(v, t.ID); ok {
-			out = append(out, t.ID)
-		}
-	}
-	return out
-}
-
 // settleHalt makes the request to end the turn of the Task the mark that it is
 // stopped, once the turn ended. Words that came after the request win: they
 // start the Crewmate again.
@@ -260,7 +249,7 @@ func wordsRule(task string) string {
 func (m crewWords) prompt(task string) string {
 	name := senderName(m.From)
 	return strings.ToUpper(name[:1]) + name[1:] + " says to you about " + task + ":\n\n" + strings.TrimSpace(m.Text) +
-		"\n\n(bfc passed these words on. " + wordsRule(task) + ")"
+		"\n\n(bfc passed these words on. " + wordsRule(task) + " End the turn with a new report, also when you gave one before.)"
 }
 
 // writeWordsLine writes to the log that the words were read.

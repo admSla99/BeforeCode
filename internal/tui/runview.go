@@ -20,6 +20,7 @@ type TaskRun struct {
 	Task    string
 	Running bool // it holds the Task, so that x can give it back
 	Stopped bool // its crewmate is stopped (bfc crew stop)
+	Stuck   bool // its crewmate cannot go on and waits for the First mate
 	Elapsed time.Duration
 	Lines   []string
 }
@@ -131,7 +132,22 @@ func (r TaskRun) state() string {
 	if r.Stopped {
 		return "stopped"
 	}
+	if r.Stuck {
+		return "stuck"
+	}
 	return "running " + elapsed(r.Elapsed)
+}
+
+// lastOutput is the line of the crewmate under a running Task of the plan
+// short: what a stuck one waits for, else the last output.
+func (r TaskRun) lastOutput(short string) string {
+	switch {
+	case r.Stuck:
+		return "waits for the First mate; bfc crew steer " + short + "/" + r.Task + " says something to it"
+	case len(r.Lines) > 0:
+		return r.Lines[len(r.Lines)-1]
+	}
+	return "Waiting for output…"
 }
 
 func (m PlanDetailScreen) renderRunLog(r TaskRun) string {

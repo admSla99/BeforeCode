@@ -111,7 +111,7 @@ func reviewSessions(t *testing.T, answers ...string) (startsLog string) {
 	script := `case "$FAKECLAUDE_PROMPT" in
 "You review the change"*) n=$(cat '` + counter + `' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '` + counter + `'; set -- ` + strings.Join(quoted(files), " ") + `; [ $n -gt $# ] && n=$#; eval "echo fixture=\$$n"; exit 0;;
 "A Change review"*) echo fixed >> fix.txt; git add fix.txt; git commit -qm "fix the review findings"; exit 0;;
-esac; ` + sessionScript(filepath.Join(tmp, "sessions"))
+esac; ` + sessionScript(t, filepath.Join(tmp, "sessions"))
 	setEnv(t, "FAKECLAUDE_EXEC", script)
 	startsLog = filepath.Join(tmp, "starts")
 	setEnv(t, "FAKECLAUDE_ARGS_LOG", startsLog)

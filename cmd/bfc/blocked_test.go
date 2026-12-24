@@ -19,11 +19,12 @@ import (
 // runner leaves it alone and goes on with the other Tasks, and takes it up
 // again, with the Handoffs and the answer, after bfc reply answers it. The
 // sessions are the fake Claude Code of implementedRepo; the one of T-1 runs
-// the built bfc to ask and hand off, as the real agent does.
+// the built bfc to report that it needs a decision, as the real agent does
+// (ADR 0058). No First mate ran in the clone, so nothing waits for one.
 
 // blockedRepo is implementedRepo with two independent Tasks (after: none on
-// T-2), and a session of T-1 that asks the plan author which format to use
-// and releases the Task with a Handoff naming the Question. Once the prompt
+// T-2), and a session of T-1 that reports that the plan author must decide
+// which format to use. Once the prompt
 // carries an answer, T-1 is worked like any other Task. T-2's session first
 // waits for the file go, when the test makes one, so that it stays running
 // while the test answers.
@@ -41,14 +42,10 @@ func blockedRepo(t *testing.T) (dir, short string, id ulid.ULID, record, argsLog
 	bfc := "'" + filepath.ToSlash(bfcBinary(t)) + "'"
 	setEnv(t, "FAKECLAUDE_EXEC", `case "$(basename "$PWD")" in
 T-1) case "$FAKECLAUDE_PROMPT" in *"Answer from"*) ;; *)
-  q=$(CLAUDECODE=1 `+bfc+` ask `+short+` --to ada@example.com --ref plan.md -m "Which format does the export use?") || exit 1
-  CLAUDECODE=1 `+bfc+` handoff `+short+` T-1 -m "Stopped: only the author can decide the format.
-
-## Questions
-$q" || exit 1
+  CLAUDECODE=1 `+bfc+` crew report decision -m "Which format does the export use?" || exit 1
   exit 0;; esac;;
 T-2) while [ -n "$GOFILE" ] && [ ! -e "$GOFILE" ]; do sleep 0.05; done;;
-esac; `+sessionScript(record))
+esac; `+sessionScript(t, record))
 	setEnv(t, "GOFILE", "")
 	return dir, short, id, record, argsLog, goFile
 }
@@ -127,11 +124,11 @@ func TestRunBlockedTaskWaitsForItsAnswerAndOtherTasksGoOn(t *testing.T) {
 	}
 	// Issue #235 AC-2, AC-3: T-1 also shows as Blocked with the first line of
 	// its Handoff and the Question it waits for; T-2, which ended, does not.
-	if b := in.Blocked; len(b) != 1 || b[0].Task != "T-1" || b[0].Note != "Stopped: only the author can decide the format." || strings.Join(b[0].Questions, ",") != qs[0].ID.String() {
+	if b := in.Blocked; len(b) != 1 || b[0].Task != "T-1" || b[0].Note != "It needs a decision of the plan author: Which format does the export use?" || strings.Join(b[0].Questions, ",") != qs[0].ID.String() {
 		t.Errorf("Inbox Blocked = %+v, want T-1 with its Handoff's first line and the Question", b)
 	}
-	if text := mustBfc(t, dir, "inbox"); !strings.Contains(text, short+"  "+qs[0].ID.String()+"  from ada@example.com about plan.md (blocks T-1): Which format") ||
-		!strings.Contains(text, "Blocked (1)\n  "+short+"  T-1  Stopped: only the author can decide the format.\n") {
+	if text := mustBfc(t, dir, "inbox"); !strings.Contains(text, short+"  "+qs[0].ID.String()+"  from ada@example.com (blocks T-1): Which format") ||
+		!strings.Contains(text, "Blocked (1)\n  "+short+"  T-1  It needs a decision of the plan author: Which format does the export use?\n") {
 		t.Errorf("bfc inbox:\n%s", text)
 	}
 	if prime := mustBfc(t, dir, "prime", "implement", short, "T-1"); !strings.Contains(prime, "Not answered yet") || !strings.Contains(prime, "Which format does the export use?") {
@@ -203,7 +200,7 @@ func TestReplyStartsARunnerThatTakesTheBlockedTaskUp(t *testing.T) {
 			retry = &r
 		}
 	}
-	for _, want := range []string{"Earlier sessions on T-1 left these Handoffs", "only the author can decide the format", "Question " + q.ID.String() + ": Which format does the export use?", "Answer from ada@example.com: Use JSON."} {
+	for _, want := range []string{"Earlier sessions on T-1 left these Handoffs", "It needs a decision of the plan author", "Question " + q.ID.String() + ": Which format does the export use?", "Answer from ada@example.com: Use JSON."} {
 		if retry == nil || !strings.Contains(retry.prompt, want) {
 			t.Errorf("the new session of T-1 lacks %q: %+v", want, retry)
 		}
@@ -280,12 +277,12 @@ func TestRunFinishesAfterAStoppedTaskIsCompletedInTheSameRun(t *testing.T) {
 T-1) case "$FAKECLAUDE_PROMPT" in *"Answer from"*) ;; *)
   q=$(CLAUDECODE=1 `+bfc+` ask `+short+` --to ada@example.com --ref plan.md -m "Which format does the export use?") || exit 1
   CLAUDECODE= `+bfc+` reply "$q" --verbatim -m "Use JSON." || exit 1
-  CLAUDECODE=1 `+bfc+` handoff `+short+` T-1 -m "Stopped: the commit was denied.
+  BFC_RUN= CLAUDECODE=1 `+bfc+` handoff `+short+` T-1 -m "Stopped: the commit was denied.
 
 ## Questions
 $q" || exit 1
   exit 0;; esac;;
-esac; `+sessionScript(record))
+esac; `+sessionScript(t, record))
 
 	out, err := bfcIn(t, dir, "run", short)
 
@@ -425,10 +422,10 @@ func changeReviews(t *testing.T, argsLog string) int {
 func pausingScript(t *testing.T, short, record string) string {
 	t.Helper()
 	return `case "$(basename "$PWD")" in
-T-1) CLAUDECODE=1 '` + filepath.ToSlash(bfcBinary(t)) + `' handoff ` + short + ` T-1 -m "Stopped: a check fails." || exit 1
+T-1) BFC_RUN= CLAUDECODE=1 '` + filepath.ToSlash(bfcBinary(t)) + `' handoff ` + short + ` T-1 -m "Stopped: a check fails." || exit 1
   exit 0;;
 T-2) while [ ! -e "$GOFILE" ]; do sleep 0.05; done;;
-esac; ` + sessionScript(record)
+esac; ` + sessionScript(t, record)
 }
 
 // Issue #292 AC-3: a Task that stopped and was not completed ends the run in

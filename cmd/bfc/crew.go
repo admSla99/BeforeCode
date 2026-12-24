@@ -35,6 +35,7 @@ const quietAfter = 20 * time.Minute
 const (
 	crewWorking     = "working"     // the runner is alive and holds the Claim
 	crewStopped     = "stopped"     // bfc crew stop ended its turn; words start it again
+	crewStuck       = "stuck"       // it cannot go on and waits for the First mate; words start it again
 	crewInterrupted = "interrupted" // the runner's Claim is held, but no runner works on it
 	crewPaused      = "paused"
 	crewBlocked     = "blocked"
@@ -50,7 +51,7 @@ func newCrewCmd() *cobra.Command {
 		Short: "Show, steer and stop the crewmates of this clone: the sessions its runner started for Tasks",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd())
+	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewReportCmd())
 	return cmd
 }
 
@@ -58,6 +59,22 @@ func newCrewCmd() *cobra.Command {
 // docs/design.md.
 type crewJSON struct {
 	Crewmates []crewmateJSON `json:"crewmates"`
+	// Finished are the plans that the runner finished.
+	Finished []finishedPlanJSON `json:"finished"`
+}
+
+// finishedPlanJSON is a plan whose Tasks are all merged, after its Change
+// review and its pull request, with when the runner finished it.
+type finishedPlanJSON struct {
+	Plan    string    `json:"plan"`
+	ShortID string    `json:"short_id"`
+	At      time.Time `json:"at"`
+}
+
+// crewReportJSON names the newest report of a Crewmate.
+type crewReportJSON struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
 }
 
 // crewmateJSON is one Crewmate. What is not known is null.
@@ -76,6 +93,8 @@ type crewmateJSON struct {
 	LastActivity *time.Time `json:"last_activity"`
 	Quiet        bool       `json:"quiet"`
 	LastReport   *string    `json:"last_report"`
+	// Report is the newest report, nil before the first one.
+	Report *crewReportJSON `json:"report"`
 	// LastEntry is the last text or tool call of a working Crewmate.
 	LastEntry *crewEntryJSON `json:"last_entry"`
 }
@@ -110,9 +129,9 @@ func newCrewStatusCmd() *cobra.Command {
 		Short: "List the crewmates: what each works on, its state and its last activity",
 		Long: `Lists the crewmates of this clone: each Task that its runner started a session
 for, of the plans bfc work shows. A crewmate is working, stopped (bfc crew stop
-ended its turn), interrupted (its Claim is held and no runner works on it),
-paused, blocked or completed. A
-working one whose session said nothing for 20 minutes is marked quiet; nothing
+ended its turn), stuck (it cannot go on and waits for the First mate),
+interrupted (its Claim is held and no runner works on it), paused, blocked or
+completed. A working one whose session said nothing for 20 minutes is marked quiet; nothing
 stops it. It reads only this clone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -120,12 +139,12 @@ stops it. It reads only this clone.`,
 			if err != nil {
 				return err
 			}
-			crew, err := gatherCrew(cmd.Context(), s, time.Now())
+			crew, finished, err := gatherCrewAndPlans(cmd.Context(), s, time.Now())
 			if err != nil {
 				return err
 			}
 			if asJSON {
-				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew})
+				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew, Finished: finished})
 			}
 			return printCrew(cmd.OutOrStdout(), crew)
 		},
@@ -202,21 +221,28 @@ func printIndented(w io.Writer, v any) error {
 // gatherCrew reads the Crewmates of the clone at the time now, in the order of
 // bfc work.
 func gatherCrew(ctx context.Context, s *store.Store, now time.Time) ([]crewmateJSON, error) {
-	crew := []crewmateJSON{}
+	crew, _, err := gatherCrewAndPlans(ctx, s, now)
+	return crew, err
+}
+
+// gatherCrewAndPlans is gatherCrew with the plans of these Crewmates that the
+// runner finished.
+func gatherCrewAndPlans(ctx context.Context, s *store.Store, now time.Time) (crew []crewmateJSON, finished []finishedPlanJSON, err error) {
+	crew, finished = []crewmateJSON{}, []finishedPlanJSON{}
 	views, err := loadPlansWithDocuments(ctx, s)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	d, err := runDirOf(ctx, s)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	since := now.Add(-doneShown)
 	started := d.stateShorts()
 	shown := slices.DeleteFunc(shownPlans(views, since), func(v index.Plan) bool { return !slices.Contains(started, v.ShortID) })
 	files, err := readWorkFiles(ctx, s, shown)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	runner := runnerViews(d, shown)
 	for _, v := range shown {
@@ -224,6 +250,9 @@ func gatherCrew(ctx context.Context, s *store.Store, now time.Time) ([]crewmateJ
 		events := parsed(f.files["events"], core.ParseEvent)
 		if doneBefore(v, events, f.planBlob, since) {
 			continue
+		}
+		if at, ok := d.finished(v.ShortID); ok {
+			finished = append(finished, finishedPlanJSON{Plan: v.ID.String(), ShortID: v.ShortID, At: *crewTime(at)})
 		}
 		in := crewPlan{
 			Plan: v, now: now, dir: d, runner: runner[v.ID], events: events,
@@ -234,14 +263,14 @@ func gatherCrew(ctx context.Context, s *store.Store, now time.Time) ([]crewmateJ
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
 			c, ok, err := in.crewmate(t)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if ok {
 				crew = append(crew, c)
 			}
 		}
 	}
-	return crew, nil
+	return crew, finished, nil
 }
 
 // crewPlan is what the Crewmates of one plan are read from.
@@ -276,11 +305,14 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 	switch t.State {
 	case core.TaskClaimed:
 		st, stopped := p.dir.stopped(p.Plan, t.ID)
+		_, stuck := p.dir.stuck(p.Plan, t.ID)
 		switch {
 		case !p.runner.Claims[t.ID]:
 			return c, false, nil
 		case stopped:
 			c.State, c.StoppedBy = crewStopped, &st.By
+		case stuck:
+			c.State = crewStuck
 		case p.runner.Works():
 			c.State = crewWorking
 		default:
@@ -306,6 +338,13 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 		c.LastReport = &report
 		if t.State != core.TaskClaimed {
 			model = h.Model
+		}
+	}
+	if rep, ok := p.dir.newestReport(p.ShortID, t.ID); ok {
+		c.Report = &crewReportJSON{ID: rep.ID, Kind: rep.Kind}
+		if c.State == crewStuck {
+			line := firstLine(rep.Text)
+			c.LastReport = &line
 		}
 	}
 	if model != "" {
@@ -494,6 +533,9 @@ func printCrew(w io.Writer, crew []crewmateJSON) error {
 		}
 		if c.StoppedBy != nil {
 			note = "by " + senderName(*c.StoppedBy)
+		}
+		if c.State == crewStuck {
+			note = "waits for the First mate; " + steerCommand(c.ShortID, c.Task) + " says something to it"
 		}
 		if c.Quiet {
 			note = "quiet since " + formatTime(*c.LastActivity)

@@ -396,7 +396,7 @@ func TestRunReleasesAFailedTaskStopsThePlanAndGoesOn(t *testing.T) {
 	commit(t, dir)
 	argsLog := filepath.Join(t.TempDir(), "args.log")
 	setEnv(t, "FAKECLAUDE_ARGS_LOG", argsLog)
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in *`+short+`*) echo "boom: the model is overloaded" >&2; exit 1;; esac; `+sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in *`+short+`*) echo "boom: the model is overloaded" >&2; exit 1;; esac; `+sessionScript(t, record))
 	if err := runDirIn(t, dir).handOver(other); err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestRunReleasesAFailedTaskStopsThePlanAndGoesOn(t *testing.T) {
 		t.Errorf("plan states = %v, want %s failed and %s finished", states, short, other)
 	}
 
-	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, record))
 	if out, err := bfcIn(t, dir, "run", short); err != nil {
 		t.Fatalf("the next run: %v\n%s", err, out)
 	}

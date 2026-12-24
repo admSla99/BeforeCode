@@ -75,6 +75,7 @@ func TestTaskRunViews(t *testing.T) {
 func TestTheRunOfAStoppedCrewmate(t *testing.T) {
 	for r, want := range map[*TaskRun]string{
 		{Running: true, Stopped: true, Elapsed: 65 * time.Second}: "stopped",
+		{Running: true, Stuck: true, Elapsed: 65 * time.Second}:   "stuck",
 		{Running: true, Elapsed: 65 * time.Second}:                "running 1m05s",
 	} {
 		if got := r.state(); got != want {
@@ -164,5 +165,21 @@ func TestTaskRunScreens(t *testing.T) {
 			}
 			golden(t, screen(t, tm))
 		})
+	}
+}
+
+// Issue #325 (bfc-g5ya) AC-14: the tasks tab names a stuck crewmate, what it
+// waits for and the command that says something to it.
+func TestTheTasksTabNamesAStuckCrewmate(t *testing.T) {
+	m := NewPlanDetail(inProgressTeam(), "bfc-5v7x", Theme{})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	next, _ = next.(PlanDetailScreen).Update(detailLoadedMsg{detail: inProgressTeam().details["bfc-5v7x"]})
+	m = next.(PlanDetailScreen)
+	m.runs = []TaskRun{{Task: "T-2", Running: true, Stuck: true, Lines: []string{"T-2 reports stuck: Which client?"}}}
+	out := ansi.Strip(m.renderTasks())
+	for _, want := range []string{"T-2  stuck  ", "    crewmate: waits for the First mate; bfc crew steer bfc-5v7x/T-2 says something to it"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the tasks tab lacks %q:\n%s", want, out)
+		}
 	}
 }

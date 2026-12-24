@@ -46,8 +46,8 @@ func newCrewSteerCmd() *cobra.Command {
 		Use:   "steer <Short ID>/T-<n> [-m <text>]",
 		Short: "Say something to a crewmate while it works, or start a stopped one again",
 		Long: `Says something to a crewmate. A working one reads it when the command it runs
-ends, and goes on with it in the same session. A stopped, interrupted or paused
-one is started again with it. The text comes from -m or, without it, from stdin.
+ends, and goes on with it in the same session. A stopped, stuck, interrupted or
+paused one is started again with it. The text comes from -m or, without it, from stdin.
 
 It waits up to 5 seconds and says one of: read, waiting (the crewmate reads it
 when its command ends) or starting. The words say how to do the Task; they do
@@ -207,7 +207,17 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 	}
 	m := crewWords{ID: ulid.Make().String(), From: from, Text: text, At: time.Now().UTC()}
 	out := steerJSON{ID: id, Words: m.ID, State: steerWaiting, Message: id + " reads it when the command it runs ends."}
-	var mark []byte
+	// marks are what kept the Crewmate from its next turn.
+	marks := map[string][]byte{d.mark(short, task): nil, d.stuckMark(short, task): nil}
+	putBack := func() error {
+		var err error
+		for path, data := range marks {
+			if data != nil {
+				err = errors.Join(err, os.WriteFile(path, data, 0o600))
+			}
+		}
+		return err
+	}
 	err = d.locked(short, task, func() error {
 		c, err := lookUp(ctx, s, d, id)
 		if err == nil {
@@ -223,16 +233,15 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		// these words.
 		if c.State != crewWorking || isFile(d.halt(short, task)) {
 			out.State = steerStarting
-			// The mark goes first: the runner takes the wake without the lock,
+			// The marks go first: the runner takes the wake without the lock,
 			// and must not find the Crewmate still stopped then.
-			mark, _ = os.ReadFile(d.mark(short, task))
-			_ = os.Remove(d.mark(short, task))
+			for path := range marks {
+				marks[path], _ = os.ReadFile(path)
+				_ = os.Remove(path)
+			}
 			if err := os.WriteFile(d.wake(short, task), nil, 0o600); err != nil {
 				d.dropWords(short, task, m.ID)
-				if mark != nil {
-					err = errors.Join(err, os.WriteFile(d.mark(short, task), mark, 0o600))
-				}
-				return err
+				return errors.Join(err, putBack())
 			}
 		}
 		return nil
@@ -250,10 +259,7 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 				d.locked(short, task, func() error {
 					d.dropWords(short, task, m.ID)
 					d.takeWake(short, task)
-					if mark == nil {
-						return nil
-					}
-					return os.WriteFile(d.mark(short, task), mark, 0o600)
+					return putBack()
 				})))
 		}
 		out.Message = id + " goes on with it: " + line

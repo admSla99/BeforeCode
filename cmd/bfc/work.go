@@ -330,7 +330,7 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 		queued := d.queued()
 		out := map[ulid.ULID]core.RunnerView{}
 		for _, v := range plans {
-			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}}
+			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}, Stuck: map[string]string{}}
 			if st, ok := d.readState(v.ShortID); ok {
 				r.State, r.Step, r.Message, r.At = st.State, st.Step, st.Message, st.At
 			}
@@ -340,6 +340,9 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 				}
 				if by, ok := d.stopped(v, id); ok {
 					r.Stopped[id] = senderName(by.By)
+				}
+				if rep, ok := d.stuck(v, id); ok {
+					r.Stuck[id] = firstLine(rep.Text)
 				}
 			}
 			out[v.ID] = r

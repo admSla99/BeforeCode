@@ -521,7 +521,7 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 	t.Run("a Task of the runner", func(t *testing.T) {
 		t.Parallel()
 		dir, short, _, _, record := implementedRepo(t)
-		marks := markTo(t, sessionScript(record)+"; ")
+		marks := markTo(t, sessionScript(t, record)+"; ")
 		if out, err := bfcIn(t, dir, "run", short); err != nil {
 			t.Fatalf("bfc run: %v\n%s", err, out)
 		}
@@ -565,7 +565,7 @@ func TestSessionsThatBfcStartsAreMarkedWithBfcRun(t *testing.T) {
 			"version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
 		record := filepath.Join(t.TempDir(), "sessions")
 		setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
-		marks := markTo(t, sessionScript(record)+"; ")
+		marks := markTo(t, sessionScript(t, record)+"; ")
 		if _, ev := prepareAndRun(t, ana, short); ev.Err != nil {
 			t.Fatalf("the run failed: %v", ev.Err)
 		}

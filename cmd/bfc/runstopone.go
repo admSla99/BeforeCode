@@ -43,9 +43,8 @@ func stopOneTask(cmd *cobra.Command, short, task string) error {
 	if err := os.WriteFile(d.taskStop(v.ShortID, task), nil, 0o600); err != nil {
 		return err
 	}
-	// No turn of a stopped Crewmate runs that the runner could end.
-	_, stopped := d.stopped(v, task)
-	if _, alive, _ := d.readLock(staleAfter); alive && !stopped {
+	// No turn of a stopped or stuck Crewmate runs that the runner could end.
+	if _, alive, _ := d.readLock(staleAfter); alive && !d.waitsForWords(v, task) {
 		deadline := time.NewTimer(stopWait)
 		defer deadline.Stop()
 		tick := time.NewTicker(stopPoll)

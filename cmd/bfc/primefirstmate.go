@@ -266,19 +266,22 @@ func writeRunnerPlans(b *strings.Builder, v firstmateView) {
 	}
 }
 
-// crewmatesAt says which Tasks of the plan a Crewmate works on and which are
-// stopped, "" when none.
+// crewmatesAt says which Tasks of the plan a Crewmate works on, which are
+// stopped and which are stuck, "" when none.
 func crewmatesAt(p statusPlan) string {
 	if p.State != runRunning {
 		return ""
 	}
-	var ids, stopped, parts []string
+	var ids, stopped, stuck, parts []string
 	for _, t := range p.Tasks {
 		if t.Running {
 			ids = append(ids, t.Task)
 		}
 		if t.Stopped {
 			stopped = append(stopped, t.Task)
+		}
+		if t.Stuck {
+			stuck = append(stuck, t.Task)
 		}
 	}
 	switch len(ids) {
@@ -290,6 +293,9 @@ func crewmatesAt(p statusPlan) string {
 	}
 	if len(stopped) > 0 {
 		parts = append(parts, "the one of "+strings.Join(stopped, ", ")+" is stopped")
+	}
+	if len(stuck) > 0 {
+		parts = append(parts, "the one of "+strings.Join(stuck, ", ")+" is stuck")
 	}
 	return strings.Join(parts, ", ")
 }

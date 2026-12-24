@@ -48,7 +48,7 @@ func newCrewRun(t *testing.T, gated ...string) *crewRun {
 	if len(gated) > 0 {
 		wait = `case "$n" in ` + strings.Join(gated, "|") + `) touch '` + gates + `'/$n.began; until [ -f '` + gates + `'/$n ]; do sleep 0.05; done;; esac; `
 	}
-	setEnv(t, "FAKECLAUDE_EXEC", `n=$(basename "$PWD"); `+wait+sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", `n=$(basename "$PWD"); `+wait+sessionScript(t, record))
 	return r
 }
 
@@ -238,7 +238,7 @@ func (r *crewRun) sayAtTheEnd(task, before string) {
 func TestWordsAtTheEndOfAPausedSessionStartTheNext(t *testing.T) {
 	t.Parallel()
 	r := newCrewRun(t)
-	r.sayAtTheEnd("T-1", `'`+filepath.ToSlash(bfcBinary(t))+`' handoff `+r.short+` T-1 -m 'Halfway.' >/dev/null;`)
+	r.sayAtTheEnd("T-1", `BFC_RUN= '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+r.short+` T-1 -m 'Halfway.' >/dev/null;`)
 	r.start()
 	r.wait()
 
@@ -522,9 +522,10 @@ func TestWordsClaimAPausedTaskAgain(t *testing.T) {
 	as(t, r.dir, janaP)
 	mustBfc(t, r.dir, "approve", r.short)
 	as(t, r.dir, adaP)
-	// The first session of T-1 makes no commit, so its Task is Paused.
+	// The first session of T-1 is stuck. No First mate ran in the clone, so its
+	// Task is Paused.
 	once := filepath.ToSlash(filepath.Join(r.gates, "once"))
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in */T-1) if [ ! -f '`+once+`' ]; then touch '`+once+`'; exit 0; fi;; esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in */T-1) if [ ! -f '`+once+`' ]; then touch '`+once+`'; '`+filepath.ToSlash(bfcBinary(t))+`' crew report stuck -m 'It made no commit.' >/dev/null; exit 0; fi;; esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 	r.start()
 	r.eventually("T-1 paused", func() bool { return taskStates(t, r.dir, r.id)["T-1"] == core.TaskPaused })
 
@@ -627,7 +628,7 @@ func TestWordsWhileAPausedSessionStillRuns(t *testing.T) {
 	t.Parallel()
 	r := newCrewRun(t)
 	once, gate := filepath.ToSlash(filepath.Join(r.gates, "once")), filepath.Join(r.gates, "gate")
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in */T-1) if [ ! -f '`+once+`' ]; then touch '`+once+`'; '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+r.short+` T-1 -m 'Halfway.' >/dev/null; until [ -f '`+filepath.ToSlash(gate)+`' ]; do sleep 0.05; done; exit 0; fi;; esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in */T-1) if [ ! -f '`+once+`' ]; then touch '`+once+`'; BFC_RUN= '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+r.short+` T-1 -m 'Halfway.' >/dev/null; until [ -f '`+filepath.ToSlash(gate)+`' ]; do sleep 0.05; done; exit 0; fi;; esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 	r.start()
 	r.eventually("T-1 paused", func() bool { return taskStates(t, r.dir, r.id)["T-1"] == core.TaskPaused })
 

@@ -44,6 +44,8 @@ type implementWork struct {
 	end         string
 	endMsg      string
 	awaitsReply bool
+	// isStuck says that the Crewmate waits for the First mate.
+	isStuck bool
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -98,7 +100,7 @@ func (w *implementWork) run() error {
 	w.stateMu = &sync.Mutex{}
 	type outcome struct {
 		task, end, message string
-		awaitsReply        bool
+		awaitsReply, stuck bool
 		err                error
 	}
 	done := make(chan outcome, w.su.parallel)
@@ -106,6 +108,9 @@ func (w *implementWork) run() error {
 	// asked are the Tasks this run left Blocked: once their Questions are
 	// answered they are claimed again, which attempted would forbid.
 	asked := map[string]bool{}
+	// stuck are the Tasks this run left to the First mate. When it cannot help,
+	// bfc firstmate makes them Blocked, beside this process.
+	stuck := map[string]bool{}
 	said := map[string]bool{}
 	active := 0
 	// running are the Tasks whose session has not ended. Words may wake one
@@ -151,6 +156,18 @@ func (w *implementWork) run() error {
 		blocked, err := w.blocked(v)
 		if err != nil {
 			errs = append(errs, err)
+		}
+		for id := range stuck {
+			if _, still := w.dir.stuck(v, id); still {
+				continue
+			}
+			delete(stuck, id)
+			delete(said, id)
+			if waits, err := w.namesQuestion(v, id); err != nil {
+				errs = append(errs, err)
+			} else if waits {
+				asked[id] = true
+			}
 		}
 		for id := range asked {
 			if len(blocked[id]) == 0 {
@@ -224,10 +241,10 @@ func (w *implementWork) run() error {
 			if !ready {
 				continue
 			}
-			if _, ok := w.dir.stopped(v, t.ID); ok {
+			if w.dir.waitsForWords(v, t.ID) {
 				if !said[t.ID] {
 					said[t.ID] = true
-					w.say("%s", staysStopped(w.dir, v, t.ID))
+					w.say("%s", staysWaiting(w.dir, v, t.ID))
 				}
 				continue
 			}
@@ -243,7 +260,7 @@ func (w *implementWork) run() error {
 			running[t.ID] = true
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
-			child.awaitsReply = false
+			child.awaitsReply, child.isStuck = false, false
 			taskCtx, cancelTask := context.WithCancelCause(w.ctx)
 			child.ctx = taskCtx
 			stopWatch := make(chan struct{})
@@ -279,7 +296,7 @@ func (w *implementWork) run() error {
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				w.dir.endTurn(v.ShortID, t.ID)
 				child.stateMu.Unlock()
-				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply}
+				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck}
 			}(v, t, ours)
 		}
 		w.stateMu.Unlock()
@@ -288,10 +305,7 @@ func (w *implementWork) run() error {
 			if len(ended) > 0 {
 				last = ended[len(ended)-1]
 			}
-			var lines []string
-			for _, task := range w.dir.stoppedTasks(v) {
-				lines = append(lines, staysStopped(w.dir, v, task))
-			}
+			lines := w.dir.waitingLines(v)
 			if len(blocked) > 0 && last.end != runFailed {
 				w.stop(runAsking, "%s", strings.Join(append([]string{blockedSummary(w.su.plan.ShortID, blocked)}, lines...), " "))
 				return errors.Join(errs...)
@@ -319,11 +333,14 @@ func (w *implementWork) run() error {
 				if res.end == runAsking || res.awaitsReply {
 					asked[res.task] = true
 				}
+				if res.stuck {
+					stuck[res.task] = true
+				}
 				waiting = false
 			case <-poll.C:
 				// Replies and person-requested retries wake this scheduler;
 				// attempted still prevents an ordinary hand-over from rerunning work.
-				if (len(blocked) > 0 || w.dir.hasRetry(w.su.plan.ShortID)) && slices.Contains(w.dir.queued(), w.su.plan.ShortID) {
+				if (len(blocked) > 0 || len(stuck) > 0 || w.dir.hasRetry(w.su.plan.ShortID)) && slices.Contains(w.dir.queued(), w.su.plan.ShortID) {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
@@ -446,7 +463,7 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		rec = taskRecord{Claimed: time.Now().UTC()}
 	}
 	if !resuming {
-		_ = os.Remove(w.dir.mark(v.ShortID, task)) // that of an earlier Claim
+		w.dir.dropMarks(v.ShortID, task)
 		// The record comes first: a crash after the Claim must leave a Claim
 		// that bfc run stop still knows as this runner's.
 		if err := w.dir.writeRecord(v.ShortID, task, rec); err != nil {
@@ -512,16 +529,27 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	fresh := func() agent.Task {
 		t := st
 		t.Prompt = w.retryPrompt(st.Prompt, task)
+		if last, ok := w.dir.newestReport(v.ShortID, task); ok && last.Claim == rec.Event && last.Kind != reportDone {
+			t.Prompt += "\n\nAn earlier session on " + task + " could not go on, and its conversation is gone; the worktree holds what it did. Its last report:\n" + last.Text
+		}
 		return t
 	}
 	var result string
 	var sessErr error
+	// seen is the last report before the turn that runs.
+	seen := ""
+	look := func() {
+		if last, ok := w.dir.newestReport(v.ShortID, task); ok {
+			seen = last.ID
+		}
+	}
 	started := false
 	if resuming && rec.Session != "" {
 		resume := st
 		resume.Session, resume.Prompt = rec.Session, resumePrompt(v.ShortID, task)
 		w.say("%s resumes the session %s", task, rec.Session)
 		var failed bool
+		look()
 		result, failed, sessErr = w.session(resume, task)
 		started = !failed
 		if failed {
@@ -532,94 +560,247 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		}
 	}
 	if !started {
+		look()
 		result, _, sessErr = w.session(fresh(), task)
 	}
-	// Words that came as the turn ended get one more turn of the session
-	// before anything is merged.
-	for w.ctx.Err() == nil && sessErr == nil {
-		after, err := loadPlan(w.ctx, w.s, v.ID)
-		if err != nil {
-			return true, err
-		}
-		if state := after.Status.Tasks[task].State; state != core.TaskClaimed && state != core.TaskCompleted {
-			break
-		}
-		if begun, err := w.dir.beginMerge(v.ShortID, task); err != nil {
-			return true, err
-		} else if begun {
-			break
-		}
-		if isFile(w.dir.halt(v.ShortID, task)) {
-			return true, w.halted(task)
-		}
-		more := st
+	// more is one more turn of the session with the prompt and the words that
+	// wait.
+	more := func(prompt string) {
+		t := st
 		if r, ok := w.dir.readRecord(v.ShortID, task); ok {
-			more.Session, more.Prompt = r.Session, ""
+			t.Session, t.Prompt = r.Session, prompt
 		}
-		w.say("%s reads the words that came as its turn ended", task)
-		answer, failed, err := w.session(more, task)
+		look()
+		answer, failed, err := w.session(t, task)
 		if failed {
-			w.say("%s could not resume its session (%v); starting a new one with the words.", task, err)
-			answer, _, err = w.session(fresh(), task)
+			w.say("%s could not resume its session (%v); starting a new one.", task, err)
+			t = fresh()
+			t.Prompt = strings.TrimSpace(t.Prompt + "\n\n" + prompt)
+			answer, _, err = w.session(t, task)
 		}
 		sessErr = err
 		result = joinAnswers(result, answer)
 	}
-	if w.ctx.Err() != nil {
-		return true, w.interrupted(task)
+	for {
+		if w.ctx.Err() != nil {
+			return true, w.interrupted(task)
+		}
+		after, err := loadPlan(w.ctx, w.s, v.ID)
+		if err != nil {
+			return true, err
+		}
+		state := after.Status.Tasks[task].State
+		switch {
+		case sessErr != nil && state != core.TaskClaimed:
+			w.stop(runFailed, "%s failed after its Task was given back: %v.", task, sessErr)
+			return true, fmt.Errorf("%s: %w", task, sessErr)
+		case state == core.TaskPaused:
+			return w.givenBack(after, task, wt)
+		case state != core.TaskClaimed && state != core.TaskCompleted:
+			return true, fmt.Errorf("%s of %s is %s after its session", task, v.ShortID, state)
+		}
+		if state == core.TaskClaimed {
+			rep, p, err := w.turnResult(after, task, wt, seen, sessErr)
+			if err != nil {
+				return true, err
+			}
+			if p != nil && p.sendBack != "" && w.takeSendBack(v.ShortID, task) {
+				w.say("%s gets one more turn: %s", task, p.why)
+				more(p.sendBack)
+				continue
+			}
+			if p != nil {
+				rep = crewReport{Kind: reportStuck, By: byBfc, Text: p.why}
+			}
+			if rep.Kind != reportDone {
+				words, err := w.stuck(after, task, wt, rep, p, sessErr)
+				if !words {
+					return true, err
+				}
+				w.say("%s reads the words that came as its turn ended", task)
+				more("")
+				continue
+			}
+		}
+		// Words that came as the turn ended get one more turn of the session
+		// before anything is merged.
+		begun, err := w.dir.beginMerge(v.ShortID, task)
+		if err != nil {
+			return true, err
+		}
+		if !begun {
+			if isFile(w.dir.halt(v.ShortID, task)) {
+				return true, w.halted(task)
+			}
+			w.say("%s reads the words that came as its turn ended", task)
+			more("")
+			continue
+		}
+		return w.mergeAndHandOff(task, wt, state == core.TaskClaimed, result)
 	}
-	if sessErr != nil {
-		w.release(task, "The session ended with an error: "+sessErr.Error()+". Its worktree "+osPath(wt.Path)+" stays.")
-		w.stop(runFailed, "%s failed: %v. It is released with a Handoff that names the failure; other dependency-ready Tasks keep running.", task, sessErr)
-		return true, fmt.Errorf("%s: %w", task, sessErr)
+}
+
+// givenBack ends the work on a Task that somebody released while its session
+// ran.
+func (w *implementWork) givenBack(v index.Plan, task string, wt store.TaskWorktree) (stop bool, err error) {
+	w.dir.dropRecord(v.ShortID, task)
+	// An answer can arrive between the Handoff and this read; the scheduler must
+	// reconsider the Task even if its Question is already answered.
+	if w.awaitsReply, err = w.namesQuestion(v, task); err != nil {
+		return true, err
 	}
-	after, err := loadPlan(w.ctx, w.s, v.ID)
+	blocked, err := w.blocked(v)
 	if err != nil {
 		return true, err
 	}
-	switch state := after.Status.Tasks[task].State; state {
-	case core.TaskPaused:
-		w.dir.dropRecord(v.ShortID, task)
-		hs, err := readHandoffs(w.ctx, w.s, v.ID)
-		if err != nil {
-			return true, err
-		}
-		msgs, err := readMessages(w.ctx, w.s, v.ID)
-		if err != nil {
-			return true, err
-		}
-		for _, h := range hs {
-			if h.ID.String() == after.Status.Tasks[task].Handoff {
-				// An answer can arrive between the Handoff and this read;
-				// the scheduler must reconsider it even if it is already answered.
-				w.awaitsReply = len(core.TaskQuestions(task, []core.Handoff{h}, msgs)) > 0
-			}
-		}
-		blocked, err := w.blocked(after)
-		if err != nil {
-			return true, err
-		}
-		if qs := blocked[task]; len(qs) > 0 {
-			w.stop(runAsking, "%s is Blocked: %s Its worktree %s stays.", task, awaitsAnswer(qs), osPath(wt.Path))
-			return true, nil
-		}
-		if len(w.dir.unread(v.ShortID, task)) > 0 {
-			// Its last words came too late for this session: the next one
-			// gets them.
-			if err := os.WriteFile(w.dir.wake(v.ShortID, task), nil, 0o600); err != nil {
-				return true, err
-			}
-		}
-		w.stop(runStopped, "%s is Paused: its session handed it off without --done. Its worktree %s stays; bfc show %s has the Handoff.", task, osPath(wt.Path), v.ShortID)
+	if qs := blocked[task]; len(qs) > 0 {
+		w.stop(runAsking, "%s is Blocked: %s Its worktree %s stays.", task, awaitsAnswer(qs), osPath(wt.Path))
 		return true, nil
-	case core.TaskClaimed:
-		return w.mergeAndHandOff(task, wt, true, result)
-	case core.TaskCompleted:
-		return w.mergeAndHandOff(task, wt, false, result)
-	default:
-		return true, fmt.Errorf("%s of %s is %s after its session", task, v.ShortID, state)
 	}
+	if len(w.dir.unread(v.ShortID, task)) > 0 {
+		// Its last words came too late for this session: the next one
+		// gets them.
+		if err := os.WriteFile(w.dir.wake(v.ShortID, task), nil, 0o600); err != nil {
+			return true, err
+		}
+	}
+	w.stop(runStopped, "%s is Paused: it was handed off without --done. Its worktree %s stays; bfc show %s has the Handoff.", task, osPath(wt.Path), v.ShortID)
+	return true, nil
 }
+
+// namesQuestion reports whether the latest Handoff of a Paused Task names a
+// Question, open or answered.
+func (w *implementWork) namesQuestion(v index.Plan, task string) (bool, error) {
+	ts := v.Status.Tasks[task]
+	if ts.State != core.TaskPaused {
+		return false, nil
+	}
+	hs, err := readHandoffs(w.ctx, w.s, v.ID)
+	if err != nil {
+		return false, err
+	}
+	msgs, err := readMessages(w.ctx, w.s, v.ID)
+	if err != nil {
+		return false, err
+	}
+	hs = slices.DeleteFunc(hs, func(h core.Handoff) bool { return h.ID.String() != ts.Handoff })
+	return len(core.TaskQuestions(task, hs, msgs)) > 0, nil
+}
+
+// problem is why the work of a turn cannot be merged.
+type problem struct {
+	// why is the text of the report that bfc writes, say the line of the run.
+	why, say string
+	// sendBack is what the session is told once, "" when it is not asked again.
+	sendBack string
+}
+
+// turnResult is what a turn of a claimed Task ended with: its last report,
+// written to the log, or the problem that keeps it from the merge. seen is the
+// last report before the turn, failed the error of the session.
+func (w *implementWork) turnResult(v index.Plan, task string, wt store.TaskWorktree, seen string, failed error) (rep crewReport, p *problem, err error) {
+	claim := v.Status.Tasks[task].Claim.Event.String()
+	reported := false
+	for _, r := range w.dir.reports(v.ShortID, task, seen) {
+		if r.Claim == claim && r.By != byBfc {
+			rep, reported = r, true
+			w.say("%s reports %s: %s", task, r.Kind, r.Text)
+		}
+	}
+	if failed != nil {
+		return rep, &problem{why: "The session ended with an error: " + failed.Error() + ". Its worktree " + osPath(wt.Path) + " stays."}, nil
+	}
+	if reported && rep.Kind != reportDone {
+		return rep, nil, nil
+	}
+	p, err = w.unfinished(task, wt, true)
+	if err != nil || p == nil && reported {
+		return rep, nil, err
+	}
+	if !reported {
+		if p == nil {
+			p = &problem{say: task + " is Paused: its session ended without a report."}
+		}
+		p.why = strings.TrimSpace("The session ended without a report. " + p.why)
+	}
+	p.sendBack = p.why + " bfc merges nothing yet. Finish what is missing, then end this turn with one report: " + reportCommands
+	return rep, p, nil
+}
+
+// takeSendBack reports whether the session may be sent back for what is
+// missing, once for each Claim.
+func (w *implementWork) takeSendBack(short, task string) bool {
+	rec, ok := w.dir.readRecord(short, task)
+	if !ok || rec.SentBack {
+		return false
+	}
+	rec.SentBack = true
+	return w.dir.writeRecord(short, task, rec) == nil
+}
+
+// stuck ends the turn of a Crewmate that cannot go on. It waits for the First
+// mate, with everything it has, when there is one that did not help under this
+// Claim; else its Task is Blocked at once. words says that someone said
+// something to it first, so that it goes on instead. p is what bfc found, nil
+// for the Crewmate's own report, and failed the error of the session.
+func (w *implementWork) stuck(v index.Plan, task string, wt store.TaskWorktree, rep crewReport, p *problem, failed error) (words bool, err error) {
+	short, claim := v.ShortID, v.Status.Tasks[task].Claim.Event.String()
+	halted := false
+	err = w.dir.locked(short, task, func() error {
+		if halted = isFile(w.dir.halt(short, task)); halted {
+			return nil
+		}
+		// A session that failed may fail on the words too: they stay for the
+		// next one.
+		if words = failed == nil && len(w.dir.unread(short, task)) > 0; words {
+			return nil
+		}
+		if rep.By == byBfc {
+			rep.Claim = claim
+			var err error
+			if rep, err = w.dir.addReport(short, task, rep); err != nil {
+				return err
+			}
+		}
+		if w.isStuck = w.dir.hasFirstmate() && !w.dir.helpUsed(short, task, claim); w.isStuck {
+			return writeJSON(w.dir.stuckMark(short, task), rep)
+		}
+		return blockTask(w.ctx, w.cmd, w.s, w.dir, v, task, rep)
+	})
+	switch {
+	case err != nil:
+		w.stop(runFailed, "%s is stuck and could not be given back: %v", task, err)
+		return false, fmt.Errorf("%s: %w", task, err)
+	case halted:
+		return false, w.halted(task)
+	case words:
+		return true, nil
+	case w.isStuck:
+		w.say("%s", staysWaiting(w.dir, v, task))
+		return false, nil
+	}
+	if err := shareHandoff(w.ctx, w.cmd, w.s, task); err != nil {
+		w.say("%v", err)
+	}
+	switch {
+	case failed != nil:
+		w.stop(runFailed, "%s failed: %v. It is released with a Handoff that names the failure; other dependency-ready Tasks keep running.", task, failed)
+		return false, fmt.Errorf("%s: %w", task, failed)
+	case rep.Kind == reportDecision:
+		after, err := loadPlan(w.ctx, w.s, v.ID)
+		if err != nil {
+			return false, err
+		}
+		return false, second(w.givenBack(after, task, wt))
+	case p != nil && p.say != "":
+		w.stop(runStopped, "%s", p.say)
+	default:
+		w.stop(runStopped, "%s is Blocked: %s Its worktree %s stays.", task, firstLine(rep.Text), osPath(wt.Path))
+	}
+	return false, nil
+}
+
+func second(_ bool, err error) error { return err }
 
 // joinAnswers is the note of a session with more than one last answer: the
 // words that began the later turns may be all that the later answers are about.
@@ -656,7 +837,8 @@ func blockedSummary(short string, blocked map[string][]core.Message) string {
 func resumePrompt(shortID, task string) string {
 	return "This session was interrupted before " + task + " of the plan " + shortID + " was finished. " +
 		"Continue where you left off with the same rules: check `git status` and `git log` in this worktree, finish " + task + ", " +
-		"and commit. End your answer with a short summary of what you did and what you checked."
+		"and commit. End the turn with one report: " + reportCommands + " " +
+		"End your answer with a short summary of what you did and what you checked."
 }
 
 // retryPrompt adds to the prompt of a new session the Handoffs the Task
@@ -858,36 +1040,48 @@ func (h *hearing) readPrompt(session string) {
 	h.prompted = nil
 }
 
-// mergeAndHandOff merges the commits of the Task's worktree into the plan
-// branch. While the Task is claimed (claimed), bfc then hands it off as
-// completed, with note, and removes the worktree; a session that made no
-// commit, left uncommitted changes or conflicts with the plan branch
-// releases it with a Handoff that says why, and its worktree stays. A
-// completed Task cannot be released, so it only reports the same, and a
-// merge that waits for a checkout leaves it completed and unmerged.
-func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, claimed bool, note string) (stop bool, err error) {
+// unfinished says why the worktree of the Task has nothing to merge yet: it has
+// uncommitted changes or, while the Task is claimed, no commit. nil when it
+// has.
+func (w *implementWork) unfinished(task string, wt store.TaskWorktree, claimed bool) (*problem, error) {
 	plan, where := w.su.branch.name, osPath(wt.Path)
-	stuck := func(why, say string) (bool, error) {
-		w.stop(runStopped, "%s", say)
-		if claimed {
-			w.release(task, why)
-		}
-		return true, nil
-	}
 	changes, err := w.s.HasChanges(w.ctx, wt)
 	if err != nil {
-		return true, err
+		return nil, err
 	}
 	if changes {
-		return stuck("The session left uncommitted changes in "+where+"; commit them, then run it again.",
-			task+" has uncommitted changes in "+where+": commit or discard them, then run bfc run "+w.su.plan.ShortID+" again.")
+		return &problem{
+			why: "The session left uncommitted changes in " + where + "; commit them, then run it again.",
+			say: task + " has uncommitted changes in " + where + ": commit or discard them, then run bfc run " + w.su.plan.ShortID + " again.",
+		}, nil
 	}
-	if claimed {
-		if empty, err := w.s.IsAncestor(w.ctx, "refs/heads/"+wt.Branch, "refs/heads/"+plan); err != nil {
+	if !claimed {
+		return nil, nil
+	}
+	empty, err := w.s.IsAncestor(w.ctx, "refs/heads/"+wt.Branch, "refs/heads/"+plan)
+	if err != nil || !empty {
+		return nil, err
+	}
+	return &problem{
+		why: "The session made no commit on " + wt.Branch + "; there is nothing to merge into " + plan + ".",
+		say: task + " is Paused: its session made no commit on " + wt.Branch + ".",
+	}, nil
+}
+
+// mergeAndHandOff merges the commits of the Task's worktree into the plan
+// branch. While the Task is claimed (claimed), bfc then hands it off as
+// completed, with note, and removes the worktree; one that conflicts with the
+// plan branch is released with a Handoff that says why, and its worktree
+// stays. A completed Task cannot be released, so it only reports the same, and
+// a merge that waits for a checkout leaves it completed and unmerged.
+func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, claimed bool, note string) (stop bool, err error) {
+	plan, where := w.su.branch.name, osPath(wt.Path)
+	if !claimed {
+		if p, err := w.unfinished(task, wt, false); err != nil {
 			return true, err
-		} else if empty {
-			return stuck("The session made no commit on "+wt.Branch+"; there is nothing to merge into "+plan+".",
-				task+" is Paused: its session made no commit on "+wt.Branch+".")
+		} else if p != nil {
+			w.stop(runStopped, "%s", p.say)
+			return true, nil
 		}
 	}
 	v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
@@ -916,8 +1110,11 @@ func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, clai
 		return true, nil
 	case len(res.Conflicts) > 0:
 		files := strings.Join(res.Conflicts, ", ")
-		return stuck("Merging "+wt.Branch+" into "+plan+" conflicts in: "+files+". The worktree "+where+" stays: run `git merge "+plan+"` there, resolve the files and commit.",
-			task+" conflicts with "+plan+" in "+files+"; its worktree "+where+" stays.")
+		w.stop(runStopped, "%s conflicts with %s in %s; its worktree %s stays.", task, plan, files, where)
+		if claimed {
+			w.release(task, "Merging "+wt.Branch+" into "+plan+" conflicts in: "+files+". The worktree "+where+" stays: run `git merge "+plan+"` there, resolve the files and commit.")
+		}
+		return true, nil
 	}
 	if claimed {
 		if err := w.handoff(task, note, true); err != nil {
@@ -955,6 +1152,11 @@ func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, pl
 	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, agent, handoffFlags{noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
 		return err
 	}
+	return shareHandoff(ctx, cmd, s, task)
+}
+
+// shareHandoff pushes the Handoff of a Task, unless sync is off.
+func shareHandoff(ctx context.Context, cmd *cobra.Command, s *store.Store, task string) error {
 	if set, err := syncSettings(s); err != nil || set.local {
 		return err
 	} else if _, err := s.Push(ctx, set.remote); err != nil {
