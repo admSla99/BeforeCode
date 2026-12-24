@@ -23,7 +23,7 @@ import (
 )
 
 func newAskCmd() *cobra.Command {
-	var to, options []string
+	var to, options, beside []string
 	var ref, recommend, text string
 	var asJSON, wait bool
 	var wf waitFlags
@@ -41,6 +41,11 @@ Question; bfc reply answers it by that ULID.
 --option gives a likely answer; repeat it for 2 to 5 options, each one line.
 --recommend names the option you recommend. The Grill screen of the TUI
 offers them as a list; an answer is still plain text.
+
+In the session of the First mate it refuses a Question to a person whom an
+agent already asks about the same part of the plan, and lists the open ones.
+For a different Question, --beside names each of them. It does nothing in any
+other session.
 
 With --wait it pushes the Question and waits for the answer like bfc wait:
 it prints the answer, or after --timeout (default 9m) exits with code 2.`,
@@ -72,6 +77,9 @@ it prints the answer, or after --timeout (default 9m) exits with code 2.`,
 			if err != nil {
 				return err
 			}
+			if err := checkBeside(cmd, s, v, q, beside); err != nil {
+				return err
+			}
 			q.Body = body
 			m, err := writeMessage(cmd, s, v, "ask", q, false)
 			if err != nil {
@@ -96,11 +104,48 @@ it prints the answer, or after --timeout (default 9m) exits with code 2.`,
 	cmd.Flags().StringVar(&ref, "ref", "", "the part of the plan the Question is about")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "a likely answer (repeat for 2 to 5 options; commas are kept)")
 	cmd.Flags().StringVar(&recommend, "recommend", "", "the option you recommend")
+	cmd.Flags().StringSliceVar(&beside, "beside", nil, "for the First mate: the ULID of an open Question that this one is asked beside (repeat for each one)")
 	cmd.Flags().StringVarP(&text, "message", "m", "", "the text of the Question (default: read from stdin)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the Message as JSON for scripts and agents")
 	cmd.Flags().BoolVar(&wait, "wait", false, "push the Question and wait for its answer, then print it (see bfc wait)")
 	wf.add(cmd)
 	return cmd
+}
+
+// checkBeside refuses the First mate the Question q while an agent has open
+// Questions to the same person about the same part of v, unless beside names
+// each of them (ADR 0055). A developer would read the same Question twice.
+// The Grill asks several Questions about one part, so only the First mate's
+// own session is checked.
+func checkBeside(cmd *cobra.Command, s *store.Store, v index.Plan, q core.Message, beside []string) error {
+	if by, _ := sessionKind(cmd); by != firstmateMark {
+		return nil
+	}
+	msgs, err := readMessages(cmd.Context(), s, v.ID)
+	if err != nil {
+		return err
+	}
+	open := core.AskedAlready(msgs, q.To, q.Ref)
+	missing := slices.ContainsFunc(open, func(o core.Message) bool {
+		return !slices.ContainsFunc(beside, func(id string) bool { return strings.EqualFold(strings.TrimSpace(id), o.ID.String()) })
+	})
+	if !missing {
+		return nil
+	}
+	var list, form strings.Builder
+	for _, o := range open {
+		part := o.Ref
+		if part == "" {
+			part = "the whole plan"
+		}
+		first, _, _ := strings.Cut(o.Body, "\n")
+		fmt.Fprintf(&list, "  %s  to %s about %s: %s\n", o.ID, strings.Join(o.To, ", "), part, first)
+		form.WriteString(" --beside " + o.ID.String())
+	}
+	return fmt.Errorf("not asked: an agent already asks this on %s, and it is open:\n%s"+
+		"If it is the same Question, leave it: its answer reaches you or the Task that asked. "+
+		"If yours is about another part of the plan, name that part with --ref. "+
+		"If it is a different Question about the same part, run the command again with%s", v.ShortID, list.String(), form.String())
 }
 
 func newReplyCmd() *cobra.Command {

@@ -319,7 +319,8 @@ commands and commands that only read, such as `git log`, `gh run view` and
 `bfc usage`; `firstmate.commands` adds more ("Set what the sessions start with"
 above). It may start the runner on an approved plan; it takes a Gate only when
 you ask for it in a message, and answers to Questions addressed to you remain
-yours.
+yours. It is refused a Question that an agent already asks you about the same
+part of a plan.
 
 
 `bfc setup claude` writes `.claude/settings.json` (a hook that blocks edits unless the Current plan is approved or in progress, and permissions that let Claude Code run `bfc` but not the Gates, nor `bfc evidence run`, which runs any command: Claude Code asks before each new wrapped check, and you may allow the ones you trust, such as `Bash(bfc evidence run -- go test:*)`) and the `beforecode` skill, which sends Claude Code to `bfc prime` whenever you talk about plans. Commit `.claude` through a pull request so it reaches the whole team. Then:
