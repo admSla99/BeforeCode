@@ -96,6 +96,10 @@ func (Agent) Capabilities() agent.Caps {
 // read and a non-zero exit each become an error event; so does a cancelled
 // ctx that stopped the process. After cancelling, a caller may stop reading: Run
 // then drops the remaining events and its goroutines end.
+//
+// With t.Words the prompt and the words go through standard input instead
+// (see input), and a cancelled ctx asks Claude Code to end the turn, and the
+// command it runs with it, before the process is killed.
 func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error) {
 	cmd := exec.CommandContext(ctx, a.opts.Command, args(t)...)
 	cmd.Dir = t.Dir
@@ -107,34 +111,78 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 	cmd.Stdout = pw
 	stderr := &headWriter{max: maxStderr}
 	cmd.Stderr = stderr
+	var in *input
+	if t.Words != nil {
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, err
+		}
+		in = newInput(stdin)
+		// The process is killed when it has not ended after WaitDelay. A
+		// write may block, and Cancel must not.
+		cmd.Cancel = func() error {
+			go in.interrupt()
+			return nil
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
+	}
+	ended := make(chan struct{})
+	if in != nil {
+		go in.feed(t, ended)
 	}
 	waited := make(chan error, 1)
 	go func() {
 		err := cmd.Wait()
 		_ = pw.Close()
+		close(ended)
 		waited <- err
 	}()
 
 	ch := make(chan agent.Event)
 	go func() {
 		defer close(ch)
-		// send delivers e unless the caller cancelled and stopped reading.
+		// send delivers e unless the caller cancelled and stopped reading. A
+		// turn with words reports after a cancel what it read and used, so
+		// there send first waits a little for a caller that still reads.
+		left := false
 		send := func(e agent.Event) {
+			if left {
+				return
+			}
 			select {
 			case ch <- e:
+				return
 			case <-ctx.Done():
 			}
+			if in == nil {
+				return
+			}
+			timer := time.NewTimer(waitDelay)
+			defer timer.Stop()
+			select {
+			case ch <- e:
+			case <-timer.C:
+				left = true
+			}
 		}
-		failed := false
+		failed, results := false, 0
 		r := bufio.NewReader(pr)
 		for {
 			// Keep reading after a cancel, so that the process's output
 			// never blocks.
 			data, readErr := r.ReadBytes('\n')
 			if data = bytes.TrimSpace(data); len(data) > 0 {
-				for _, e := range parse(data, t.Session != "") {
+				// The usage of a second result is that of the session too.
+				events, l := parse(data, t.Session != "" || results > 0)
+				if l == "result" {
+					results++
+				}
+				if in != nil {
+					events = append(events, in.answer(l, data, cmd.Process)...)
+				}
+				for _, e := range events {
 					failed = failed || e.Kind == agent.Error
 					send(e)
 				}
@@ -209,7 +257,11 @@ func errorEvent(err error, session string) agent.Event {
 
 // args returns the arguments of claude for t.
 func args(t agent.Task) []string {
-	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"}
+	a := []string{"-p"}
+	if t.Words != nil {
+		a = append(a, "--input-format", "stream-json", "--replay-user-messages")
+	}
+	a = append(a, "--output-format", "stream-json", "--verbose", "--strict-mcp-config")
 	if t.MCPConfig != "" {
 		a = append(a, "--mcp-config", t.MCPConfig)
 	}
@@ -232,6 +284,9 @@ func args(t agent.Task) []string {
 	if len(t.AllowedTools) > 0 {
 		a = append(a, "--allowedTools")
 		a = append(a, t.AllowedTools...)
+	}
+	if t.Words != nil {
+		return a // the prompt is the first message of the input
 	}
 	// After --, a prompt that starts with - is not read as a flag.
 	return append(a, "--", t.Prompt)
@@ -301,28 +356,27 @@ func quoted(data []byte) []byte {
 // parse turns one stream-json line into Events. It reads only the type of
 // a line first: a line of a type bfc does not use is ignored whatever its
 // other fields hold, and so is JSON that is not an object with a string
-// type (#93). resumed says that the turn continues an earlier session.
-func parse(data []byte, resumed bool) []agent.Event {
+// type (#93). resumed says that the turn continues an earlier session. The
+// type of the line is returned too, "" when it has none.
+func parse(data []byte, resumed bool) (events []agent.Event, lineType string) {
 	if !json.Valid(data) {
-		return []agent.Event{errorEvent(fmt.Errorf("claude printed a line that is not JSON: %q", quoted(data)), "")}
+		return []agent.Event{errorEvent(fmt.Errorf("claude printed a line that is not JSON: %q", quoted(data)), "")}, ""
 	}
 	var head struct {
 		Type json.RawMessage `json:"type"`
 	}
-	var lineType string
 	if json.Unmarshal(data, &head) != nil || json.Unmarshal(head.Type, &lineType) != nil {
-		return nil
+		return nil, ""
 	}
 	switch lineType {
 	case "assistant", "result":
 	default:
-		return nil
+		return nil, lineType
 	}
 	var l line
 	if err := json.Unmarshal(data, &l); err != nil {
-		return []agent.Event{errorEvent(fmt.Errorf("claude printed a %q line that bfc cannot read: %v: %q", lineType, err, quoted(data)), "")}
+		return []agent.Event{errorEvent(fmt.Errorf("claude printed a %q line that bfc cannot read: %v: %q", lineType, err, quoted(data)), "")}, lineType
 	}
-	var events []agent.Event
 	switch lineType {
 	case "assistant":
 		for _, c := range l.Message.Content {
@@ -349,5 +403,5 @@ func parse(data []byte, resumed bool) []agent.Event {
 		failed.Usage = l.usage(resumed)
 		events = append(events, failed)
 	}
-	return events
+	return events, lineType
 }

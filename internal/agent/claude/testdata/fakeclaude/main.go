@@ -14,6 +14,9 @@
 // The command gets the prompt in $FAKECLAUDE_PROMPT, so that it can play the
 // role the prompt asks for, and a line "fixture=<path>" on its standard
 // output makes the turn print that fixture instead of $FAKECLAUDE_FIXTURE.
+//
+// With --input-format stream-json it takes the prompt and words from standard
+// input as Claude Code does (see words.go).
 package main
 
 import (
@@ -29,6 +32,13 @@ import (
 )
 
 func main() {
+	var in *session
+	if i := slices.Index(os.Args, "--input-format"); i >= 0 && os.Args[i+1] == "stream-json" {
+		in = newSession()
+		// The rest of the fake, and what it records, has the prompt as the
+		// last argument.
+		os.Args = append(os.Args, "--", in.prompt)
+	}
 	// $FAKECLAUDE_REFUSE_MODEL names a model that --model is refused with:
 	// an error result and exit 1, as Claude Code does for a model it does not
 	// know (an unrecorded stand-in; the wording is Claude Code's).
@@ -75,6 +85,9 @@ func main() {
 			}
 			_ = res.Body.Close()
 		}
+	}
+	if in != nil {
+		in.run()
 	}
 	script := os.Getenv("FAKECLAUDE_EXEC")
 	if wd, _ := os.Getwd(); script != "" && beneathGit(wd) {

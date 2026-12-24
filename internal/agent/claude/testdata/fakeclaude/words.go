@@ -1,0 +1,232 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// session is a Claude Code with --input-format stream-json, as 2.1.356 was
+// seen to behave (testdata/README.md): messages that come while the command of
+// a turn runs are read when it ends, those that come later get a turn of their
+// own, and an interrupt ends the turn and its command. It ends when the input
+// is closed and nothing is unread.
+//
+// $FAKECLAUDE_EXEC is the command of each turn, with the message that began
+// the turn in $FAKECLAUDE_PROMPT. $FAKECLAUDE_HANG makes the first turn go on
+// until it is interrupted, without the result of its fixture; with "deaf" the
+// session does not listen to an interrupt either. $FAKECLAUDE_LINGER is how
+// long, such as 300ms, a turn takes from its command to its result.
+// $FAKECLAUDE_STDIN_LOG is a file every line of the input is appended to.
+type session struct {
+	prompt string
+	queue  []message
+	lines  chan message
+	closed bool
+	// interrupted is set by an interrupt and cleared when a turn begins.
+	interrupted bool
+}
+
+type message struct {
+	Type    string `json:"type"`
+	UUID    string `json:"uuid"`
+	Message struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"message"`
+	RequestID string `json:"request_id"`
+	raw       []byte
+}
+
+func (m message) text() string {
+	if len(m.Message.Content) == 0 {
+		return ""
+	}
+	return m.Message.Content[0].Text
+}
+
+func newSession() *session {
+	s := &session{lines: make(chan message)}
+	go func() {
+		defer close(s.lines)
+		in := bufio.NewReader(os.Stdin)
+		for {
+			row, err := in.ReadBytes('\n')
+			if len(bytes.TrimSpace(row)) > 0 {
+				m := message{raw: row}
+				if json.Unmarshal(row, &m) != nil {
+					os.Exit(3)
+				}
+				if path := os.Getenv("FAKECLAUDE_STDIN_LOG"); path != "" {
+					f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+					if err != nil {
+						os.Exit(3)
+					}
+					_, _ = f.Write(row)
+					_ = f.Close()
+				}
+				s.lines <- m
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	if !s.next(nil) {
+		os.Exit(0)
+	}
+	s.prompt = s.queue[0].text()
+	return s
+}
+
+// next takes one line of the input, or returns true when done is closed. It
+// returns false at the end of the input.
+func (s *session) next(done <-chan struct{}) bool {
+	lines := s.lines
+	if s.closed {
+		if done == nil {
+			return false
+		}
+		lines = nil
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Hour): // without a timer Go calls a hang a deadlock
+	case m, ok := <-lines:
+		switch {
+		case !ok:
+			s.closed = true
+			return false
+		case m.Type == "user":
+			s.queue = append(s.queue, m)
+		case m.Type == "control_request" && os.Getenv("FAKECLAUDE_HANG") != "deaf":
+			fmt.Printf("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":%q}}\n", m.RequestID)
+			s.interrupted = true
+		}
+	}
+	return true
+}
+
+// wait takes the input until done is closed or the turn is interrupted.
+func (s *session) wait(done <-chan struct{}) {
+	for !s.interrupted {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		s.next(done)
+	}
+}
+
+// read prints every unread message again, which says that it was read.
+func (s *session) read() {
+	for _, m := range s.queue {
+		var line map[string]any
+		_ = json.Unmarshal(m.raw, &line)
+		line["isReplay"], line["session_id"] = true, "words"
+		data, _ := json.Marshal(line)
+		fmt.Println(string(data))
+	}
+	s.queue = nil
+}
+
+func (s *session) run() {
+	code, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_EXIT"))
+	for first := true; ; first = false {
+		for len(s.queue) == 0 {
+			if !s.next(nil) {
+				os.Exit(code)
+			}
+		}
+		s.interrupted = false
+		prompt := s.queue[0].text()
+		s.read()
+		s.turn(prompt, first && os.Getenv("FAKECLAUDE_HANG") != "")
+		if s.interrupted {
+			fmt.Println(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["[ede_diagnostic] stop_reason=tool_use"],"session_id":"words","duration_ms":7,"modelUsage":{"m":{"outputTokens":7}},"model_usage_since_last_result":{"m":{"outputTokens":7}}}`)
+			code = 1
+		}
+	}
+}
+
+func (s *session) turn(prompt string, hang bool) {
+	fixture := os.Getenv("FAKECLAUDE_FIXTURE")
+	script := os.Getenv("FAKECLAUDE_EXEC")
+	if wd, _ := os.Getwd(); script != "" && beneathGit(wd) {
+		fmt.Fprintf(os.Stderr, "Claude requested permissions to edit %s which is a sensitive file.\n", filepath.Join(wd, "file"))
+		script = ""
+	}
+	if script != "" {
+		c := exec.Command("sh", "-c", script)
+		c.Env = append(os.Environ(), "FAKECLAUDE_PROMPT="+prompt)
+		c.Stderr = os.Stderr
+		c.WaitDelay = time.Second
+		var stdout strings.Builder
+		c.Stdout = &stdout
+		if err := c.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		done := make(chan struct{})
+		var err error
+		go func() {
+			err = c.Wait()
+			close(done)
+		}()
+		s.wait(done)
+		if s.interrupted {
+			_ = c.Process.Kill()
+			<-done
+			return
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if path, ok := strings.CutPrefix(strings.TrimSpace(line), "fixture="); ok {
+				fixture = path
+			}
+		}
+	}
+	s.read()
+	var results []string
+	if fixture != "" {
+		data, err := os.ReadFile(fixture)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		for _, line := range strings.SplitAfter(string(data), "\n") {
+			var l message
+			if json.Unmarshal([]byte(line), &l) == nil && l.Type == "result" {
+				results = append(results, line)
+				continue
+			}
+			fmt.Print(line)
+		}
+	}
+	if hang {
+		s.wait(make(chan struct{}))
+		return
+	}
+	if d, err := time.ParseDuration(os.Getenv("FAKECLAUDE_LINGER")); err == nil {
+		done := make(chan struct{})
+		time.AfterFunc(d, func() { close(done) })
+		s.wait(done)
+		if s.interrupted {
+			return
+		}
+	}
+	fmt.Fprint(os.Stderr, os.Getenv("FAKECLAUDE_STDERR"))
+	fmt.Print(strings.Join(results, ""))
+}
