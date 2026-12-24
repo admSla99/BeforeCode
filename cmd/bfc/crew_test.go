@@ -264,6 +264,18 @@ func TestCrewStatusMarksAQuietCrewmate(t *testing.T) {
 		t.Fatal(err)
 	}
 	say(began.Add(-time.Hour), "Before.")
+	d := runDirIn(t, dir)
+	rec, _, err := d.readLock(staleAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Started = began.Add(-2 * time.Hour) // the run is older than the Claim
+	lock, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, d.lock(), string(lock))
+	runState(t, dir, planState{ShortID: short, State: runRunning, At: began.Add(-time.Hour)})
 	if c := look(began.Add(time.Minute)); c.Quiet {
 		t.Errorf("just claimed: %+v", c)
 	}
