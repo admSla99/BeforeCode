@@ -253,6 +253,50 @@ export interface WorkStep {
   number: number;
 }
 
+/** Crew has the crewmates of the clone, from bfc crew status --json (#322); the app adds repository. */
+export interface Crew {
+  repository: string;
+  crewmates: Crewmate[];
+}
+
+/** Crewmate is the session of one Task that the runner of this clone started. What is not known is null. */
+export interface Crewmate {
+  /** <Short ID>/T-<n> */
+  id: string;
+  short_id: string;
+  title: string;
+  task: string;
+  text: string;
+  /** "working", "interrupted", "paused", "blocked" or "completed". */
+  state: string;
+  model: string | null;
+  start: string | null;
+  end: string | null;
+  last_activity: string | null;
+  /** It works and said nothing for 20 minutes. */
+  quiet: boolean;
+  last_report: string | null;
+  /** The last text or tool call of a working one, cut to a line. */
+  last_entry: CrewEntry | null;
+}
+
+/** CrewEntry is one line of a session: a text, a tool call, a result, an error or a note of bfc. */
+export interface CrewEntry {
+  at: string | null;
+  kind: string;
+  text: string;
+  tool: string;
+  tool_id: string;
+  input: Record<string, unknown>;
+}
+
+/** CrewLog is a part of a session, from bfc crew log --json; next is where the next part begins. */
+export interface CrewLog {
+  id: string;
+  entries: CrewEntry[];
+  next: number;
+}
+
 /**
  * FirstmateLogEvent is one text or tool event of a turn in the log. The
  * window shows them only in the conversation view.

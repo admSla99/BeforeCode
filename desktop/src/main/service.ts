@@ -3,8 +3,9 @@
 // the old app.
 import type { Calls } from "@shared/api";
 import * as decode from "@shared/decode";
-import type { BfcStatus, FirstmateTurn, GateResult, InboxData, Message, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
+import type { BfcStatus, CrewLog, FirstmateTurn, GateResult, InboxData, Message, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
 import { NotFoundError, type Bfc } from "./bfc";
+import { CrewReader } from "./crew";
 import type { Emit } from "./emit";
 import { Firstmate, firstLine } from "./firstmate";
 import { every, Lock } from "./loop";
@@ -55,6 +56,7 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   private readonly turns: Turns;
   private readonly firstmate: Firstmate;
   private readonly work: WorkReader;
+  private readonly crew: CrewReader;
   private focused = true;
   /** The open repository and what ends its loops. */
   private open: { dir: string; stop: AbortController } | null = null;
@@ -65,7 +67,9 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     this.timing = { ...timing, ...options.timing };
     this.turns = new Turns(this.bfc, this.emit, (dir) => this.SyncNow(dir));
     this.firstmate = new Firstmate(this.bfc, this.emit, this.timing.wakeShown);
-    this.work = new WorkReader(this.bfc, this.emit, this.timing.merge, (dir) => this.focused && this.open?.dir === dir, options.now);
+    const watched = (dir: string) => this.focused && this.open?.dir === dir;
+    this.work = new WorkReader(this.bfc, this.emit, this.timing.merge, watched, options.now);
+    this.crew = new CrewReader(this.bfc, this.emit, watched);
   }
 
   /** Bfc reports the version of bfc, or that it was not found and where to get it. */
@@ -103,14 +107,16 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
 
   /**
    * OpenRepository starts syncing dir: at once, then on the timer while the
-   * window is focused. Beside it, it looks for changes of the work in the
-   * clone. It stops both for the repository opened before.
+   * window is focused. Beside it, it looks for changes of the work and of the
+   * crewmates in the clone. It stops all of it for the repository opened before.
    */
   async OpenRepository(dir: string): Promise<void> {
     this.open?.stop.abort();
     const stop = new AbortController();
     this.open = { dir, stop };
+    this.crew.open(dir);
     void every(this.timing.work, stop.signal, () => this.work.check(dir));
+    void every(this.timing.work, stop.signal, () => this.crew.check(dir));
     void this.syncLoop(dir, stop.signal);
   }
 
@@ -177,6 +183,11 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
 
   Work(dir: string): Promise<Work> {
     return this.work.read(dir);
+  }
+
+  /** CrewLog reads the session of a crewmate from the offset after on, or with -1 from its tail. */
+  CrewLog(dir: string, id: string, after: number): Promise<CrewLog> {
+    return this.bfc.json(dir, ["crew", "log", id, "--json", ...(after < 0 ? [] : ["--after", String(after)])], decode.crewLog);
   }
 
   /** Comment writes a comment that addresses nobody, on the part ref names or, with ref "", on the whole plan. */

@@ -1,6 +1,6 @@
 # ADR 0051: What the session of each role starts with
 
-Date: 2026-12-23. Status: accepted. Decided by the maintainer with plan bfc-p4jw (#302). Amends decisions 3 and 7 of [ADR 0044](0044-the-first-mate.md); adds config version 12 to [ADR 0003](0003-config-file-v1.md), a file of the clone to the rule of [ADR 0010](0010-harness-setup-files-on-branches.md), and the First mate to the fixed denials of [ADR 0042](0042-a-gate-on-shell-commands.md).
+Date: 2026-12-23. Status: accepted. Decided by the maintainer with plan bfc-p4jw (#302). Amends decisions 3 and 7 of [ADR 0044](0044-the-first-mate.md); adds config version 12 to [ADR 0003](0003-config-file-v1.md), a file of the clone to the rule of [ADR 0010](0010-harness-setup-files-on-branches.md), and the First mate to the fixed denials of [ADR 0042](0042-a-gate-on-shell-commands.md). [ADR 0055](0055-crewmates.md) adds `bfc crew status` and `bfc crew log` to what the First mate runs to read.
 
 ## Context
 

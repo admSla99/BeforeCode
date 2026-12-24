@@ -115,6 +115,51 @@
   }
 }
 
+/* The crewmates (#322). The line grows to a Task when its crewmate starts, and
+   a mark goes back along it when that ends. What does not move with reduced
+   motion shows its state all the same: the line whole, no mark. */
+@layer components {
+  .crew-grows {
+    stroke-dasharray: 1;
+    animation: crew-grows 0.7s ease-out;
+  }
+  .crew-comes {
+    animation: crew-comes 0.5s cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  .crew-back {
+    opacity: 0;
+    animation: crew-back 0.9s ease-in-out;
+  }
+  .crew-sheet {
+    animation: crew-sheet 0.3s cubic-bezier(0.25, 1, 0.4, 1);
+  }
+}
+@keyframes crew-grows {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes crew-comes {
+  from {
+    transform: scale(0.3);
+  }
+}
+@keyframes crew-back {
+  from {
+    opacity: 1;
+    offset-distance: 100%;
+  }
+  to {
+    opacity: 1;
+    offset-distance: 0%;
+  }
+}
+@keyframes crew-sheet {
+  from {
+    transform: translateX(100%);
+  }
+}
+
 @utility mono {
   font-family: var(--font-mono);
 }

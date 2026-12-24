@@ -29,7 +29,7 @@ func newRootCmd(version string) *cobra.Command {
 	root.AddCommand(newVersionCmd(version), newInitCmd(), newNewCmd(), newListCmd(), newShowCmd(), newStartCmd(), newUseCmd(), newEditCmd(),
 		newSubmitCmd(), newApproveCmd(), newRequestChangesCmd(), newWithdrawCmd(),
 		newAskCmd(), newCommentCmd(), newReplyCmd(), newAnswerCmd(), newWaitCmd(), newPrimeCmd(),
-		newSearchCmd(), newBootstrapCmd(), newPullCmd(), newPushCmd(), newSyncCmd(), newDoctorCmd(version), newMigrateCmd(), newCheckCmd(), newAcknowledgeCmd(), newInboxCmd(), newWorkCmd(), newReadyCmd(), newClaimCmd(), newHandoffCmd(), newEvidenceCmd(), newCloseCmd(), newDoneCmd(), newExportCmd(), newHookCmd(), newSetupCmd(), newUpdateCmd(version), newTUICmd(), newWorktreeCmd(), newRunCmd(), newChangeReviewCmd(), newGrillCmd(), newFirstmateCmd(), newUsageCmd(), newConfigCmd())
+		newSearchCmd(), newBootstrapCmd(), newPullCmd(), newPushCmd(), newSyncCmd(), newDoctorCmd(version), newMigrateCmd(), newCheckCmd(), newAcknowledgeCmd(), newInboxCmd(), newWorkCmd(), newReadyCmd(), newClaimCmd(), newHandoffCmd(), newEvidenceCmd(), newCloseCmd(), newDoneCmd(), newExportCmd(), newHookCmd(), newSetupCmd(), newUpdateCmd(version), newTUICmd(), newWorktreeCmd(), newRunCmd(), newCrewCmd(), newChangeReviewCmd(), newGrillCmd(), newFirstmateCmd(), newUsageCmd(), newConfigCmd())
 	root.SetVersionTemplate("bfc {{.Version}}\n")
 	guardGates(root) // the Gates are for people (ADR 0011)
 	return root

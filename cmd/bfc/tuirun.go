@@ -2,16 +2,12 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/tui"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func (p *tuiPlans) TaskRuns(ctx context.Context, short string) ([]tui.TaskRun, error) {
@@ -47,61 +43,23 @@ func (p *tuiPlans) TaskRuns(ctx context.Context, short string) ([]tui.TaskRun, e
 	return runs, nil
 }
 
-// Bound the tail so a long-lived session cannot fill the TUI's memory.
-const runTailBytes = 256 * 1024
-
+// readRunLines returns the tail of a Task's log as lines without control
+// characters, [] without a log.
 func readRunLines(path string) ([]string, error) {
-	f, err := os.Open(path)
+	entries, _, err := readRunLog(path, -1)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	offset := max(st.Size()-runTailBytes, 0)
-	if _, err = f.Seek(offset, io.SeekStart); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, runTailBytes))
-	if err != nil {
-		return nil, err
-	}
-	rows := strings.Split(string(data), "\n")
-	if offset > 0 {
-		rows = rows[1:]
-	}
 	var lines []string
-	for _, row := range rows {
-		var e logLine
-		if json.Unmarshal([]byte(row), &e) != nil {
-			continue
-		}
-		text := e.Text
-		if text == "" && e.Tool != "" {
-			text = e.Tool + " " + string(e.Input)
-		}
-		for _, line := range strings.Split(text, "\n") {
-			line = strings.Map(func(r rune) rune {
-				if r < 32 || r == 127 {
-					if r == '\t' {
-						return ' '
-					}
-					return -1
-				}
-				return r
-			}, ansi.Strip(line))
-			if strings.TrimSpace(line) != "" {
-				lines = append(lines, line)
-			}
-		}
+	for _, e := range entries {
+		lines = append(lines, e.lines()...)
 	}
 	return lines, nil
 }
+
 func (p *tuiPlans) StopTask(ctx context.Context, short, task string) error {
 	cmd := *p.cmd
 	cmd.SetContext(withPlace(ctx, placeOf(p.cmd)))

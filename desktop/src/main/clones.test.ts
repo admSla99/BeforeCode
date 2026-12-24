@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeAll, expect, it } from "vitest";
 import { twoClones } from "../../test/clones";
@@ -77,6 +77,26 @@ it.concurrent("runs a turn of Claude whose reply reaches the other clone", async
   expect(await ben.message(short, "Why Stripe?")).toMatchObject({ answered: true, ref: "plan.md#approach" });
   await ben.message(short, "Because the shop already uses it.");
 }, 180_000);
+
+// Plan bfc-hpc6: what bfc crew prints is what the app decodes, and an unknown
+// crewmate has bfc's own words.
+it.concurrent("reads the crewmates of its clone and a session", async (test) => {
+  const { ana, short } = await twoClones(test, bfc, { work: 200 });
+  const dir = join(ana.dir, ".git", "beforecode", "run", short);
+  mkdirSync(dir, { recursive: true });
+  const entry = (text: string) => JSON.stringify({ at: "2026-12-24T09:00:00Z", kind: "text", text }) + "\n";
+  writeFileSync(join(dir, "T-1.log"), entry("First") + entry("Second"));
+  await ana.bfc(["submit", short]);
+  await ana.sync();
+  const log = await ana.service.CrewLog(ana.dir, `${short}/T-1`, -1);
+  expect(log.entries.map((e) => e.text)).toEqual(["First", "Second"]);
+  appendFileSync(join(dir, "T-1.log"), entry("Third"));
+  expect((await ana.service.CrewLog(ana.dir, `${short}/T-1`, log.next)).entries).toMatchObject([{ at: "2026-12-24T09:00:00Z", kind: "text", text: "Third" }]);
+  await expect(ana.service.CrewLog(ana.dir, `${short}/T-9`, -1)).rejects.toThrow("bfc crew status");
+  await ana.service.OpenRepository(ana.dir);
+  // An open Task has a log but no crewmate.
+  expect(await waitFor(() => ana.sent.crew.at(-1), 30_000)).toEqual({ repository: ana.dir, crewmates: [] });
+}, 120_000);
 
 it.concurrent("approves with a note when bfc allows it", async (test) => {
   const { ana, ben, short } = await twoClones(test, bfc);

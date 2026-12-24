@@ -201,15 +201,7 @@ func gatherPlanWork(ctx context.Context, s *store.Store, env []string, local boo
 		return workJSON{}, err
 	}
 	since := time.Now().Add(-doneShown)
-	shown := slices.DeleteFunc(slices.Clone(views), func(v index.Plan) bool {
-		switch v.Status.State {
-		case core.StateClosed, core.StateInvalid:
-			return true
-		case core.StateDone:
-			return v.LastActivity.Before(since) // its done is not newer
-		}
-		return false
-	})
+	shown := shownPlans(views, since)
 	files, err := readWorkFiles(ctx, s, shown)
 	if err != nil {
 		return workJSON{}, err
@@ -221,7 +213,7 @@ func gatherPlanWork(ctx context.Context, s *store.Store, env []string, local boo
 	for _, v := range shown {
 		f := files[v.ID]
 		events := parsed(f.files["events"], core.ParseEvent)
-		if v.Status.State == core.StateDone && !doneAt(v.ID, events, f.planBlob).After(since) {
+		if doneBefore(v, events, f.planBlob, since) {
 			continue
 		}
 		msgs := parsed(f.files["messages"], core.ParseMessage)
@@ -241,6 +233,25 @@ func gatherPlanWork(ctx context.Context, s *store.Store, env []string, local boo
 		out.Plans = append(out.Plans, toWorkPlanJSON(v, inputs[i]))
 	}
 	return out, nil
+}
+
+// shownPlans leaves out the plans bfc work does not show, as far as the plan
+// itself says; doneBefore says it of the done plans that are left.
+func shownPlans(views []index.Plan, since time.Time) []index.Plan {
+	return slices.DeleteFunc(slices.Clone(views), func(v index.Plan) bool {
+		switch v.Status.State {
+		case core.StateClosed, core.StateInvalid:
+			return true
+		case core.StateDone:
+			return v.LastActivity.Before(since) // its done is not newer
+		}
+		return false
+	})
+}
+
+// doneBefore reports whether v is done, since before the given time.
+func doneBefore(v index.Plan, events []core.Event, planBlob string, since time.Time) bool {
+	return v.Status.State == core.StateDone && !doneAt(v.ID, events, planBlob).After(since)
 }
 
 // doneAt is the time of the done Event that counts, the zero time without

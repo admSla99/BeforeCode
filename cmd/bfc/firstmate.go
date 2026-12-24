@@ -27,12 +27,12 @@ const firstmateMark = "firstmate"
 // bfc takes only on the developer's words (ADR 0049).
 var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, core.Gates...)
 
-// firstmateReads are the commands that only read (ADR 0051). The last four cut
-// a long output before it stays in the conversation.
+// firstmateReads are the commands that only read (ADR 0051, 0055). The last
+// four cut a long output before it stays in the conversation.
 var firstmateReads = []string{
 	"git status", "git log", "git diff", "git show",
 	"gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh run view", "gh run list",
-	"bfc usage",
+	"bfc usage", "bfc crew status", "bfc crew log",
 	"head", "tail", "grep", "wc",
 }
 

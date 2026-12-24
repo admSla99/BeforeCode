@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -261,6 +261,100 @@ test("reads a long conversation and follows a claim, at 900 pixels and from the 
   await expect(page.getByRole("textbox", { name: "Your question to Claude" })).toBeFocused();
   // AC-14: nothing moves with reduced motion.
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+/** over are the pairs of texts of the crewmates that lie on each other. */
+const over = (page: Page) =>
+  page.evaluate(() => {
+    const texts = [...document.querySelectorAll<HTMLElement>("section[aria-label=Crewmates] :is(li button > span:not(.sr-only), ul ~ *, div:has(> svg) > span)")];
+    const boxes = texts.map((el) => ({ text: el.textContent!, ...el.getBoundingClientRect().toJSON() })) as (DOMRect & { text: string })[];
+    return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.width && b.width && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5).map((b) => `${a.text} / ${b.text}`));
+  });
+
+// Plan bfc-hpc6 AC-7, AC-9, AC-13, AC-14: the crewmates of two plans, laid out
+// and live. The files of a runner are written here, so that no session runs.
+test("shows the crewmates of two plans and follows a session", async () => {
+  test.setTimeout(120_000);
+  const [home, parent] = [tempDir(), tempDir()];
+  const tasks = (list: string) => planMD.replace("- T-1: Add the client.", list);
+  const words = "with a longer text, so that it needs two lines and is cut after them";
+  const many = [..."12345678"].map((n) => `- T-${n}: Build the part ${n} ${words}.\n  after: none`).join("\n");
+  const { ana, short } = await newProject(bfc, parent, tasks(`${many}\n- T-9: Join two.\n  after: T-1, T-2\n- T-10: Join more ${words}.\n  after: T-3, T-8\n- T-11: Go on.\n  after: T-5\n- T-12: Finish.\n  after: T-1, T-9, T-10, T-11`));
+  const config = join(ana, ".beforecode", "config.yaml");
+  writeFileSync(config, readFileSync(config, "utf8").replace(/required_approvals: \d+/, "required_approvals: 0"));
+  const other = (await runBfc(bfc, ana, ["new", "--no-edit", "Refunds"])).split(/\s+/)[0];
+  await runBfc(bfc, ana, ["edit", other, "--stdin"], tasks("- T-1: Add the refund.\n- T-2: Test it.\n- T-3: Write the guide.\n  after: T-1"));
+  const run = join(ana, ".git", "beforecode", "run");
+  const entry = (kind: string, more: object) => JSON.stringify({ at: new Date().toISOString(), kind, ...more }) + "\n";
+  /** crewmate is a Task that the runner holds, with a session that said something. */
+  const crewmate = async (plan: string, task: string) => {
+    await runBfc(bfc, ana, ["claim", plan, task]);
+    writeFileSync(join(run, plan, `${task}.json`), JSON.stringify({ model: "opus", worktree: "", claimed: new Date().toISOString() }));
+    writeFileSync(join(run, plan, `${task}.log`), entry("text", { text: `I read the plan of ${task}.` }) + entry("tool_use", { tool: "Bash", input: { command: `go test ./internal/${task} -run ${"Long".repeat(30)}` } }));
+  };
+  for (const plan of [short, other]) {
+    await runBfc(bfc, ana, ["submit", plan]);
+    await runBfc(bfc, ana, ["approve", plan]);
+    mkdirSync(join(run, plan), { recursive: true });
+  }
+  await crewmate(short, "T-1");
+  await runBfc(bfc, ana, ["handoff", short, "T-1", "--done", "--no-checks", "none", "-m", "Built the part 1."]);
+  for (const task of ["T-2", "T-3", "T-5"]) await crewmate(short, task);
+  await crewmate(other, "T-1");
+  const lock = join(run, "lock");
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, token: "test", started: new Date().toISOString() }));
+  const beat = setInterval(() => utimesSync(lock, new Date(), new Date()), 2000);
+  for (const plan of [short, other]) writeFileSync(join(run, plan, "state.json"), JSON.stringify({ short_id: plan, state: "running", at: new Date(Date.now() + 1000).toISOString() }));
+  mkdirSync(join(configDir(home), "BeforeCode"), { recursive: true });
+  writeFileSync(join(configDir(home), "BeforeCode", "settings.json"), JSON.stringify({ repository: ana }));
+  try {
+    const started = await start(home, bfc);
+    app = started.app;
+    const { page } = started;
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 640));
+    await page.bringToFront();
+    const panel = page.getByRole("region", { name: "Crewmates" });
+    await expect(panel.getByRole("button", { name: /^4 crewmates at work/ })).toBeVisible();
+    await expect(panel.getByRole("list", { name: "Tasks of Payments" }).getByRole("listitem")).toHaveCount(12);
+    await expect(panel.getByRole("list", { name: "Tasks of Refunds" }).getByRole("listitem")).toHaveCount(3);
+    expect(await over(page)).toEqual([]);
+    expect((await panel.boundingBox())!.height).toBeLessThan(330);
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+
+    // With the keyboard alone: Enter opens, Escape gives the focus back.
+    const node = panel.getByRole("button", { name: /^T-2: Build/ });
+    await node.focus();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Crewmate on T-2" });
+    await expect(sheet).toContainText("Crewmate on T-2 with opus. At work");
+    await expect(sheet.getByText("I read the plan of T-2.")).toBeVisible();
+    const line = `Something new ${"and long ".repeat(400)}`;
+    appendFileSync(join(run, short, "T-2.log"), entry("text", { text: `${line}first.` }));
+    await expect(sheet.getByText(/first\.$/)).toBeAttached({ timeout: 3000 });
+    const session = sheet.getByRole("region", { name: "Session" });
+    const fromEnd = () => session.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    expect(await fromEnd()).toBeLessThan(2);
+    await session.evaluate((el) => (el.scrollTop = 0));
+    appendFileSync(join(run, short, "T-2.log"), entry("text", { text: `${line}second.` }));
+    await expect(sheet.getByText(/second\.$/)).toBeAttached({ timeout: 3000 });
+    expect(await session.evaluate((el) => el.scrollTop)).toBe(0);
+    await sheet.getByText(/^Runs go test/).click();
+    await expect(sheet.locator("pre")).toContainText("LongLong");
+    expect(await wide(page).then((all) => all.filter((x) => !/overflow-auto/.test(x)))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(node).toBeFocused();
+
+    // AC-9: a completed Task has its session too.
+    await panel.getByRole("button", { name: /^T-1: Build/ }).click();
+    const ended = page.getByRole("dialog", { name: "Crewmate on T-1" });
+    await expect(ended).toContainText("Done. Its session ended");
+    await expect(ended).toContainText("Built the part 1.");
+    await page.keyboard.press("Escape");
+  } finally {
+    clearInterval(beat);
+  }
 });
 
 const alive = (pid: number) => {
