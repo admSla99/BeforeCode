@@ -176,15 +176,15 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 	defer cancel()
 	lock.keepAlive(ctx, heartbeat, cancel)
 	cmd.SetContext(ctx)
-	current, err := gatherFirstmateSnapshot(cmd)
-	if err != nil {
-		return err
-	}
 	var previous firstmateSnapshot
 	if err := readFirstmateJSON(filepath.Join(dir, "snapshot.json"), &previous); err != nil {
 		// A disposable snapshot may be lost or corrupted independently of
 		// the session. Rebuild context instead of guessing a delta.
 		previous = firstmateSnapshot{}
+	}
+	current, err := gatherFirstmateSnapshot(cmd, previous)
+	if err != nil {
+		return err
 	}
 	if previous.Plans == nil {
 		if err := os.Remove(filepath.Join(dir, "session")); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -195,7 +195,7 @@ func runFirstmate(cmd *cobra.Command, message string, wake, asJSON bool) error {
 	if wake && !shouldWake {
 		// Establish a baseline on first open, but never consume a change since
 		// a real turn: a later message still needs the full delta.
-		if previous.Tip == "" && len(previous.Plans) == 0 {
+		if !previous.taken() {
 			if err := saveFirstmateJSON(filepath.Join(dir, "snapshot.json"), current); err != nil {
 				return err
 			}

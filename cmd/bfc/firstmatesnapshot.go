@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -26,9 +27,15 @@ type firstmatePlanSnapshot struct {
 	Answers   map[string]string `json:"answers"`
 	Rounds    []string          `json:"rounds"`
 	Approvals []string          `json:"approvals"`
+	// takenUp are the Questions with a new answer that somebody else goes on
+	// with (core.AnswerTakenUp): what wakes, not what a turn is told.
+	takenUp []string
 }
 
-func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
+// gatherFirstmateSnapshot reads what the First mate waits on. previous is the
+// snapshot of its last turn: only answers that are new since then are checked
+// for somebody else who goes on with them.
+func gatherFirstmateSnapshot(cmd *cobra.Command, previous firstmateSnapshot) (firstmateSnapshot, error) {
 	out := firstmateSnapshot{Plans: map[string]firstmatePlanSnapshot{}, Inbox: []string{}}
 	s, err := openStore(cmd)
 	if err != nil {
@@ -81,6 +88,11 @@ func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
 				}
 			}
 		}
+		if entry.Author != "" && previous.taken() {
+			if entry.takenUp, err = answersTakenUp(cmd.Context(), s, p, msgs, previous.Plans[p.ShortID].Answers); err != nil {
+				return out, err
+			}
+		}
 		out.Plans[p.ShortID] = entry
 	}
 	waiting := gatherWaiting(cmd.Context(), s, extraEnv(cmd), &mergeCache{}, me, views)
@@ -110,6 +122,53 @@ func gatherFirstmateSnapshot(cmd *cobra.Command) (firstmateSnapshot, error) {
 		return out, errors.New("the Plans ref changed while reading the First mate snapshot; run the turn again")
 	}
 	return out, nil
+}
+
+// taken reports whether the snapshot was taken at all: a new clone or a lost
+// snapshot has none.
+func (f firstmateSnapshot) taken() bool { return f.Tip != "" || len(f.Plans) > 0 }
+
+// answersTakenUp returns the Questions of msgs whose answer is not in before
+// and that somebody else goes on with. It reads the Handoffs of p only when
+// there is such an answer, because every wake takes a snapshot.
+func answersTakenUp(ctx context.Context, s *store.Store, p index.Plan, msgs []core.Message, before map[string]string) ([]string, error) {
+	var out []string
+	var hs []core.Handoff
+	read := false
+	for _, q := range msgs {
+		if !q.IsQuestion() {
+			continue
+		}
+		a, ok := core.AnswerOf(msgs, q.ID)
+		if !ok || before[q.ID.String()] == a.ID.String() {
+			continue
+		}
+		if !read {
+			var err error
+			if hs, err = readHandoffs(ctx, s, p.ID); err != nil {
+				return nil, err
+			}
+			read = true
+		}
+		if core.AnswerTakenUp(p.Status, hs, msgs, q, a, func(task string) bool { return takenUpWithoutFirstmate(ctx, s, p.ShortID, task) }) {
+			out = append(out, q.ID.String())
+		}
+	}
+	return out, nil
+}
+
+// takenUpWithoutFirstmate reports whether an answered Task is no work of the
+// First mate of this clone: a runner is alive here, or another clone ran the
+// plan and takes it up (ADR 0047).
+func takenUpWithoutFirstmate(ctx context.Context, s *store.Store, short, task string) bool {
+	d, err := runDirOf(ctx, s)
+	if err != nil {
+		return false
+	}
+	if _, alive, err := d.readLock(staleAfter); err == nil && alive {
+		return true
+	}
+	return !ranHere(ctx, s, d, short, []string{task})
 }
 
 // addOwnApprovals adds to snap the Approvals that the First mate carried out
@@ -170,13 +229,15 @@ func firstmateChanges(old, now firstmateSnapshot) (string, bool) {
 		for _, q := range questions {
 			if before.Answers[q] != p.Answers[q] {
 				fmt.Fprintf(&b, "- %s Question %s answered (reply %s)\n", id, q, p.Answers[q])
-				wake = wake || p.Author != ""
+				wake = wake || p.Author != "" && !slices.Contains(p.takenUp, q)
 			}
 		}
 		for _, r := range p.Rounds {
 			if !slices.Contains(before.Rounds, r) {
 				fmt.Fprintf(&b, "- %s Grill round %s finished\n", id, r)
-				wake = wake || p.Author != ""
+				// The Grill goes on only on a draft; elsewhere a round is the
+				// Questions of Tasks, whose answers count by themselves.
+				wake = wake || p.Author != "" && p.State == core.StateDraft
 			}
 		}
 		for _, approval := range p.Approvals {
@@ -206,5 +267,5 @@ func firstmateChanges(old, now firstmateSnapshot) (string, bool) {
 	}
 	// With no prior snapshot, opening a clone establishes a baseline rather
 	// than treating every historical answer or Approval as a new trigger.
-	return b.String(), wake && (old.Tip != "" || len(old.Plans) > 0)
+	return b.String(), wake && old.taken()
 }

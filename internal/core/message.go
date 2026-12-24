@@ -207,6 +207,25 @@ func OpenQuestions(msgs []Message) []Message {
 	return open
 }
 
+// AskedAlready returns the open Questions among msgs that an agent asked one
+// of the people in to about the same part of the plan as ref (issue #304).
+// AI is no person. The part is the same when the refs are equal, when one of
+// them is empty, the whole plan, and when one is plan.md and the other a part
+// of it.
+func AskedAlready(msgs []Message, to []string, ref string) []Message {
+	return slices.DeleteFunc(OpenQuestions(msgs), func(q Message) bool {
+		same := slices.ContainsFunc(to, func(a string) bool { return a != AI && toPerson(q, Person{Email: a}) })
+		return q.Agent == "" || !same || !samePart(q.Ref, ref)
+	})
+}
+
+func samePart(a, b string) bool {
+	within := func(part, whole string) bool {
+		return whole == "" || whole == "plan.md" && strings.HasPrefix(part, "plan.md#")
+	}
+	return a == b || within(a, b) || within(b, a)
+}
+
 // DiscussionMessage is a Message as the Discussion lists it.
 type DiscussionMessage struct {
 	Message
