@@ -70,3 +70,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0052-the-desktop-app-on-electron.md`](adr/0052-the-desktop-app-on-electron.md): the Desktop app is built on Electron with React, in place of a web view of each system.
 - [`adr/0053-installers-and-updates-for-the-desktop-app.md`](adr/0053-installers-and-updates-for-the-desktop-app.md): the Desktop app is installed by packages, updates itself and shares one `bfc`.
 - [`adr/0054-the-conversation-is-the-start-screen.md`](adr/0054-the-conversation-is-the-start-screen.md): the Desktop app opens on the conversation with the First mate, with each plan once at its left, and has one color for what waits.
+- [`adr/0055-the-first-mate-wakes-when-nobody-else-goes-on.md`](adr/0055-the-first-mate-wakes-when-nobody-else-goes-on.md): an answer wakes the First mate only when no runner, Task or open Grill round goes on with it.

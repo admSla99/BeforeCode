@@ -105,6 +105,44 @@ func PausedOn(st Status, handoffs []Handoff, q Message) []string {
 	return tasks
 }
 
+// AnswerTakenUp reports whether somebody goes on with a, the answer to the
+// Question q, without the First mate of the plan's author (issue #304). On a
+// draft that is a Grill round with an open Question, which needs its other
+// answers first. Else it is the Tasks whose Handoffs name q, and all of them
+// must be taken care of:
+//   - a Paused Task whose latest Handoff names q, while another open Question
+//     still blocks it or while takesUp says that it goes on without the First
+//     mate;
+//   - a completed Task, when a came before the Handoff that completed it;
+//   - a claimed Task, and a Paused one that only an older Handoff names q for:
+//     their session is briefed with a (TaskQuestions).
+//
+// Nobody goes on with an answer that no such Handoff names. handoffs are all
+// Handoffs of the plan.
+func AnswerTakenUp(st Status, handoffs []Handoff, msgs []Message, q, a Message, takesUp func(task string) bool) bool {
+	if st.State == StateDraft {
+		for _, r := range GrillRounds(msgs, st.Author.Email) {
+			if len(r.Open()) > 0 && slices.ContainsFunc(r, func(g GrillQuestion) bool { return g.Question.ID == q.ID }) {
+				return true
+			}
+		}
+	}
+	waits, blocked := PausedOn(st, handoffs, q), BlockedTasks(st, handoffs, msgs)
+	taken := false
+	for task, ts := range st.Tasks {
+		if !slices.ContainsFunc(handoffs, func(h Handoff) bool { return h.Task == task && handoffNames(h, q) }) {
+			continue
+		}
+		taken = true
+		switch {
+		case slices.Contains(waits, task) && len(blocked[task]) == 0 && !takesUp(task),
+			ts.State == TaskCompleted && a.ID.String() > ts.Handoff:
+			return false
+		}
+	}
+	return taken
+}
+
 // toPerson reports whether the Question is addressed to p.
 func toPerson(q Message, p Person) bool {
 	return slices.ContainsFunc(q.To, func(to string) bool { return strings.EqualFold(to, p.Email) })

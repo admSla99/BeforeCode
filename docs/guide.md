@@ -310,9 +310,11 @@ The conversation and session stay in the clone's git common directory under
 `beforecode/firstmate/`, never in the Plans ref. A second concurrent turn is
 refused. A failed resume starts fresh only before any text or tool call.
 
-`wake` starts a turn only for a new answer, finished Grill round or Approval on
-a plan you author; otherwise it prints `{"woke":false}`. Its first idle call
-establishes a baseline. The First mate reads code, and runs its `bfc`
+`wake` starts a turn only on a plan you author, for a new answer, a finished
+Grill round of a draft or an Approval; otherwise it prints `{"woke":false}`. An
+answer that the runner, a Task or the rest of a Grill round waits for starts
+none: they go on without the First mate, which hears of it in its next turn. The
+first idle call establishes a baseline. The First mate reads code, and runs its `bfc`
 commands and commands that only read, such as `git log`, `gh run view` and
 `bfc usage`; `firstmate.commands` adds more ("Set what the sessions start with"
 above). It may start the runner on an approved plan; it takes a Gate only when
