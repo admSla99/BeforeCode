@@ -14,7 +14,7 @@ import (
 var readingCommands = []string{
 	"git status", "git log", "git diff", "git show",
 	"gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh run view", "gh run list",
-	"bfc usage",
+	"bfc usage", "bfc crew status", "bfc crew log", // the last two from bfc-hpc6
 	"head", "tail", "grep", "wc",
 }
 

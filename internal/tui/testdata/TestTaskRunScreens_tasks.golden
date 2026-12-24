@@ -1,7 +1,7 @@
 bfc-5v7x  Payments via Stri…   plan.md   intent.md   tasks   discussion   checks
 ▶ T-1  completed  Jana Nováková  Add the Stripe client.  · Client in place, test
   T-2  running 1m05s  Ada Lovelace (you)  Wire the feature flag.                
-    Running payment tests                                                       
+    crewmate: Running payment tests                                             
   T-3  paused  Peter  Remove the old provider  · Half done.                     
                                                                                 
                                                                                 

@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// TaskRuns reads clone-local runs; a Claim in another clone has no local log.
+// TaskRuns reads clone-local runs, the sessions of the Crewmates (ADR 0055); a Claim in another clone has no local log.
 type TaskRuns interface {
 	TaskRuns(context.Context, string) ([]TaskRun, error)
 	StopTask(context.Context, string, string) error
@@ -129,7 +129,7 @@ func (m PlanDetailScreen) renderRunLog(r TaskRun) string {
 	if r.Running {
 		state = "running " + elapsed(r.Elapsed)
 	}
-	lines := []string{m.th.title.Render(r.Task + " · run log · " + state), ""}
+	lines := []string{m.th.title.Render(r.Task + " · run log of its crewmate · " + state), ""}
 	if len(r.Lines) == 0 {
 		lines = append(lines, "  Waiting for output…")
 	}
