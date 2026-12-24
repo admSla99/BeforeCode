@@ -2,6 +2,8 @@
 // are those of the Go service the old app had.
 import type {
   BfcStatus,
+  Crew,
+  CrewLog,
   FirstmateEvent,
   FirstmateTurn,
   GateResult,
@@ -30,6 +32,8 @@ export interface Calls {
   Plan(dir: string, id: string): Promise<PlanDetail>;
   Inbox(dir: string): Promise<InboxData>;
   Work(dir: string): Promise<Work>;
+  /** The session of a crewmate from the offset after on; -1 begins at its tail. */
+  CrewLog(dir: string, id: string, after: number): Promise<CrewLog>;
   Comment(dir: string, id: string, ref: string, body: string): Promise<Message>;
   Ask(dir: string, id: string, to: string[], ref: string, body: string): Promise<Message>;
   Reply(dir: string, messageID: string, to: string[], body: string): Promise<Message>;
@@ -56,7 +60,7 @@ export interface Calls {
 export type CallName = keyof Calls;
 
 /** ArgKind is the type of an argument, checked where a call arrives. */
-export type ArgKind = "string" | "strings" | "boolean";
+export type ArgKind = "string" | "strings" | "boolean" | "number";
 
 /** The calls with the types of their arguments. */
 export const calls: Record<CallName, readonly ArgKind[]> = {
@@ -72,6 +76,7 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   Plan: ["string", "string"],
   Inbox: ["string"],
   Work: ["string"],
+  CrewLog: ["string", "string", "number"],
   Comment: ["string", "string", "string", "string"],
   Ask: ["string", "string", "strings", "string", "string"],
   Reply: ["string", "string", "strings", "string"],
@@ -100,11 +105,12 @@ export interface Events {
   turn: TurnEvent;
   firstmate: FirstmateEvent;
   work: Work;
+  crew: Crew;
 }
 
 export type EventName = keyof Events;
 
-export const eventNames: readonly EventName[] = ["sync", "turn", "firstmate", "work"];
+export const eventNames: readonly EventName[] = ["sync", "turn", "firstmate", "work", "crew"];
 
 /**
  * Answer is what an IPC handler returns. Electron puts its own words before

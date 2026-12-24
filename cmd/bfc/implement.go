@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -330,8 +331,10 @@ func (im *tuiImplement) Run(ctx context.Context, r tui.ImplementRun) (<-chan tui
 	return out, nil
 }
 
-// logLine is one Event of a run in its log.
+// logLine is one Event of a run in its log. At is when it was written, nil in
+// the lines of an older bfc.
 type logLine struct {
+	At      *time.Time      `json:"at,omitempty"`
 	Kind    agent.Kind      `json:"kind"`
 	Text    string          `json:"text,omitempty"`
 	Tool    string          `json:"tool,omitempty"`
@@ -342,7 +345,8 @@ type logLine struct {
 
 // writeLogLine writes e to the log; a failed write loses only that line.
 func writeLogLine(f *os.File, e agent.Event) {
-	data, err := json.Marshal(logLine{Kind: e.Kind, Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input, Session: e.Session})
+	now := time.Now().UTC()
+	data, err := json.Marshal(logLine{At: &now, Kind: e.Kind, Text: e.Text, Tool: e.Tool, ToolID: e.ToolID, Input: e.Input, Session: e.Session})
 	if err != nil {
 		return
 	}

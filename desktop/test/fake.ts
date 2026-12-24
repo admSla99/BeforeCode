@@ -47,6 +47,7 @@ export class Sent {
   readonly turn: Events["turn"][] = [];
   readonly firstmate: Events["firstmate"][] = [];
   readonly work: Events["work"][] = [];
+  readonly crew: Events["crew"][] = [];
   readonly emit = <K extends EventName>(name: K, data: Events[K]) => void (this[name] as Events[K][]).push(data);
 
   /** syncs waits until n syncs have finished. */

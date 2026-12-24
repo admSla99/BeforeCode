@@ -6,6 +6,10 @@
 import type {
   Action,
   ApprovalInWords,
+  Crew,
+  CrewEntry,
+  CrewLog,
+  Crewmate,
   FirstmateLogEvent,
   FirstmateTurn,
   GateResult,
@@ -167,6 +171,36 @@ export const work = object<Work>({
     }),
   ),
 });
+
+/** record is an object whose fields the app does not know, {} without one. */
+const record: Decoder<Record<string, unknown>> = (v, at = "") => (v == null ? {} : typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : fail(at, "an object"));
+
+const crewEntry = object<CrewEntry>({ at: nullable(text), kind: text, text, tool: text, tool_id: text, input: record });
+
+/** crew is bfc crew status --json; the app adds repository. */
+export const crew = object<Crew>({
+  repository: text,
+  crewmates: list(
+    object<Crewmate>({
+      id: text,
+      short_id: text,
+      title: text,
+      task: text,
+      text,
+      state: text,
+      model: nullable(text),
+      start: nullable(text),
+      end: nullable(text),
+      last_activity: nullable(text),
+      quiet: flag,
+      last_report: nullable(text),
+      last_entry: nullable(crewEntry),
+    }),
+  ),
+});
+
+/** crewLog is bfc crew log --json. */
+export const crewLog = object<CrewLog>({ id: text, entries: list(crewEntry), next: number });
 
 /** firstmateLog is bfc firstmate log --json. */
 export const firstmateLog = list(

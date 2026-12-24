@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -100,6 +102,24 @@ func TestTaskRunLogFits(t *testing.T) {
 		}
 	}
 	golden(t, out)
+}
+
+// Issue #322 (bfc-hpc6) AC-12: the tasks tab, the log and the question
+// before a stop call the session of a Task its crewmate.
+func TestTaskRunsAreCrewmates(t *testing.T) {
+	for screen, want := range map[string]string{
+		"tasks": "    crewmate: Running payment tests",
+		"log":   "T-2 · run log of its crewmate · running 1m05s",
+		"stop":  "Stop T-2's run? Its crewmate ends, and its Task is released with a Handoff.",
+	} {
+		data, err := os.ReadFile(filepath.Join("testdata", "TestTaskRunScreens_"+screen+".golden"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Errorf("the screen %s lacks %q", screen, want)
+		}
+	}
 }
 
 // Issue #225 AC-4: each new state has its final 80×24 golden.

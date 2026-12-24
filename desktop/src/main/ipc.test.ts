@@ -33,6 +33,8 @@ it.each([
   ["Plan", ["repo", 1]],
   ["Plan", ["repo", "x", "y"]],
   ["SetFocused", ["yes"]],
+  ["CrewLog", ["repo", "bfc-1aaa/T-1", "0"]],
+  ["CrewLog", ["repo", "bfc-1aaa/T-1", NaN]],
   ["Ask", ["repo", "x", "ben@example.com", "", "?"]],
   ["Ask", ["repo", "x", [1], "", "?"]],
 ])("runs nothing for %s with %j", async (name, args) => {

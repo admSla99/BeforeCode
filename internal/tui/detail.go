@@ -833,7 +833,7 @@ func (m PlanDetailScreen) review(a ReviewAction, reason string) tea.Cmd {
 func (m PlanDetailScreen) footer() []string {
 	lines := append(m.composeLines(), m.turnLines()...)
 	if m.stopTask != "" {
-		lines = append(lines, "Stop "+m.stopTask+"'s run? Its Task is released with a Handoff.")
+		lines = append(lines, "Stop "+m.stopTask+"'s run? Its crewmate ends, and its Task is released with a Handoff.")
 	}
 	lines = append(lines, m.implementLines()...)
 	lines = append(lines, m.checkLines()...)
@@ -1207,7 +1207,7 @@ func (m PlanDetailScreen) renderTasks() string {
 			if len(r.Lines) > 0 {
 				last = r.Lines[len(r.Lines)-1]
 			}
-			lines = append(lines, "    "+last)
+			lines = append(lines, "    crewmate: "+last)
 		}
 	}
 	return strings.Join(lines, "\n")

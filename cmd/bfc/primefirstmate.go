@@ -249,15 +249,15 @@ func writeRunnerPlans(b *strings.Builder, v firstmateView) {
 	if len(v.Runner) == 0 {
 		return
 	}
-	b.WriteString("\n## The runner\n\nThe runner of this clone is alive. Its plans:\n\n")
+	b.WriteString("\n## The runner\n\nThe runner of this clone is alive. Its plans, with the crewmates it started:\n\n")
 	for i, p := range v.Runner {
 		if i == firstmateRunner {
 			fmt.Fprintf(b, "- … and %d more: `bfc run status --json`\n", len(v.Runner)-i)
 			return
 		}
 		line := fmt.Sprintf("- %s %s: %s", p.ShortID, clip(p.Title, 60), p.State)
-		if running := runningTasks(p); running != "" {
-			line += ", running " + running
+		if at := crewmatesAt(p); at != "" {
+			line += ", " + at
 		}
 		if p.Message != "" {
 			line += ": " + p.Message
@@ -266,14 +266,24 @@ func writeRunnerPlans(b *strings.Builder, v firstmateView) {
 	}
 }
 
-func runningTasks(p statusPlan) string {
+// crewmatesAt says which Tasks of the plan a Crewmate works on, "" when none.
+func crewmatesAt(p statusPlan) string {
+	if p.State != runRunning {
+		return ""
+	}
 	var ids []string
 	for _, t := range p.Tasks {
 		if t.Running {
 			ids = append(ids, t.Task)
 		}
 	}
-	return strings.Join(ids, ", ")
+	switch len(ids) {
+	case 0:
+		return ""
+	case 1:
+		return "a crewmate at work on " + ids[0]
+	}
+	return "crewmates at work on " + strings.Join(ids, ", ")
 }
 
 // fitInbox returns in as a fenced JSON block within budget bytes: the longest

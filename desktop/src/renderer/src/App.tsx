@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { on, Service } from "@/lib/api";
 import { AppStore } from "@/lib/app";
 import { cardsOf, conversation } from "@/lib/conversation";
+import { crewPlans } from "@/lib/crew";
 import { working } from "@/lib/firstmate";
 import { planGroups } from "@/lib/plans";
 import { BfcVersion } from "@/views/BfcVersion";
+import { CrewPanel } from "@/views/CrewPanel";
+import { CrewSheet } from "@/views/CrewSheet";
 import { ErrorMessage } from "@/views/ErrorMessage";
 import { MessageBox } from "@/views/MessageBox";
 import { PlanView } from "@/views/PlanView";
@@ -14,6 +17,7 @@ import { Sidebar } from "@/views/Sidebar";
 import { Start } from "@/views/Start";
 import { Talk } from "@/views/Talk";
 import { UpdateBar } from "@/views/UpdateBar";
+import type { Crewmate } from "@shared/types";
 
 /** App is the window: the plans at the left, the conversation with the First mate or an open plan beside them. */
 export function App() {
@@ -40,6 +44,23 @@ export function App() {
   const groups = useMemo(() => planGroups({ work: s.work, plans: s.plans ?? [], inbox: s.inbox }, new Date(day)), [s.work, s.plans, s.inbox, day]);
   const cards = useMemo(() => cardsOf(s.inbox), [s.inbox]);
   const items = useMemo(() => conversation(s.conversation, s.exchanges), [s.conversation, s.exchanges]);
+
+  const crew = useMemo(() => crewPlans(s.work, s.crew, s.now), [s.work, s.crew, s.now]);
+
+  // The line of the crewmates is open beside the conversation and folded beside
+  // a plan, until the developer folds or opens it there.
+  const place = s.current ? "plan" : "talk";
+  const [lineOpen, setLineOpen] = useState({ talk: true, plan: false });
+  const opener = useRef<HTMLElement | null>(null);
+  const openCrewmate = (crewmate: Crewmate) => {
+    opener.current = document.activeElement as HTMLElement | null;
+    app.openCrewmate(crewmate);
+  };
+  const closeCrewmate = useCallback(() => {
+    app.closeCrewmate();
+    if (opener.current?.isConnected) opener.current.focus();
+    else box.current?.focus();
+  }, [app]);
 
   const update = <UpdateBar update={s.update} onInstall={app.installUpdate} onRestart={app.restartToUpdate} />;
   const open = (
@@ -101,6 +122,7 @@ export function App() {
             onDone={() => box.current?.focus()}
           />
         )}
+        <CrewPanel plans={crew} open={lineOpen[place]} onFold={(open) => setLineOpen({ ...lineOpen, [place]: open })} onOpen={openCrewmate} />
         <MessageBox
           box={box}
           working={working(s.exchanges)}
@@ -147,6 +169,7 @@ export function App() {
         bottom={update}
       />
       <main className="flex min-w-0 flex-1 flex-col">{page()}</main>
+      {s.crewmate && <CrewSheet key={s.crewmate.id} crewmate={s.crewmate} now={s.now} read={app.readCrewLog} onClose={closeCrewmate} />}
     </div>
   );
 }

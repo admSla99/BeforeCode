@@ -8,7 +8,8 @@ const same = (a: Person, b: Person) => a.email.toLowerCase() === b.email.toLower
 /** waitsOn says whether the plan waits for this person, as bfc decided. */
 export const waitsOn = (plan: Pick<WorkPlan, "phase">, person: Person): boolean => !!plan.phase?.waits_on.some((p) => same(p, person));
 
-const nameOf = (p: Person, viewer: Person) => (same(p, viewer) ? "you" : p.name || p.email);
+/** nameOf is a person as the views call them. */
+export const nameOf = (p: Person, viewer: Person) => (same(p, viewer) ? "you" : p.name || p.email);
 
 /** waitsFor names the people a plan of someone else waits for. */
 export function waitsFor(plan: WorkPlan, viewer: Person): string {
