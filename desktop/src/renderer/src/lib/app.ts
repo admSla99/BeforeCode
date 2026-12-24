@@ -1,7 +1,7 @@
 // The state of the window and what changes it. The view (App.tsx) only shows
 // it; the calls and events of the main process come in as a Backend.
 import type { Bridge, Calls } from "@shared/api";
-import type { BfcStatus, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
+import type { BfcStatus, Crewmate, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
 import type { UpdateBridge, UpdateState } from "@shared/update";
 import { errorText } from "./action";
 import { applyTurn, type Turn } from "./claude";
@@ -30,6 +30,10 @@ export interface State {
   now: Date;
   work: Work | null;
   workError: string;
+  /** The crewmates of the clone, none with a bfc that does not know them. */
+  crew: Crewmate[];
+  /** The crewmate whose session is open, as last heard of. */
+  crewmate: Crewmate | null;
   /** Where an update of the app is. */
   update: UpdateState | null;
 }
@@ -73,6 +77,8 @@ export class AppStore {
       now: new Date(),
       work: null,
       workError: "",
+      crew: [],
+      crewmate: null,
       update: null,
     };
   }
@@ -98,6 +104,11 @@ export class AppStore {
         if (r.changed) void this.reload();
       }),
       this.on("work", (w) => this.showWork(w)),
+      this.on("crew", ({ repository, crewmates }) => {
+        if (repository !== this.state.repository) return;
+        const { crewmate } = this.state;
+        this.set({ crew: crewmates, crewmate: crewmate && (crewmates.find((c) => c.id === crewmate.id) ?? crewmate) });
+      }),
       this.on("turn", (e) => {
         if (e.plan !== this.state.current?.short_id) return;
         this.set({ turn: applyTurn(this.state.turn, e) });
@@ -213,6 +224,8 @@ export class AppStore {
       inbox: null,
       work: null,
       workError: "",
+      crew: [],
+      crewmate: null,
       exchanges: [],
       conversation: [],
       logError: "",
@@ -339,6 +352,11 @@ export class AppStore {
     await this.service.SendToFirstmate(this.state.repository, text);
     if (this.state.current) await this.back();
   };
+
+  /** openCrewmate opens the session of a crewmate, closeCrewmate closes it. */
+  readonly openCrewmate = (crewmate: Crewmate) => this.set({ crewmate });
+  readonly closeCrewmate = () => this.set({ crewmate: null });
+  readonly readCrewLog = (id: string, after: number) => this.service.CrewLog(this.state.repository, id, after);
 
   readonly openPullRequest = async (number: number) => {
     const repository = await this.service.RepositoryURL(this.state.repository);
