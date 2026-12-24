@@ -252,6 +252,28 @@ A Task has `since`, the time of the Event that gave it its state (`null` while i
 
 `gh` is asked only when a plan in progress has every Task completed, with one `gh pr list` for all plans and a lookup of its own for a plan that list lacks. When `gh` cannot be read such a plan is `merge` with a message that says so, never `no-pull-request`. `--local` leaves `gh` out and reads only this clone, so that a caller may ask often. The Desktop app's list of plans and the plan's page show it (`desktop/README.md`).
 
+`bfc crew status [--json]` and `bfc crew log <Short ID>/T-<n> [--json] [--after <offset>]` (issue #322, ADR 0055) show the Crewmates of this clone: each Task the runner started a session for, known by the record or the log in `.git/beforecode/run/<Short ID>/`, of the plans `bfc work` shows. Both read only this clone, write nothing and start no `gh`. `status` is apart from `bfc work` because the last activity changes all the time. With `--json`:
+
+```json
+{
+  "crewmates": [{
+    "id": "bfc-5v7x/T-2", "plan": "01JD3K8Q2W5V7X9Y0Z1A2B3C4D", "short_id": "bfc-5v7x", "title": "Payments via Stripe", "task": "T-2", "text": "Wire the flag.\nafter: T-1",
+    "state": "working", "model": "opus", "start": "2026-11-16T20:11:02Z", "end": null, "last_activity": "2026-11-16T20:14:40Z", "quiet": false, "last_report": null,
+    "last_entry": {"at": "2026-11-16T20:14:40Z", "kind": "tool_use", "tool": "Bash", "tool_id": "toolu_01", "input": {"command": "go test ./..."}}
+  }]
+}
+```
+
+| State | When |
+| --- | --- |
+| `working` | a live runner works on the plan and made the Claim |
+| `interrupted` | the runner made the Claim, but no live runner works on the plan |
+| `paused`, `blocked`, `completed` | the state of the Task, also when someone else ended it later |
+
+A Task whose Claim someone else made, by hand or in another clone, has no Crewmate, also when an older log of it is there. `start` is the time of its last Claim and `end` that of the Event that released or completed it. `model` is that of the runner's record while the Task is claimed, then that of the Handoff. `last_activity` is the change time of the log, and `quiet` is true for a `working` one whose log did not change for 20 minutes: a Crewmate that waits so long for one command is quiet too, and nothing stops it. `last_report` is the first line of the latest Handoff of the Task. `last_entry` is the last text or tool call of a `working` one, with long texts cut and without the lists and objects of the input. What is not known is `null`.
+
+`bfc crew log --json` prints `{"id", "entries", "next"}`. An entry has `at` (`null` in the lines of an older `bfc`), `kind` (`text`, `tool_use`, `result`, `error`, or `bfc` for a note of the runner) and `text` or `tool`, `tool_id` and the whole `input`; the log has no output of a tool. `next` is the offset for `--after` of the next call, which then prints only what was written since. Without `--after`, or with one beyond the end of the file, the entries start at the last 256 KiB. A last line that is still being written is left for the next call, and a line that is no JSON is skipped. The tasks tab of the TUI uses the same reader. An unknown Crewmate, or one whose log is gone, is an error.
+
 The Desktop app opens a repository on the conversation with the First mate, with the plans at the left (ADR 0044, 0054). The list has each plan once, under the first group that fits: Done of the last 7 days; Waits for you, when `bfc inbox --json` has a Question, Finding, review, submit, merge or Blocked Task of the plan or its Plan phase waits on the viewer; Working, also when it is queued; Waits for others; Drafts. A search finds every plan of `bfc list`. The conversation is `bfc firstmate log --json` with the messages that run or wait in the app, and after them a card for each Question addressed to the developer (its options, each recorded with one click by `bfc reply <ULID> --verbatim`, a field for an answer of their own and, for a Grill Question, `bfc reply --skip`), each pull request that waits for their merge, which opens on GitHub, and each Finding, which is accepted in the TUI. The text box is on every page: Enter sends the text, exactly as typed, with `bfc firstmate -m … --json`, the message shows at once and the reply (the final `reply` event) under it when the turn ends, with only a working mark and Stop meanwhile. The app runs every `bfc firstmate` call, messages and `wake --json`, through one queue, one at a time in order, because `bfc firstmate` refuses a second turn in a clone; it queues a wake when a repository opens, after each sync that brings changes and after its own writes (a reply, a skip, Submit, Approve), since a sync after an own write reports no change. Closing the window interrupts a running turn (SIGINT, so `bfc` stops its Claude Code) and drops the waiting messages; a runner the First mate started keeps going. The plan's page shows the Plan phase with its command to copy, the Tasks with their state, holder and since when, the documents and the Discussion, and offers the two Gates of the app: Submit (`bfc submit`) and Approve (`bfc approve`) with an optional note, or Approve alone on an own draft where `bfc` allows it, which submits it too (ADR 0049). The app offers no claim and no acknowledge. Everything reloads after a sync that brings changes and after the app's own writes, so the answer to the last open Question of a Grill round starts the next round without another message.
 
 ### Editing plans
