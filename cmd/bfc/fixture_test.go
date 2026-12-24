@@ -435,3 +435,30 @@ func gitTryStdin(dir string, env []string, stdin string, args ...string) (string
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// Git maintenance runs detached and outlives the command that starts it, so
+// it would change a fixture while copyTree reads it (issue #338). Git's trace
+// shows its start on both sides of a push: in the clone, and in the bare
+// remote, where receive-pack starts it.
+func TestNoGitMaintenanceRunsInAFixture(t *testing.T) {
+	t.Parallel()
+	dir, _ := newClone(t)
+	trace := filepath.Join(t.TempDir(), "trace")
+	setEnv(t, "GIT_TRACE", trace)
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "second")
+	gitIn(t, dir, "push", "-q", "origin", "main")
+	mustBfc(t, dir, "init")
+	mustBfc(t, dir, "push")
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "built-in: git receive-pack") {
+		t.Fatalf("the trace does not show the receiving side of a push:\n%s", data)
+	}
+	for line := range strings.Lines(string(data)) {
+		if strings.Contains(line, "git maintenance run") || strings.Contains(line, "git gc") {
+			t.Errorf("git started maintenance: %s", line)
+		}
+	}
+}
