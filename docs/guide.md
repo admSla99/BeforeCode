@@ -154,6 +154,12 @@ A working crewmate reads your words when the command it runs ends, and goes on i
 
 Stop ends the turn and the command it runs. The Task stays claimed, and the session and every change in the worktree stay. The other Tasks go on. Nothing but your next words starts it again, not even `bfc run <id>`; to give the Task back instead, use `bfc run stop <id>` or `x` in the TUI. In the Desktop app a crewmate's sheet has a text box and Stop, and you can ask the First mate to do either.
 
+## When a crewmate cannot go on
+
+A crewmate ends each turn with a report: done, stuck, or a decision it needs. When it forgot its commit or its report, `bfc` asks it once more. When two Tasks changed the same lines, the second crewmate gets the files, resolves them in its own worktree, runs its checks again, and the merge is tried again. Only a second conflict makes it stuck.
+
+A stuck crewmate keeps its Task, its session and every change, and the other Tasks go on. `bfc crew status`, `bfc work` and the tasks tab of the TUI say what it waits for. You can always say something to it yourself with `bfc crew steer`. In a clone where neither the Desktop app nor `bfc firstmate` ever ran, its Task is Blocked at once and waits in your Inbox.
+
 ## Choose the model Claude Code runs
 
 By default `bfc` names no model, so every session it starts runs on Claude Code's default. `claude.models` in `.beforecode/config.yaml` (config version 8, ADR 0041) lists model names from the one that runs Tasks to stronger ones. `bfc` starts every run it begins with `--model` set to the first one: `i` on the tasks tab, the Grill, the answers of `ai` in a Discussion and the plan check.

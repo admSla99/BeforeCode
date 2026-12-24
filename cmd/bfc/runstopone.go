@@ -67,7 +67,7 @@ func stopOneTask(cmd *cobra.Command, short, task string) error {
 		}
 		return nil
 	}
-	if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped; its worktree and branch stay.", false, ""); err != nil {
+	if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped; its worktree and branch stay.", "", false, ""); err != nil {
 		return err
 	}
 	d.dropRecord(v.ShortID, task)

@@ -46,12 +46,14 @@ type crewReport struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	// By is byBfc for a report that bfc wrote, "" for the Crewmate's own.
-	By          string    `json:"by,omitempty"`
-	Text        string    `json:"text"`
-	Options     []string  `json:"options,omitempty"`
-	Recommended string    `json:"recommended,omitempty"`
-	Claim       string    `json:"claim"`
-	At          time.Time `json:"at"`
+	By          string   `json:"by,omitempty"`
+	Text        string   `json:"text"`
+	Options     []string `json:"options,omitempty"`
+	Recommended string   `json:"recommended,omitempty"`
+	// NoChecks is why done has no reading of its checks.
+	NoChecks string    `json:"no_checks,omitempty"`
+	Claim    string    `json:"claim"`
+	At       time.Time `json:"at"`
 }
 
 func newCrewReportCmd() *cobra.Command {
@@ -66,6 +68,9 @@ func newCrewReportCmd() *cobra.Command {
   decision  only a person can decide; the text is the Question, with likely
             answers in --option and the best one in --recommend, as in bfc ask
 
+After a merge conflict, done counts only with a reading that bfc evidence run
+made since, or with --no-checks and the reason.
+
 The text comes from -m or, without it, from stdin. The last report of a turn
 counts. It finds the Task from its own session and refuses to run anywhere
 else.`,
@@ -73,6 +78,9 @@ else.`,
 		ValidArgs: []string{reportDone, reportStuck, reportDecision},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rep.Kind = args[0]
+			if cmd.Flags().Changed("no-checks") && (rep.Kind != reportDone || strings.TrimSpace(rep.NoChecks) == "") {
+				return fmt.Errorf("bfc crew report: --no-checks goes with %s and needs a reason", reportDone)
+			}
 			if err := writeReport(cmd, rep); err != nil {
 				return fmt.Errorf("bfc crew report: %w", err)
 			}
@@ -83,6 +91,7 @@ else.`,
 	cmd.Flags().StringVarP(&rep.Text, "message", "m", "", "the text of the report (default: read from stdin)")
 	cmd.Flags().StringArrayVar(&rep.Options, "option", nil, "with decision: a likely answer (repeat for 2 to 5 options)")
 	cmd.Flags().StringVar(&rep.Recommended, "recommend", "", "with decision: the option you recommend")
+	cmd.Flags().StringVar(&rep.NoChecks, "no-checks", "", "with done: the reason there is no reading of bfc evidence run")
 	return cmd
 }
 
@@ -118,6 +127,7 @@ func writeReport(cmd *cobra.Command, rep crewReport) error {
 		rep.Options[i] = strings.TrimSpace(rep.Options[i])
 	}
 	rep.Text, rep.Recommended = strings.TrimSpace(rep.Text), strings.TrimSpace(rep.Recommended)
+	rep.NoChecks = strings.TrimSpace(rep.NoChecks)
 	ctx := cmd.Context()
 	s, err := openPlans(cmd, forReading)
 	if err != nil {

@@ -194,7 +194,7 @@ func (w *implementWork) run() error {
 			}
 			if have {
 				w.end, w.endMsg = "", ""
-				stop, e := w.mergeAndHandOff(t.ID, wt, false, "")
+				stop, _, e := w.mergeAndHandOff(t.ID, wt, false, "", "")
 				if stop || e != nil {
 					attempted[t.ID] = true
 					record(outcome{task: t.ID, end: w.end, message: w.endMsg})
@@ -532,6 +532,9 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		if last, ok := w.dir.newestReport(v.ShortID, task); ok && last.Claim == rec.Event && last.Kind != reportDone {
 			t.Prompt += "\n\nAn earlier session on " + task + " could not go on, and its conversation is gone; the worktree holds what it did. Its last report:\n" + last.Text
 		}
+		if rec, _ := w.dir.readRecord(v.ShortID, task); rec.Conflict != nil {
+			t.Prompt += "\n\n" + w.conflictPrompt(task, rec.Conflict.Files)
+		}
 		return t
 	}
 	var result string
@@ -547,6 +550,9 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	if resuming && rec.Session != "" {
 		resume := st
 		resume.Session, resume.Prompt = rec.Session, resumePrompt(v.ShortID, task)
+		if rec.Conflict != nil {
+			resume.Prompt += "\n\n" + w.conflictPrompt(task, rec.Conflict.Files)
+		}
 		w.say("%s resumes the session %s", task, rec.Session)
 		var failed bool
 		look()
@@ -599,6 +605,7 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		case state != core.TaskClaimed && state != core.TaskCompleted:
 			return true, fmt.Errorf("%s of %s is %s after its session", task, v.ShortID, state)
 		}
+		noChecks := ""
 		if state == core.TaskClaimed {
 			rep, p, err := w.turnResult(after, task, wt, seen, sessErr)
 			if err != nil {
@@ -621,6 +628,7 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 				more("")
 				continue
 			}
+			noChecks = rep.NoChecks
 		}
 		// Words that came as the turn ended get one more turn of the session
 		// before anything is merged.
@@ -636,8 +644,71 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 			more("")
 			continue
 		}
-		return w.mergeAndHandOff(task, wt, state == core.TaskClaimed, result)
+		stop, conflicts, err := w.mergeAndHandOff(task, wt, state == core.TaskClaimed, result, noChecks)
+		if len(conflicts) == 0 {
+			return stop, err
+		}
+		// The Crewmate takes words again: its work is not merged.
+		_ = os.Remove(w.dir.merging(v.ShortID, task))
+		again, err := w.noteConflict(v.ShortID, task, conflicts)
+		if err != nil {
+			return true, err
+		}
+		if !again {
+			w.say("%s conflicts with %s in %s; its session resolves it.", task, w.su.branch.name, strings.Join(conflicts, ", "))
+			more(w.conflictPrompt(task, conflicts))
+			continue
+		}
+		p := w.conflictProblem(task, wt, conflicts, "")
+		words, err := w.stuck(after, task, wt, crewReport{Kind: reportStuck, By: byBfc, Text: p.why}, p, nil)
+		if !words {
+			return true, err
+		}
+		w.say("%s reads the words that came as its turn ended", task)
+		more("")
 	}
+}
+
+// noteConflict keeps the merge conflict of the Task. again says that it is not
+// the first one under this Claim.
+func (w *implementWork) noteConflict(short, task string, files []string) (again bool, err error) {
+	rec, _ := w.dir.readRecord(short, task)
+	again = rec.Conflict != nil
+	rec.Conflict = &mergeConflict{ID: ulid.Make().String(), Files: files}
+	return again, w.dir.writeRecord(short, task, rec)
+}
+
+// conflictPrompt is what a session is told whose work conflicts with the plan
+// branch.
+func (w *implementWork) conflictPrompt(task string, files []string) string {
+	plan := w.su.branch.name
+	return "Your work on " + task + " is not merged yet: it conflicts with the plan branch " + plan + " in " + strings.Join(files, ", ") + ". " +
+		"Run `git merge " + plan + "` in this worktree, resolve the files so that both changes keep what they do, and commit. " +
+		"Then run the checks of " + task + " again with `bfc evidence run --task " + task + " -- <command>`: only a reading made after this conflict counts, or `--no-checks \"<reason>\"` with the report when there is no check to run. " +
+		"End the turn with one report: " + reportCommands
+}
+
+// conflictProblem is a merge conflict that the Crewmate did not resolve.
+func (w *implementWork) conflictProblem(task string, wt store.TaskWorktree, files []string, why string) *problem {
+	plan, names, where := w.su.branch.name, strings.Join(files, ", "), osPath(wt.Path)
+	return &problem{
+		why: why + "Merging " + wt.Branch + " into " + plan + " conflicts in: " + names + ". The worktree " + where + " stays: run `git merge " + plan + "` there, resolve the files and commit.",
+		say: task + " conflicts with " + plan + " in " + names + "; its worktree " + where + " stays.",
+	}
+}
+
+// checkedSince reports whether the Task has a reading made after the conflict.
+func (w *implementWork) checkedSince(short, task string, c *mergeConflict) (bool, error) {
+	id, err := ulid.ParseStrict(c.ID)
+	if err != nil {
+		return false, err
+	}
+	dir, err := evidenceDir(w.ctx, w.s, short, task)
+	if err != nil {
+		return false, err
+	}
+	readings, err := readingsSince(dir, id)
+	return len(readings) > 0, err
 }
 
 // givenBack ends the work on a Task that somebody released while its session
@@ -714,8 +785,21 @@ func (w *implementWork) turnResult(v index.Plan, task string, wt store.TaskWorkt
 		return rep, nil, nil
 	}
 	p, err = w.unfinished(task, wt, true)
-	if err != nil || p == nil && reported {
+	if err != nil {
 		return rep, nil, err
+	}
+	if p == nil && reported {
+		// The resolved work is not what was checked before.
+		if rec, _ := w.dir.readRecord(v.ShortID, task); rec.Conflict != nil && rep.NoChecks == "" {
+			checked, err := w.checkedSince(v.ShortID, task, rec.Conflict)
+			if err != nil {
+				return rep, nil, err
+			}
+			if !checked {
+				p = w.conflictProblem(task, wt, rec.Conflict.Files, "The session reported done without a reading of `bfc evidence run` made after the merge conflict, so its work is not merged again. ")
+			}
+		}
+		return rep, p, nil
 	}
 	if !reported {
 		if p == nil {
@@ -1070,23 +1154,24 @@ func (w *implementWork) unfinished(task string, wt store.TaskWorktree, claimed b
 
 // mergeAndHandOff merges the commits of the Task's worktree into the plan
 // branch. While the Task is claimed (claimed), bfc then hands it off as
-// completed, with note, and removes the worktree; one that conflicts with the
-// plan branch is released with a Handoff that says why, and its worktree
-// stays. A completed Task cannot be released, so it only reports the same, and
-// a merge that waits for a checkout leaves it completed and unmerged.
-func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, claimed bool, note string) (stop bool, err error) {
-	plan, where := w.su.branch.name, osPath(wt.Path)
+// completed, with note and why it has no reading (noChecks), and removes the
+// worktree; for one that conflicts with the plan branch it only returns the
+// files. A completed Task has no session to resolve them, so its conflict ends
+// the work on it, and a merge that waits for a checkout leaves it completed and
+// unmerged.
+func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, claimed bool, note, noChecks string) (stop bool, conflicts []string, err error) {
+	plan := w.su.branch.name
 	if !claimed {
 		if p, err := w.unfinished(task, wt, false); err != nil {
-			return true, err
+			return true, nil, err
 		} else if p != nil {
 			w.stop(runStopped, "%s", p.say)
-			return true, nil
+			return true, nil, nil
 		}
 	}
 	v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
 	if err != nil {
-		return true, err
+		return true, nil, err
 	}
 	text := ""
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
@@ -1096,46 +1181,45 @@ func (w *implementWork) mergeAndHandOff(task string, wt store.TaskWorktree, clai
 	}
 	res, err := w.s.MergeBranch(w.ctx, plan, wt.Branch, "Merge "+task+" of "+v.ShortID+": "+text)
 	if err != nil {
-		return true, err
+		return true, nil, err
 	}
 	switch {
 	case res.HeldBy != "":
 		if claimed {
-			if err := w.handoff(task, note, true); err != nil {
-				return true, err
+			if err := w.handoff(task, note, noChecks, true); err != nil {
+				return true, nil, err
 			}
 		}
 		w.dir.dropRecord(w.su.plan.ShortID, task)
 		w.stop(runIdle, "%s is completed but not merged: %s has %s checked out. Switch it to another branch, then run bfc run %s again.", task, osPath(res.HeldBy), plan, w.su.plan.ShortID)
-		return true, nil
+		return true, nil, nil
 	case len(res.Conflicts) > 0:
-		files := strings.Join(res.Conflicts, ", ")
-		w.stop(runStopped, "%s conflicts with %s in %s; its worktree %s stays.", task, plan, files, where)
 		if claimed {
-			w.release(task, "Merging "+wt.Branch+" into "+plan+" conflicts in: "+files+". The worktree "+where+" stays: run `git merge "+plan+"` there, resolve the files and commit.")
+			return true, res.Conflicts, nil
 		}
-		return true, nil
+		w.stop(runStopped, "%s", w.conflictProblem(task, wt, res.Conflicts, "").say)
+		return true, nil, nil
 	}
 	if claimed {
-		if err := w.handoff(task, note, true); err != nil {
-			return true, err
+		if err := w.handoff(task, note, noChecks, true); err != nil {
+			return true, nil, err
 		}
 	}
 	if _, err := w.s.RemoveTaskWorktree(w.ctx, wt); err != nil {
-		return true, err
+		return true, nil, err
 	}
 	w.dir.dropRecord(w.su.plan.ShortID, task)
 	w.say("%s merged into %s", task, plan)
-	return false, nil
+	return false, nil, nil
 }
 
 // handoff hands the Task off as the git author for its session, completed
-// when done, else released and Paused, and shares it.
-func (w *implementWork) handoff(task, note string, done bool) error {
+// when done (noChecks is why there is no reading), else released and Paused, and shares it.
+func (w *implementWork) handoff(task, note, noChecks string, done bool) error {
 	if strings.TrimSpace(note) == "" {
 		note = "Implemented in a worktree and merged into " + w.su.branch.name + "; the session gave no summary."
 	}
-	return handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, note, done, claude.Name)
+	return handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, note, noChecks, done, claude.Name)
 }
 
 // handoffAndShare writes the Handoff of a Task as the git author, for the
@@ -1143,13 +1227,13 @@ func (w *implementWork) handoff(task, note string, done bool) error {
 // session ended, "" for a person's stop: only a Handoff with an agent leaves
 // a Blocked Task in the Inbox (core.BlockedItems). It ignores a cancelled
 // ctx: a stop must still release what it stopped.
-func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, plan ulid.ULID, task, note string, done bool, agent string) error {
+func handoffAndShare(ctx context.Context, cmd *cobra.Command, s *store.Store, plan ulid.ULID, task, note, noChecks string, done bool, agent string) error {
 	ctx = context.WithoutCancel(ctx)
 	v, err := loadPlan(ctx, s, plan)
 	if err != nil {
 		return err
 	}
-	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, agent, handoffFlags{noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
+	if _, _, err := handoffTask(ctx, cmd, s, v, task, note, done, agent, handoffFlags{noChecks: noChecks, noReading: "the session recorded no reading with bfc evidence run"}); err != nil {
 		return err
 	}
 	return shareHandoff(ctx, cmd, s, task)
@@ -1169,7 +1253,7 @@ func shareHandoff(ctx context.Context, cmd *cobra.Command, s *store.Store, task 
 // reason in its Handoff. A failure to do that is logged, not returned: the
 // caller is already reporting the reason.
 func (w *implementWork) release(task, why string) {
-	if err := w.handoff(task, why, false); err != nil {
+	if err := w.handoff(task, why, "", false); err != nil {
 		w.say("%s could not be released: %v", task, err)
 		return
 	}
@@ -1179,7 +1263,7 @@ func (w *implementWork) release(task, why string) {
 // releaseStopped releases a Task that a person stopped with bfc run stop: a
 // Handoff without an agent, so the Task is Paused and not Blocked.
 func (w *implementWork) releaseStopped(task string) {
-	if err := handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", false, ""); err != nil {
+	if err := handoffAndShare(w.ctx, w.cmd, w.s, w.su.plan.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", "", false, ""); err != nil {
 		w.say("%s could not be released: %v", task, err)
 		return
 	}

@@ -296,6 +296,15 @@ type taskRecord struct {
 	// SentBack says that the session got its one more turn for a report or a
 	// commit that was missing.
 	SentBack bool `json:"sent_back,omitempty"`
+	// Conflict is the last merge of the Task that conflicted, nil without one.
+	Conflict *mergeConflict `json:"conflict,omitempty"`
+}
+
+// mergeConflict is a merge into the plan branch that conflicted. ID is a ULID
+// of that moment: only a later reading is of the resolved work.
+type mergeConflict struct {
+	ID    string   `json:"id"`
+	Files []string `json:"files"`
 }
 
 func (d runDir) readRecord(short, task string) (taskRecord, bool) {

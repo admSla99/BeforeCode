@@ -60,7 +60,7 @@ func taskPrompt(shortID, task, taskBranch, planBranch string) string {
 		"Work only there. Run `bfc prime implement " + shortID + "` and follow it for " + task + ". " +
 		"Do not run `bfc start`, `bfc claim` or `bfc handoff`, also where those steps say so: bfc hands " + task + " off as completed once it has merged your commits into " + planBranch + ".\n\n" +
 		"Commit your work on " + taskBranch + " with `git add` and `git commit`; do not push, switch branches or change files outside this directory. " +
-		"When a Handoff of " + task + " names merge conflicts, run `git merge " + planBranch + "` here, resolve them and commit.\n\n" +
+		"When your work conflicts with " + planBranch + ", you are told so, or a Handoff of " + task + " names the files: run `git merge " + planBranch + "` here, resolve them, run the checks again and commit.\n\n" +
 		"While you work, the developer or the First mate may say something to you; each time the message names its sender. " + wordsRule(task) + "\n\n" +
 		"When the work must depart from plan.md, record it with `bfc ask " + shortID + "` to the plan author, as `bfc prime implement` shows. " +
 		"End every turn with one report, as its last command: " + reportCommands + " " +
