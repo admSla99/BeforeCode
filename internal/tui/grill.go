@@ -177,6 +177,23 @@ func (s GrillSnapshot) withAnswer(id, text string, skipped bool) GrillSnapshot {
 	return s
 }
 
+// keeping returns s with what known already has of the Questions: loads may
+// arrive out of order, and Messages are append-only, so a snapshot that lacks
+// a known Question, or shows an answered one open, is only older (#336).
+func (s GrillSnapshot) keeping(known GrillSnapshot) GrillSnapshot {
+	s.Questions = slices.Clone(s.Questions)
+	for _, k := range known.Questions {
+		i := slices.IndexFunc(s.Questions, func(q GrillQuestion) bool { return q.ID == k.ID })
+		switch {
+		case i < 0:
+			s.Questions = append(s.Questions, k)
+		case s.Questions[i].Open && !k.Open:
+			s.Questions[i] = k
+		}
+	}
+	return s
+}
+
 // OpenQuestions returns the open Questions, oldest first.
 func (s GrillSnapshot) OpenQuestions() []GrillQuestion {
 	var out []GrillQuestion
@@ -468,7 +485,7 @@ func (m GrillScreen) loadedSnap(msg grillLoadedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	before := m.snap
-	m.snap = msg.snap
+	m.snap = msg.snap.keeping(before)
 	if n := len(m.snap.Others) - len(before.Others); n > 0 && before.ShortID != "" {
 		m.notice, m.failed = fmt.Sprintf("%d new Message(s) arrived.", n), false
 	}
