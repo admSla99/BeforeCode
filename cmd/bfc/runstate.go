@@ -29,6 +29,7 @@ import (
 //	<Short ID>/stop         asks the runner to stop the plan's sessions
 //	<Short ID>/T-<n>.json   the session of a Task, and its worktree
 //	<Short ID>/T-<n>.log    the whole output of the Task's sessions
+//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go)
 //	<Short ID>/pull-request.log  the session that opens the pull request
 
 // runDirName is where the runner keeps its files, beneath the git common
@@ -326,7 +327,12 @@ func (d runDir) ours(v index.Plan, task string) (taskRecord, bool) {
 	return rec, rec.Event == "" || rec.Event == v.Status.Tasks[task].Claim.Event.String()
 }
 
-func (d runDir) dropRecord(short, task string) { _ = os.Remove(d.taskRecord(short, task)) }
+// dropRecord forgets the session of a Task whose Claim is given up. Words that
+// were not read stay for the next one.
+func (d runDir) dropRecord(short, task string) {
+	_ = os.Remove(d.taskRecord(short, task))
+	_ = os.Remove(d.mark(short, task))
+}
 
 // requestStop asks the runner to stop the plan.
 func (d runDir) requestStop(short string) error {

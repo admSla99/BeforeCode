@@ -30,6 +30,8 @@ type session struct {
 	queue  []message
 	lines  chan message
 	closed bool
+	// id is the session_id: that of the fixture, else "words".
+	id string
 	// interrupted is set by an interrupt and cleared when a turn begins.
 	interrupted bool
 }
@@ -54,7 +56,16 @@ func (m message) text() string {
 }
 
 func newSession() *session {
-	s := &session{lines: make(chan message)}
+	s := &session{lines: make(chan message), id: "words"}
+	if data, err := os.ReadFile(os.Getenv("FAKECLAUDE_FIXTURE")); err == nil {
+		first, _, _ := strings.Cut(string(data), "\n")
+		var l struct {
+			ID string `json:"session_id"`
+		}
+		if json.Unmarshal([]byte(first), &l) == nil && l.ID != "" {
+			s.id = l.ID
+		}
+	}
 	go func() {
 		defer close(s.lines)
 		in := bufio.NewReader(os.Stdin)
@@ -132,7 +143,7 @@ func (s *session) read() {
 	for _, m := range s.queue {
 		var line map[string]any
 		_ = json.Unmarshal(m.raw, &line)
-		line["isReplay"], line["session_id"] = true, "words"
+		line["isReplay"], line["session_id"] = true, s.id
 		data, _ := json.Marshal(line)
 		fmt.Println(string(data))
 	}
@@ -152,7 +163,7 @@ func (s *session) run() {
 		s.read()
 		s.turn(prompt, first && os.Getenv("FAKECLAUDE_HANG") != "")
 		if s.interrupted {
-			fmt.Println(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["[ede_diagnostic] stop_reason=tool_use"],"session_id":"words","duration_ms":7,"modelUsage":{"m":{"outputTokens":7}},"model_usage_since_last_result":{"m":{"outputTokens":7}}}`)
+			fmt.Printf(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["[ede_diagnostic] stop_reason=tool_use"],"session_id":%q,"duration_ms":7,"modelUsage":{"m":{"outputTokens":7}},"model_usage_since_last_result":{"m":{"outputTokens":7}}}`+"\n", s.id)
 			code = 1
 		}
 	}

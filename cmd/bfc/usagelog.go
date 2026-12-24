@@ -110,6 +110,12 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 				send(h)
 			}
 			held = nil
+			if e.Kind == agent.Read {
+				// Also after a cancel: words that were read must not be
+				// given again.
+				offer(ctx, out, []agent.Event{e}, lastEventWait)
+				continue
+			}
 			send(e)
 		}
 		if !line.Reported {

@@ -70,6 +70,19 @@ func TestTaskRunViews(t *testing.T) {
 	}
 }
 
+// Plan bfc-nkp3: x gives the Task of a stopped crewmate back, so it is a run
+// here too, but it does not say that it is running.
+func TestTheRunOfAStoppedCrewmate(t *testing.T) {
+	for r, want := range map[*TaskRun]string{
+		{Running: true, Stopped: true, Elapsed: 65 * time.Second}: "stopped",
+		{Running: true, Elapsed: 65 * time.Second}:                "running 1m05s",
+	} {
+		if got := r.state(); got != want {
+			t.Errorf("state = %q, want %q", got, want)
+		}
+	}
+}
+
 // Issue #225 AC-2, AC-4: long logs start at their end and every rendered
 // row fits the terminal, including long Unicode output.
 func TestTaskRunLogFits(t *testing.T) {

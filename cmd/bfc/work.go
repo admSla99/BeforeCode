@@ -330,13 +330,16 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 		queued := d.queued()
 		out := map[ulid.ULID]core.RunnerView{}
 		for _, v := range plans {
-			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}}
+			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}}
 			if st, ok := d.readState(v.ShortID); ok {
 				r.State, r.Step, r.Message, r.At = st.State, st.Step, st.Message, st.At
 			}
 			for id, ts := range v.Status.Tasks {
 				if _, ours := d.ours(v, id); ours && ts.State == core.TaskClaimed {
 					r.Claims[id] = true
+				}
+				if by, ok := d.stopped(v, id); ok {
+					r.Stopped[id] = senderName(by.By)
 				}
 			}
 			out[v.ID] = r

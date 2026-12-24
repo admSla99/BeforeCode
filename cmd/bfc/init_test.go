@@ -21,6 +21,12 @@ const plansRef = "refs/beforecode/plans"
 // TestMain isolates every git subprocess from the developer's own git
 // configuration.
 func TestMain(m *testing.M) {
+	// A bfc in a test that starts a runner of its own without binaryIn starts
+	// this binary as "run <id>", which would run every test once more.
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		println("the test binary is not bfc: use binaryIn")
+		os.Exit(2)
+	}
 	dir, err := os.MkdirTemp("", "bfc-cmd-test")
 	if err != nil {
 		panic(err)

@@ -1,0 +1,328 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+	"github.com/spf13/cobra"
+
+	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
+	"github.com/admSla99/BeforeCode/internal/store"
+)
+
+// This file is bfc crew steer and bfc crew stop (issue #324, ADR 0057).
+
+// What bfc crew steer says of the words.
+const (
+	steerRead     = "read"
+	steerWaiting  = "waiting"
+	steerStarting = "starting"
+)
+
+// steerWait is how long bfc crew steer waits for the words to be read.
+const steerWait = 5 * time.Second
+
+// steerJSON is the --json shape of bfc crew steer, and without Words of bfc
+// crew stop; documented in docs/design.md.
+type steerJSON struct {
+	ID string `json:"id"`
+	// Words is the ID of the words, as in bfc crew log.
+	Words   string `json:"words,omitempty"`
+	State   string `json:"state"`
+	Message string `json:"message"`
+}
+
+func newCrewSteerCmd() *cobra.Command {
+	var text string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "steer <Short ID>/T-<n> [-m <text>]",
+		Short: "Say something to a crewmate while it works, or start a stopped one again",
+		Long: `Says something to a crewmate. A working one reads it when the command it runs
+ends, and goes on with it in the same session. A stopped, interrupted or paused
+one is started again with it. The text comes from -m or, without it, from stdin.
+
+It waits up to 5 seconds and says one of: read, waiting (the crewmate reads it
+when its command ends) or starting. The words say how to do the Task; they do
+not change what was approved. A completed or a blocked crewmate, and one whose
+work is being merged, takes no words.
+
+It is for the developer and their First mate: it refuses to run in any other
+agent.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			from, err := crewSender(cmd)
+			if err != nil {
+				return fmt.Errorf("bfc crew steer: %w", err)
+			}
+			body, err := messageText(cmd, text)
+			if err != nil {
+				return err
+			}
+			out, err := steer(cmd, args[0], from, body)
+			if err != nil {
+				return err
+			}
+			return printSteer(cmd, out, asJSON)
+		},
+	}
+	cmd.Flags().StringVarP(&text, "message", "m", "", "what to say (default: read from stdin)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
+	return cmd
+}
+
+func newCrewStopCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "stop <Short ID>/T-<n>",
+		Short: "Stop a crewmate and keep its session, its Task and its work",
+		Long: `Ends the turn of a working crewmate, and the command it runs. Its Claim, its
+session and its worktree with every change stay, and the other Tasks go on. It
+stays stopped, also for bfc run <id>, until bfc crew steer says something to
+it. bfc run stop <id> gives the Tasks back instead.
+
+It is for the developer and their First mate: it refuses to run in any other
+agent.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			by, err := crewSender(cmd)
+			if err != nil {
+				return fmt.Errorf("bfc crew stop: %w", err)
+			}
+			out, err := stopCrewmate(cmd, args[0], by)
+			if err != nil {
+				return err
+			}
+			return printSteer(cmd, out, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
+	return cmd
+}
+
+func printSteer(cmd *cobra.Command, out steerJSON, asJSON bool) error {
+	if asJSON {
+		return printIndented(cmd.OutOrStdout(), out)
+	}
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), out.Message)
+	return err
+}
+
+// crewSender says who runs the command: the developer or their First mate.
+// Every other agent is refused, so that no Crewmate steers another.
+func crewSender(cmd *cobra.Command) (string, error) {
+	by, unattended := sessionKind(cmd)
+	switch {
+	case by == firstmateMark:
+		return fromFirstmate, nil
+	case unattended || insideAgent(cmd) != "":
+		return "", errors.New("only the developer and their First mate steer and stop a crewmate, not an agent; tell the developer what you would say to it")
+	}
+	return fromDeveloper, nil
+}
+
+// crewTarget is the Crewmate a command is about, as it is now.
+type crewTarget struct {
+	crewmateJSON
+	s    *store.Store
+	d    runDir
+	plan index.Plan
+}
+
+// openCrew returns the files of the runner and the parts of the ID.
+func openCrew(cmd *cobra.Command, id string) (*store.Store, runDir, string, string, error) {
+	m := crewmateID.FindStringSubmatch(id)
+	if m == nil {
+		return nil, "", "", "", fmt.Errorf("%q is not the ID of a crewmate, such as bfc-5v7x/T-2; `%s` lists them", id, crewCommand)
+	}
+	s, err := openPlans(cmd, forReading)
+	if err != nil {
+		return nil, "", "", "", err
+	}
+	d, err := runDirOf(cmd.Context(), s)
+	if err == nil && !isFile(d.taskLog(m[1], m[2])) && !isFile(d.taskRecord(m[1], m[2])) {
+		err = noCrewmate(id) // before the lock, which is a file too
+	}
+	return s, d, m[1], m[2], err
+}
+
+func noCrewmate(id string) error {
+	return fmt.Errorf("this clone has no crewmate %s; `%s` lists those it has", id, crewCommand)
+}
+
+// lookUp reads the Crewmate. A command that changes something calls it under
+// the lock of the Task, so that the merge cannot begin in between.
+func lookUp(ctx context.Context, s *store.Store, d runDir, id string) (crewTarget, error) {
+	crew, err := gatherCrew(ctx, s, time.Now())
+	if err != nil {
+		return crewTarget{}, err
+	}
+	i := slices.IndexFunc(crew, func(c crewmateJSON) bool { return c.ID == id })
+	if i < 0 {
+		return crewTarget{}, noCrewmate(id)
+	}
+	v, err := resolvePlan(ctx, s, crew[i].ShortID)
+	return crewTarget{crewmateJSON: crew[i], s: s, d: d, plan: v}, err
+}
+
+// refuseWords says why the Crewmate takes no words and what to do instead, nil
+// when it takes them.
+func (c crewTarget) refuseWords(ctx context.Context) error {
+	edit := "a different wish is an edit of the plan: bfc edit " + c.ShortID
+	switch {
+	case c.d.isMerging(c.ShortID, c.Task):
+		return fmt.Errorf("%s has finished and its work is being merged, so it takes no words; %s", c.ID, edit)
+	case c.State == crewCompleted:
+		return fmt.Errorf("%s is completed and its work is merged, so it takes no words; %s", c.ID, edit)
+	case c.State == crewBlocked:
+		blocked, err := blockedOf(ctx, c.s, c.plan)
+		if err != nil {
+			return err
+		}
+		var asks []string
+		for _, q := range blocked[c.Task] {
+			asks = append(asks, fmt.Sprintf("%s (“%s”)", q.ID, firstLine(q.Body)))
+		}
+		return fmt.Errorf("%s is blocked: it waits for the answer to its Question %s, which belongs in the plan; answer it with bfc reply", c.ID, strings.Join(asks, ", "))
+	case c.State != crewWorking && !core.HasWork(c.plan.Status.State):
+		return fmt.Errorf("%s cannot go on: its plan is %s; it takes words once the plan is approved", c.ID, c.plan.Status.State)
+	}
+	return nil
+}
+
+// steer gives the words to the Crewmate id and says what becomes of them.
+func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
+	ctx := cmd.Context()
+	fail := func(err error) (steerJSON, error) { return steerJSON{}, err }
+	s, d, short, task, err := openCrew(cmd, id)
+	if err != nil {
+		return fail(err)
+	}
+	m := crewWords{ID: ulid.Make().String(), From: from, Text: text, At: time.Now().UTC()}
+	out := steerJSON{ID: id, Words: m.ID, State: steerWaiting, Message: id + " reads it when the command it runs ends."}
+	var mark []byte
+	err = d.locked(short, task, func() error {
+		c, err := lookUp(ctx, s, d, id)
+		if err == nil {
+			err = c.refuseWords(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		// A stop that the runner has not followed yet leaves no turn to read
+		// these words.
+		if c.State != crewWorking || isFile(d.halt(short, task)) {
+			out.State = steerStarting
+			if err := os.WriteFile(d.wake(short, task), nil, 0o600); err != nil {
+				return err
+			}
+			mark, _ = os.ReadFile(d.mark(short, task))
+			_ = os.Remove(d.mark(short, task))
+		}
+		return d.addWords(short, task, m)
+	})
+	if err != nil {
+		return fail(err)
+	}
+	if out.State == steerStarting {
+		line, err := startRunner(cmd, d, short)
+		if err != nil {
+			// Nothing will read them: take them back, so that they are not
+			// said twice.
+			return fail(errors.Join(
+				fmt.Errorf("%s was not told: the runner did not start: %w", id, err),
+				d.locked(short, task, func() error {
+					d.dropWords(short, task, m.ID)
+					d.takeWake(short, task)
+					if mark == nil {
+						return nil
+					}
+					return os.WriteFile(d.mark(short, task), mark, 0o600)
+				})))
+		}
+		out.Message = id + " goes on with it: " + line
+		return out, nil
+	}
+	for deadline := time.Now().Add(steerWait); time.Now().Before(deadline); {
+		if !isFile(d.wordsFile(short, task, m.ID)) {
+			out.State, out.Message = steerRead, id+" read it."
+			return out, nil
+		}
+		select {
+		case <-ctx.Done():
+			return out, nil // the words are there
+		case <-time.After(stopPoll / 2):
+		}
+	}
+	return out, nil
+}
+
+// stopCrewmate ends the turn of the Crewmate id and keeps its Task.
+func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
+	ctx := cmd.Context()
+	fail := func(err error) (steerJSON, error) { return steerJSON{}, err }
+	s, d, short, task, err := openCrew(cmd, id)
+	if err != nil {
+		return fail(err)
+	}
+	out := steerJSON{ID: id, State: crewStopped, Message: id + " is stopped; its session and its worktree stay. " + steerCommand(short, task) + " starts it again."}
+	req := crewStop{By: by, At: time.Now().UTC()}
+	working := false
+	err = d.locked(short, task, func() error {
+		c, err := lookUp(ctx, s, d, id)
+		switch {
+		case err != nil:
+			return err
+		case c.State == crewStopped:
+			return fmt.Errorf("%s is stopped already; %s starts it again", id, steerCommand(short, task))
+		case d.isMerging(short, task):
+			return fmt.Errorf("the stop came too late: %s has finished and its work is being merged", id)
+		case c.State == crewWorking:
+			working = true
+			return writeJSON(d.halt(short, task), req)
+		case c.State == crewInterrupted:
+			req.Claim = c.plan.Status.Tasks[task].Claim.Event.String()
+			d.takeWake(short, task)
+			return writeJSON(d.mark(short, task), req)
+		}
+		return fmt.Errorf("%s is %s, so there is no turn to stop", id, c.State)
+	})
+	if err != nil || !working {
+		return out, err
+	}
+	for deadline := time.Now().Add(stopWait); isFile(d.halt(short, task)); {
+		if _, alive, err := d.readLock(staleAfter); err == nil && !alive {
+			v, err := resolvePlan(ctx, s, short)
+			if err != nil {
+				return fail(err)
+			}
+			if _, _, err := d.settleHalt(short, task, v.Status.Tasks[task].Claim.Event.String()); err != nil {
+				return fail(err)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			return fail(fmt.Errorf("the runner has not ended the turn of %s yet; bfc crew log %s has its session", id, id))
+		}
+		select {
+		case <-ctx.Done():
+			return fail(ctx.Err())
+		case <-time.After(stopPoll / 2):
+		}
+	}
+	c, err := lookUp(ctx, s, d, id)
+	if err != nil {
+		return fail(err)
+	}
+	if c.State != crewStopped {
+		return fail(fmt.Errorf("the stop came too late: %s ended its turn by itself and is %s", id, c.State))
+	}
+	return out, nil
+}

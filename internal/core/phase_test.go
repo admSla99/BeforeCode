@@ -98,6 +98,18 @@ func runnerClaims(task string) phaseEdit {
 	return func(in *PhaseInput) { in.Runner.Claims[task] = true }
 }
 
+func crewmateStopped(task string) phaseEdit {
+	return func(in *PhaseInput) {
+		in.Runner.Claims[task] = true
+		in.Runner.Stopped = map[string]string{task: "the developer"}
+	}
+}
+
+// independent makes T-2 a Task that does not wait for T-1.
+func independent(in *PhaseInput) {
+	in.Plan = []byte("## Tasks\n\n- T-1: Add the client.\n- T-2: Wire the flag.\n  after: none\n")
+}
+
 // taskEventAfterTheRun is a Task changed after the runner wrote its state.
 func taskEventAfterTheRun(in *PhaseInput) { in.Since["T-1"] = phaseAt.Add(time.Hour) }
 
@@ -132,6 +144,10 @@ func TestPhaseOf(t *testing.T) {
 		{"stopped: a Paused Task", phaseBase(paused, open), PhaseStopped, run, []string{"T-1 is Paused", "The tests fail."}, "More"},
 		{"no-pull-request", phaseBase(done, done), PhaseNoPullRequest, run, []string{"no pull request"}, ""},
 		{"ready", phaseBase(open, open), PhaseReady, run, []string{"2 of 2"}, ""},
+		// Plan bfc-nkp3 AC-12: a stopped Crewmate waits for its author.
+		{"stopped: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStopped("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew steer bfc-1234/T-1", []string{"T-1 was stopped by the developer"}, "interrupted"},
+		{"working: a crewmate is stopped, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStopped("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},
+		{"stopped: a crewmate, and a Task that can run", phaseWith(phaseBase(claimed, open), independent, crewmateStopped("T-1"), ran(RunnerFailed, "boom")), PhaseStopped, run, []string{"boom"}, ""},
 
 		// The order: each row wins from those below it.
 		{"asking before everything", phaseWith(phaseBase(paused, claimed), asksQuestion, hasFindings, pullRequest(12, PullRequestMerged), alive, inQueue, ran(RunnerRunning, "")), PhaseAsking, "", nil, ""},
