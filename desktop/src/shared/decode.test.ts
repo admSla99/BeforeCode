@@ -37,6 +37,7 @@ it("fills the fields that bfc does not print", () => {
     reviews: [],
     submits: [{ plan: "", short_id: "bfc-2bbb", title: "", approve: false }],
     merges: [],
+    blocked: [],
     questions: [],
     work: { yours: [{ plan: "", short_id: "bfc-1aaa", title: "", labels: [], state: "", done: [], now: [], next: [] }], ready: [], paused: [], alone: false },
   });

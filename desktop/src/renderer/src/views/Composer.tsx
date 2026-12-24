@@ -13,13 +13,15 @@ interface Props {
   onCancel?: () => void;
   showAsk?: boolean;
   disabledReason?: string;
+  /** Whether the box takes the focus when it comes. */
+  focus?: boolean;
 }
 
 /**
  * Composer writes a comment or a reply. An error from bfc is shown under the
  * box and the text stays.
  */
-export function Composer({ placeholder, submitLabel = "Comment", onSubmit, onCancel, showAsk = true, disabledReason = "" }: Props) {
+export function Composer({ placeholder, submitLabel = "Comment", onSubmit, onCancel, showAsk = true, disabledReason = "", focus = false }: Props) {
   const [body, setBody] = useState("");
   const [ask, setAsk] = useState("");
   const { busy, error, run } = useAction();
@@ -36,7 +38,7 @@ export function Composer({ placeholder, submitLabel = "Comment", onSubmit, onCan
 
   return (
     <form className="flex flex-col gap-1.5" onSubmit={submit}>
-      <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} rows={3} aria-label={placeholder} />
+      <Textarea autoFocus={focus} value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} rows={2} aria-label={placeholder} />
       {showAsk && <Input className="h-7 text-xs" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask (optional): email addresses" aria-label="Ask" />}
       {disabledReason && <div className="text-xs text-muted-foreground">{disabledReason}</div>}
       {error && <ErrorMessage message={error} className="text-xs" />}

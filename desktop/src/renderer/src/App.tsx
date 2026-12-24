@@ -1,135 +1,152 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { on, Service } from "@/lib/api";
-import { AppStore, narrow, type Tab } from "@/lib/app";
-import { syncText } from "@/lib/sync";
-import { cn } from "@/lib/utils";
+import { AppStore } from "@/lib/app";
+import { cardsOf, conversation } from "@/lib/conversation";
+import { working } from "@/lib/firstmate";
+import { planGroups } from "@/lib/plans";
 import { BfcVersion } from "@/views/BfcVersion";
-import { Conversation } from "@/views/Conversation";
 import { ErrorMessage } from "@/views/ErrorMessage";
-import { Inbox } from "@/views/Inbox";
-import { PlanList } from "@/views/PlanList";
+import { MessageBox } from "@/views/MessageBox";
 import { PlanView } from "@/views/PlanView";
-import { TasksPane } from "@/views/TasksPane";
+import { RepositoryMenu } from "@/views/RepositoryMenu";
+import { Sidebar } from "@/views/Sidebar";
+import { Start } from "@/views/Start";
+import { Talk } from "@/views/Talk";
 import { UpdateBar } from "@/views/UpdateBar";
 
-const tabs: { id: Tab; title: string }[] = [
-  { id: "inbox", title: "Inbox" },
-  { id: "plans", title: "Plans" },
-  { id: "conversation", title: "Conversation" },
-];
-
-/** App is the window: a list or an open plan, and the Tasks pane beside it. */
+/** App is the window: the plans at the left, the conversation with the First mate or an open plan beside them. */
 export function App() {
-  const [app] = useState(() => new AppStore({ service: Service, on, updates: window.updates }, window.innerWidth));
+  const [app] = useState(() => new AppStore({ service: Service, on, updates: window.updates }));
   const s = useSyncExternalStore(app.subscribe, app.getState);
+
+  const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const stop = app.start();
-    const listeners: [string, (e: Event) => void][] = [
-      ["focus", () => app.setFocused(true)],
-      ["blur", () => app.setFocused(false)],
-      ["resize", () => app.setWidth(window.innerWidth)],
-      ["keydown", (e) => (e as KeyboardEvent).key === "Escape" && app.closeOver()],
-    ];
-    for (const [name, listener] of listeners) window.addEventListener(name, listener);
+    const focus = () => app.setFocused(true);
+    const blur = () => app.setFocused(false);
+    window.addEventListener("focus", focus);
+    window.addEventListener("blur", blur);
     return () => {
       stop();
-      for (const [name, listener] of listeners) window.removeEventListener(name, listener);
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("blur", blur);
     };
   }, [app]);
 
+  // The clock ticks every 5 s; the groups change with the day only.
+  const day = s.now.toDateString();
+  const groups = useMemo(() => planGroups({ work: s.work, plans: s.plans ?? [], inbox: s.inbox }, new Date(day)), [s.work, s.plans, s.inbox, day]);
+  const cards = useMemo(() => cardsOf(s.inbox), [s.inbox]);
+  const items = useMemo(() => conversation(s.conversation, s.exchanges), [s.conversation, s.exchanges]);
+
+  const update = <UpdateBar update={s.update} onInstall={app.installUpdate} onRestart={app.restartToUpdate} />;
+  const open = (
+    <Button variant="default" onClick={() => void app.choose()}>
+      Open repository…
+    </Button>
+  );
+
   const openPlan = (id: string) => void app.openPlan(id);
-  const syncStatus = syncText(s.lastSync, s.now);
 
-  function main() {
-    if (s.error) return <ErrorMessage message={s.error} />;
-    if (s.loading) return <p className="text-muted-foreground">Loading repository…</p>;
-    if (!s.plans) return s.status?.found && <p className="text-muted-foreground">Open a clone of a repository to see its plans.</p>;
-    if (s.tab === "inbox" && s.inbox) {
-      return <Inbox inbox={s.inbox} onOpen={openPlan} firstmate={{ exchanges: s.exchanges, ...app.firstmate }} decide={{ submitted: s.submitted, ...app.decide }} />;
+  function page() {
+    if (s.loading && !s.plans) {
+      return (
+        <p role="status" className="m-auto text-muted-foreground">
+          Loading repository…
+        </p>
+      );
     }
-    if (s.tab === "conversation") return <Conversation turns={s.conversation} />;
-    return <PlanList plans={s.plans} onOpen={openPlan} />;
-  }
-
-  return (
-    <>
-      <UpdateBar update={s.update} onInstall={app.installUpdate} onRestart={app.restartToUpdate} />
-      <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-          {s.current ? (
+    if (!s.plans) {
+      return (
+        <Start title="This repository did not open" action={open}>
+          <ErrorMessage message={s.error} className="text-sm" />
+          <p className="mt-3">Open a folder that is a clone of a repository with BeforeCode.</p>
+        </Start>
+      );
+    }
+    return (
+      <>
+        {s.error && <ErrorMessage message={s.error} className="m-3 mb-0" />}
+        {s.current ? (
+          <div className="min-h-0 flex-1">
             <PlanView
               key={s.current.short_id}
               plan={s.current}
               onBack={() => void app.back()}
-              backLabel={s.tab === "inbox" ? "Inbox" : "Plans"}
               openURL={app.openURL}
               onSend={app.send}
               onReply={app.reply}
-              syncStatus={syncStatus}
-              onRefresh={() => app.refresh()}
               claude={{ turn: s.turn, ...app.claude }}
               onAskClaude={app.askClaude}
               onApprove={app.approve}
               onSubmit={app.submit}
+              work={s.work?.plans.find((p) => p.short_id === s.current?.short_id)}
+              now={s.now}
+              notes={Object.fromEntries((s.inbox?.work.paused ?? []).filter((p) => p.short_id === s.current?.short_id).map((p) => [p.task.id, p.note]))}
+              onCopy={app.copyText}
             />
-          ) : (
-            <>
-              <header className="flex items-center gap-4 border-b bg-card px-5 py-2.5">
-                <h1 className="text-base font-bold">BeforeCode</h1>
-                <BfcVersion status={s.status} />
-                {s.repository && (
-                  <nav className="flex gap-1" aria-label="Repository views">
-                    {tabs.map(({ id, title }) => (
-                      <Button
-                        key={id}
-                        variant="ghost"
-                        className={cn("rounded-none border-b-2 border-transparent", s.tab === id && "border-primary text-primary")}
-                        aria-current={s.tab === id ? "page" : undefined}
-                        onClick={() => void app.show(id)}
-                      >
-                        {title}
-                      </Button>
-                    ))}
-                  </nav>
-                )}
-                <span className="flex-1" />
-                {s.repository && (
-                  <>
-                    <span className="text-muted-foreground" role="status">
-                      {syncStatus}
-                    </span>
-                    <Button aria-label="Sync now" onClick={() => app.refresh()}>
-                      ⟳
-                    </Button>
-                  </>
-                )}
-                <Button variant="default" disabled={!s.status?.found} onClick={() => void app.choose()}>
-                  Open repository…
-                </Button>
-              </header>
-              <main className="px-5 py-4">
-                {s.repository && <p className="mono mb-3 text-muted-foreground">{s.repository}</p>}
-                {main()}
-              </main>
-            </>
-          )}
-        </div>
-        {s.repository && (
-          <TasksPane
-            work={s.work}
-            error={s.openError || s.workError}
-            now={s.now}
-            open={narrow(s) ? s.paneOver : s.paneOpen}
-            over={narrow(s)}
+          </div>
+        ) : (
+          <Talk
+            items={items}
+            cards={cards}
+            plans={s.plans.length > 0}
+            error={s.logError}
             onOpen={openPlan}
-            onShow={() => app.showPane(true)}
-            onHide={() => app.showPane(false)}
-            onCopy={app.copyText}
+            onAnswer={app.decide.answer}
+            onSkip={app.decide.skip}
+            onPullRequest={app.openPullRequest}
+            onDone={() => box.current?.focus()}
           />
         )}
-      </div>
-    </>
+        <MessageBox
+          box={box}
+          working={working(s.exchanges)}
+          waiting={s.exchanges.filter((x) => x.status === "queued").length}
+          onSend={app.talk}
+          onStop={app.stopFirstmate}
+          first={!s.current && !items.length && !cards.count}
+        />
+      </>
+    );
+  }
+
+  if (!s.repository) {
+    return (
+      <main className="flex min-h-0 flex-1 flex-col">
+        {s.status?.found === false ? (
+          <Start title="bfc is missing">
+            <BfcVersion status={s.status} />
+          </Start>
+        ) : (
+          s.ready && (
+            <Start title="Open a repository to begin" action={open}>
+              <p>BeforeCode keeps its plans inside the repository. Open a folder that is a clone of one.</p>
+              {s.error && <ErrorMessage message={s.error} className="mt-3 text-sm" />}
+            </Start>
+          )
+        )}
+        <div className="mx-auto w-full max-w-sm">{update}</div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <Sidebar
+        groups={groups}
+        plans={s.plans ?? []}
+        cards={cards.count}
+        current={s.current?.short_id ?? ""}
+        error={s.workError}
+        onHome={() => void app.back()}
+        onOpen={openPlan}
+        top={<RepositoryMenu repository={s.repository} repositories={s.repositories} status={s.status} alone={s.inbox?.work.alone ?? false} lastSync={s.lastSync} now={s.now} onReopen={app.reopen} onChoose={app.choose} onSync={app.refresh} />}
+        bottom={update}
+      />
+      <main className="flex min-w-0 flex-1 flex-col">{page()}</main>
+    </div>
   );
 }

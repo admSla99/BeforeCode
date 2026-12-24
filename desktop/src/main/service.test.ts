@@ -94,24 +94,33 @@ describe("the settings", () => {
     expect(await restarted.LastRepository()).toBe("C:/work/shop");
   });
 
-  it("keep the choice of the Tasks pane beside the repository", async () => {
-    const settings = join(tempDir(), "BeforeCode", "settings.json");
-    expect(await start(settings, "").TasksPaneOpen()).toBe(true);
-    await start(settings, "").SetTasksPaneOpen(false);
-    expect(await start(settings, "").TasksPaneOpen()).toBe(false);
-    await start(settings, "C:/work/shop").ChooseRepository();
-    expect(await start(settings, "").TasksPaneOpen()).toBe(false);
-    await start(settings, "").SetTasksPaneOpen(true);
-    expect(await start(settings, "").TasksPaneOpen()).toBe(true);
-    expect(await start(settings, "").LastRepository()).toBe("C:/work/shop");
-  });
-
   it("reads what the old app wrote", async () => {
     const dir = tempDir();
     write(dir, { "settings.json": '{\n  "repository": "C:\\\\work\\\\shop",\n  "tasks_pane_hidden": true\n}' });
     const s = start(join(dir, "settings.json"), "");
     expect(await s.LastRepository()).toBe("C:\\work\\shop");
-    expect(await s.TasksPaneOpen()).toBe(false);
+  });
+
+  // Plan bfc-5gmf AC-8: the last 5 repositories, newest first.
+  it("keep the last 5 repositories, each once", async () => {
+    const settings = join(tempDir(), "BeforeCode", "settings.json");
+    const s = start(settings, "");
+    expect(await s.Repositories()).toEqual([]);
+    for (const dir of ["a", "b", "c", "a", "d", "e", "f"]) await s.RememberRepository(dir);
+    expect(await s.RememberRepository("c")).toEqual(["c", "f", "e", "d", "a"]);
+    expect(await start(settings, "").Repositories()).toEqual(["c", "f", "e", "d", "a"]);
+    expect(await start(settings, "").LastRepository()).toBe("c");
+  });
+
+  it("take the repository of an app before the list, and skip a broken list", async () => {
+    const dir = tempDir();
+    write(dir, { "settings.json": '{"repository": "C:/work/shop", "tasks_pane_hidden": true}' });
+    const s = start(join(dir, "settings.json"), "");
+    expect(await s.Repositories()).toEqual(["C:/work/shop"]);
+    expect(await s.RememberRepository("C:/work/web")).toEqual(["C:/work/web", "C:/work/shop"]);
+    write(dir, { "settings.json": '{"repository": "C:/work/shop", "repositories": ["a", 1]}' });
+    expect(await s.LastRepository()).toBe("C:/work/shop");
+    expect(await s.Repositories()).toEqual(["C:/work/shop"]);
   });
 
   it("are empty when the file is broken", async () => {

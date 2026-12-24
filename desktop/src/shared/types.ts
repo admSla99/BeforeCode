@@ -124,6 +124,8 @@ export interface InboxData {
   /** The drafts that wait only for the developer to submit them (#265). */
   submits: InboxSubmit[];
   merges: InboxMerge[];
+  /** The Paused Tasks that wait on a person (#235). */
+  blocked: InboxPlan[];
   questions: InboxQuestion[];
   work: InboxWork;
 }
@@ -200,7 +202,7 @@ export interface InboxWork {
   alone: boolean;
 }
 
-/** Work is what bfc work --json says of all plans, for the Tasks pane. */
+/** Work is what bfc work --json says of all plans. */
 export interface Work {
   repository: string;
   /**
@@ -312,6 +314,8 @@ export interface TurnEvent {
  */
 export interface FirstmateEvent {
   id: number;
+  /** When the run began, before the turn that bfc logs for it; of a queued message, when it came. */
+  at: string;
   repository: string;
   kind: "queued" | "started" | "answered" | "failed" | "stopped" | "idle";
   wake: boolean;

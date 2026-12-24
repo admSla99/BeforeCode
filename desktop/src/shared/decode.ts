@@ -128,6 +128,7 @@ export const inbox = object<InboxData>({
   reviews: list(object<InboxPlan>(inboxPlan)),
   submits: list(object<InboxSubmit>({ ...inboxPlan, approve: flag })),
   merges: list(object<InboxMerge>({ ...inboxPlan, pr: number })),
+  blocked: list(object<InboxPlan>(inboxPlan)),
   questions: list(
     object<InboxQuestion>({
       ...inboxPlan,

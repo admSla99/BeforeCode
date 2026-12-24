@@ -9,7 +9,7 @@ This repository is developed through Infinitary tasks; the edit hook is for peop
 Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
 
 - Go with Bubble Tea; one static binary named `bfc` (`docs/design.md` §2).
-- The Desktop app is Electron with React in `desktop/` (ADR 0052, 0053).
+- The Desktop app is Electron with React in `desktop/` (ADR 0052, 0053), start screen the conversation (0054).
 - Plans are stored in the hidden git ref `refs/beforecode/plans`; no Dolt, no server; SQLite is a disposable cache (ADR 0001, 0005).
 - Only `.beforecode/config.yaml`, `.beforecode/skills/`, `.beforecode/templates/` and the files `bfc setup <harness>` writes live on normal branches (ADR 0010).
 - Git runs through the system `git` binary as a subprocess, never a Go git library (`docs/design.md` §5).
@@ -61,7 +61,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
 | The package layout or a new package | `docs/design.md` §6 |
-| The Desktop app | `desktop/README.md`, `docs/adr/0027-desktop-review-app.md`, `docs/adr/0044-the-first-mate.md` |
+| The Desktop app | `desktop/README.md`, `docs/adr/0027-desktop-review-app.md`, `docs/adr/0044-the-first-mate.md`, `docs/adr/0054-the-conversation-is-the-start-screen.md` |
 | Contribution workflow | `CONTRIBUTING.md` |
 | Issues, triage labels or domain docs | `docs/agents/` |
 

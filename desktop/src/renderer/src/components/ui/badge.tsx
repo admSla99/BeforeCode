@@ -1,21 +1,19 @@
-// Badge of shadcn/ui (new-york, https://ui.shadcn.com, MIT), with the colors
-// of the states of this app.
+// Badge of shadcn/ui (new-york, https://ui.shadcn.com, MIT), with the
+// variants of this app.
 import type * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const badgeVariants = cva("inline-flex w-fit shrink-0 items-center rounded-full border px-2 text-xs whitespace-nowrap", {
+const badgeVariants = cva("inline-flex w-fit shrink-0 items-center rounded-md px-1.5 py-px text-xs whitespace-nowrap", {
   variants: {
     variant: {
-      default: "border-primary bg-primary font-semibold text-primary-foreground",
-      outline: "text-foreground",
-      primary: "border-primary text-primary",
-      success: "border-success text-success",
-      warning: "border-warning text-warning",
-      muted: "text-muted-foreground",
+      default: "bg-muted text-foreground",
+      // What waits for the developer or failed, and nothing else.
+      warning: "bg-warning-background font-semibold text-warning",
+      muted: "bg-muted text-muted-foreground",
     },
   },
-  defaultVariants: { variant: "outline" },
+  defaultVariants: { variant: "default" },
 });
 
 function Badge({ className, variant, ...props }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {

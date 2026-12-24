@@ -7,6 +7,7 @@ const closing = "the app is closing; the First mate takes no more messages";
 
 interface Job {
   id: number;
+  at: string;
   dir: string;
   message: string;
   wake: boolean;
@@ -59,7 +60,7 @@ export class Firstmate {
 
   private enqueue(dir: string, message: string, wake: boolean): number {
     if (this.closed) throw new Error(closing);
-    const job = { id: ++this.lastID, dir, message, wake };
+    const job = { id: ++this.lastID, at: new Date().toISOString(), dir, message, wake };
     this.queue.push(job);
     // The developer's message shows at once; a wake shows nothing until it
     // has something to say.
@@ -69,7 +70,7 @@ export class Firstmate {
   }
 
   private report(job: Job, event: Partial<FirstmateEvent> & Pick<FirstmateEvent, "kind">): void {
-    this.emit("firstmate", { id: job.id, repository: job.dir, wake: job.wake, message: job.message, reply: "", error: "", ...event });
+    this.emit("firstmate", { id: job.id, at: job.at, repository: job.dir, wake: job.wake, message: job.message, reply: "", error: "", ...event });
   }
 
   /** drain runs the queue until it is empty. */
@@ -88,6 +89,7 @@ export class Firstmate {
   }
 
   private async run(job: Job, signal: AbortSignal, name: (turn: string) => void): Promise<void> {
+    job.at = new Date().toISOString();
     // shown says that "started" went out.
     let shown = false;
     const start = () => {

@@ -1,43 +1,12 @@
-import type { Person, Work, WorkPlan, WorkStep, WorkTask } from "@shared/types";
+import type { Person, WorkPlan, WorkStep, WorkTask } from "@shared/types";
 
-// The rules of the Tasks pane: which group a plan is in and the words it is
-// told in. bfc decides the Plan phase; nothing here works it out again.
-
-export type Group = "you" | "working" | "queued" | "others" | "backlog" | "done";
-
-/** The groups in the order the pane shows them. */
-export const groups: { id: Group; title: string; folded: boolean }[] = [
-  { id: "you", title: "Waits for you", folded: false },
-  { id: "working", title: "Working", folded: false },
-  { id: "queued", title: "Queued", folded: false },
-  { id: "others", title: "Waits for others", folded: false },
-  { id: "backlog", title: "Backlog", folded: true },
-  { id: "done", title: "Done · 7 days", folded: true },
-];
+// The words for what goes on with a plan, its Tasks and the steps after them.
+// bfc decides the Plan phase; nothing here works it out again.
 
 const same = (a: Person, b: Person) => a.email.toLowerCase() === b.email.toLowerCase();
 
-/** groupOf is the one rule for the group of a plan. */
-export function groupOf(plan: WorkPlan, viewer: Person): Group {
-  if (plan.state === "done") return "done";
-  const phase = plan.phase;
-  if (!phase) return "backlog";
-  if (phase.name === "working" || phase.name === "reviewing") return "working";
-  if (phase.name === "queued") return "queued";
-  // Nobody has started it; one in progress that is ready has stalled.
-  if (phase.name === "ready" && plan.state === "approved") return "backlog";
-  return (phase.waits_on ?? []).some((p) => same(p, viewer)) ? "you" : "others";
-}
-
-/** plansOf are the plans of a group in bfc's order. */
-export function plansOf(work: Work | null, group: Group): WorkPlan[] {
-  return (work?.plans ?? []).filter((p) => groupOf(p, work!.viewer) === group);
-}
-
-/** stateWords says the state of a plan that nobody works on yet. */
-export function stateWords(plan: WorkPlan): string {
-  return { draft: "Draft", "in-review": "In review", approved: "Approved, not started" }[plan.state] ?? plan.state;
-}
+/** waitsOn says whether the plan waits for this person, as bfc decided. */
+export const waitsOn = (plan: Pick<WorkPlan, "phase">, person: Person): boolean => !!plan.phase?.waits_on.some((p) => same(p, person));
 
 const nameOf = (p: Person, viewer: Person) => (same(p, viewer) ? "you" : p.name || p.email);
 

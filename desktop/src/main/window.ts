@@ -35,6 +35,7 @@ export function createWindow(): BrowserWindow {
     title: "BeforeCode",
     width: 1100,
     height: 720,
+    minWidth: 900,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),

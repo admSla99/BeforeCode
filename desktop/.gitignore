@@ -4,3 +4,4 @@ release/
 build/bfc/
 test-results/
 playwright-report/
+.vitest/

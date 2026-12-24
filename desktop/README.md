@@ -1,14 +1,34 @@
 # BeforeCode Desktop app
 
-The Desktop app reviews plans of a BeforeCode repository (ADR 0027). It opens a clone on the Inbox, with Ready for you, Your work (Done, Now and Next), Ready for an agent and Paused, and a Working alone footer when appropriate. Every item comes from `bfc inbox --json`; clicking it or pressing Enter opens its plan. The Inbox offers no claim or acknowledge. The Inbox and Plans tabs switch to the existing plan list and back; a plan returns to the tab it opened from. Both lists reload after a sync that brings changes and after the app writes.
+In the Desktop app the developer talks to the First mate and decides what waits on them, and a reviewer reviews plans (ADR 0027, 0044, 0054). It reaches plans only by running `bfc … --json`.
 
-It lists plans, shows a plan's Intent and Plan document with an outline, its Discussion (comments, replies, Questions), asks Claude Code about a part of the plan, lets the author submit a draft for review, and approves a plan with an optional note: submit and approve are the only Gates it offers (ADR 0033); withdraw, close and done stay in the TUI and the CLI. It syncs the plans ref with `bfc sync` every 15 s while the window is focused. It reaches plans only by running `bfc … --json` (ADR 0027).
+**The list of plans** is at the left, each plan once, under the first group that fits:
 
-The Inbox starts with one text box for the First mate (ADR 0044, #264). Enter sends the text with `bfc firstmate -m … --json`; the developer's message shows at once and the reply (the final `reply` event) under it when the turn ends. While it works only a working mark shows, with a Stop button, never its text or tool calls. The Inbox keeps the latest exchange only; the Conversation tab lists `bfc firstmate log --json`, with what the First mate did in a fold. Every call of `bfc firstmate` goes through one queue in the app, one at a time, in order, because `bfc` refuses a second turn in a clone: a message sent during a turn waits and goes next, and Stop ends the running turn only. The app runs `bfc firstmate wake --json` through the same queue when a repository opens, after each sync that brings changes and after its own writes (a reply, a skip, Submit, Approve); at most one wake waits at a time, and `{"woke": false}` shows nothing. A turn has no time limit. Closing the window interrupts a running turn and drops the messages still waiting (they are not in the log); a runner the First mate started keeps going (ADR 0037). What waits on the developer, a Question, a draft to submit or a plan to approve, is an Inbox item, decided there (#265). A Question addressed to the developer shows its options as choices, the recommended one marked and none picked; one click records the option with `bfc reply --verbatim`, and a field takes an answer of their own. Skip (`bfc reply --skip`) shows only on a Grill Question. A draft whose Grill is finished and whose `plan.md` is valid (`submits` of `bfc inbox --json`) shows Submit, or under Self-approval one Approve, which submits it too (`approve` in `submits`, ADR 0049); a draft submitted from its item offers Approve next. One click, with no note. The plan view shows an Approval that an agent carried out with the words that asked for it. Submit and Approve run `bfc submit` and `bfc approve` from the app when the developer presses them; the First mate never does.
+| Group | When |
+| --- | --- |
+| Done | it is `done`, for 7 days |
+| Waits for you | `bfc inbox --json` has a Question, Finding, review, submit, merge or Blocked Task of it, or its Plan phase waits on you |
+| Working | a session works on it, its Change review runs, or the runner takes it up next ("Queued") |
+| Waits for others | its Plan phase waits on somebody else, or it is in review |
+| Drafts | it is a draft that waits for nothing of yours |
 
-The **Tasks pane** at the right edge shows the work of all plans beside every view, also beside an open plan (#294). It reads `bfc work --json`, which decides the Plan phase of each plan: what goes on, whom it waits for and which command takes it on. The groups, empty ones left out, are Waits for you, Working (a session works on a Task, the Change review runs or the pull request is being opened), Queued (the runner takes it up next), Waits for others, Backlog (drafts, plans in review and approved plans nobody has started) and Done of the last 7 days; Backlog and Done are folded at the start. A plan shows its completed Tasks of all, the phase's message and its command with Copy; its Tasks, and the Change review and pull request under them, are unfolded in Working, and a click on the count folds or unfolds them. A click on a plan opens it. The pane runs no command that writes to a plan or starts a run. Hide leaves a narrow rail with the number of plans that wait for you and of those worked on, and a click on it opens the pane; the choice is kept in `settings.json`. In a window narrower than 1400 pixels with a plan open, the pane starts as the rail, opens over the content and closes with Escape, and the kept choice stays. A failure, such as a `bfc` too old for `bfc work`, shows in the pane only.
+A row has the title and at most one word: the number of open Questions to you, the completed Tasks of all, or "Queued". "First mate" above them has the number of cards in the conversation. **Find a plan** finds every plan that is not closed by a part of its title or Short ID: Enter opens the first, Escape ends the search. Without `bfc work` (an old `bfc`) the list says so and groups the plans of `bfc list` as well as it can.
 
-The pane follows the clone without a click. While the window is focused and a repository is open, a loop beside the sync loop runs `bfc work --json --local` every 5 seconds, which reads only the clone and starts no `gh`. When the answer differs from the last one, a claim, a Handoff or the end of a run for example, the app runs `bfc work --json` and sends the result to the window as the `work` event. It also runs the full command when the repository opens, after a sync that brings changes, after the app's own writes, and once a minute while a plan waits for its merge, because a merge on GitHub changes nothing in the clone. The loop runs while the pane is hidden too: the rail shows numbers.
+**The conversation** is the start screen: the turns of `bfc firstmate log --json`, each with its time and what the First mate did in a fold, then the messages that run or wait, then a card for each thing that is decided there. It opens at its end with the last 50 turns; a click shows earlier ones. The cards:
+
+- A Question addressed to you, the oldest first: one click on an option records it with `bfc reply --verbatim`, the recommended one is marked and none picked, and a field takes an answer of your own, word for word. Skip (`bfc reply --skip`) shows on a Grill Question only. A refusal of `bfc` stays on the card with what you typed. The others are one click away.
+- A pull request that waits for your merge opens on GitHub; the address comes from the remote `origin`.
+- A Finding of a plan check leads to its plan. It is accepted in the TUI (`K`).
+
+**The text box** to the First mate is at the bottom of every page. Enter sends the text with `bfc firstmate -m … --json`, exactly as typed, because `bfc` keeps it as your words (ADR 0049); Shift+Enter breaks the line. The message shows at once in the conversation and the reply when the turn ends. While a turn runs, a line says so and Stop takes the place of Send. Every call of `bfc firstmate` goes through one queue in the app, one at a time, in order, because `bfc` refuses a second turn in a clone: a message sent during a turn waits and goes next, and Stop ends the running turn only. The app runs `bfc firstmate wake --json` through the same queue when a repository opens, after each sync that brings changes and after its own writes (a reply, an answer, a skip, Submit, Approve); at most one wake waits at a time, and `{"woke": false}` shows nothing. A turn has no time limit.
+
+**The page of a plan** shows its state, author, approvals, labels and Short ID to copy; the Plan phase in one line with its command and Copy; its Tasks, the Change review and the pull request with their state, holder and since when, and what the last Handoff of a Paused Task says; the Plan document or the Intent with an outline; and the Discussion (comments, replies, Questions). Claude Code answers a question about a part of the plan or the selected text; in the document Shift and the arrow keys select, and Enter asks. Submit and approve, with an optional note, are the only Gates the app offers (ADR 0033); under Self-approval Approve submits your draft too. Withdraw, close and done stay in the TUI and the CLI, and the app offers no claim and no acknowledge.
+
+**The menu under the repository's name** opens one of the last 5 repositories or another folder, and has the version of `bfc`, the last sync with Sync now, and "Working alone" when nobody else has an active plan. When a sync fails, "Not synced" shows beside the name, with the reason in the menu; reading, answering and commenting go on. The offer of an update of the app is under the list.
+
+The app syncs the plans ref with `bfc sync` every 15 s while the window is focused, and follows the clone without a click: a loop beside the sync loop runs `bfc work --json --local` every 5 seconds, which reads only the clone and starts no `gh`. When the answer differs from the last one, a claim, a Handoff or the end of a run for example, the app runs `bfc work --json` and sends the result to the window as the `work` event. It also runs the full command when the repository opens, after a sync that brings changes, after the app's own writes, and once a minute while a plan waits for its merge, because a merge on GitHub changes nothing in the clone.
+
+**The look** (#330) is ink, greys and hairlines, in light and dark after the system. One color, `--warning` in `style.css`, means that something waits for the developer or failed, always with words. A view names the tokens of `style.css` and no color of its own; `look.test.ts` checks that and a contrast of 4.5:1. With reduced motion nothing moves. The window works from 900 pixels of width.
 
 It is an Electron app with React and TypeScript (ADR 0052), an npm package in this directory. The `bfc` binary does not depend on it.
 
@@ -83,9 +103,9 @@ The tests use a fake `bfc` in Node.js (`test/fakebfc.mjs`). `src/main/clones.tes
 ## Layout
 
 - `src/shared`: `types.ts` and `api.ts` have the calls and events between the window and the main process; `update.ts` has those of the update (`window.updates`). `decode.ts` turns what `bfc` prints into these types and fills the fields that an older `bfc` does not print.
-- `src/main`: the main process. `bfc.ts` runs, streams and stops `bfc`; every call to `bfc` goes through it. `update.ts` updates an installed app with `electron-updater` on Windows and Linux: it checks at the start and every 4 hours and downloads only on a click. From the source there is no update. `service.ts` has the calls and the sync loop, `work.ts` the work for the Tasks pane, `firstmate.ts` the queue of `bfc firstmate` calls, `turns.ts` the turns of Claude on Questions. `ipc.ts` checks who calls and with what. `window.ts` and `assets.ts` hold the rules of the window.
+- `src/main`: the main process. `bfc.ts` runs, streams and stops `bfc`; every call to `bfc` goes through it. `update.ts` updates an installed app with `electron-updater` on Windows and Linux: it checks at the start and every 4 hours and downloads only on a click. From the source there is no update. `service.ts` has the calls and the sync loop, `work.ts` the work of all plans, `remote.ts` the address of the repository on GitHub, `firstmate.ts` the queue of `bfc firstmate` calls, `turns.ts` the turns of Claude on Questions. `ipc.ts` checks who calls and with what. `window.ts` and `assets.ts` hold the rules of the window.
 - `src/preload`: gives the window the typed calls and events, and nothing else.
-- `src/renderer/src`: the window. `lib/app.ts` has its state and what changes it, `views/` the React views, `components/ui` the components of shadcn/ui (add one with `npx shadcn add`, then import `cn` from `@/lib/utils`).
+- `src/renderer/src`: the window. `lib/app.ts` has its state and what changes it, `lib/plans.ts` the groups and the search of the list, `lib/conversation.ts` the conversation, `views/` the React views, `components/ui` the components of shadcn/ui (add one with `npx shadcn add`, then import `cn` from `@/lib/utils`).
 
 ## Rules of the window
 
@@ -97,7 +117,7 @@ An error of a call is a value (`{ok: false, error}`), because Electron puts its 
 
 In the user config directory (`%AppData%`, `~/Library/Application Support`, `$XDG_CONFIG_HOME` or `~/.config`):
 
-- `BeforeCode/settings.json`: the repository chosen last and whether the Tasks pane is hidden.
+- `BeforeCode/settings.json`: the repository opened last and the last 5.
 - `BeforeCode/chromium/`: what Chromium keeps for itself.
 - `BeforeCode/old-app-offered`: written when the app has offered to remove the old Desktop app.
 - `bfc/desktop.json`: every `bfc` a Desktop app has used, for `bfc doctor`.
@@ -110,37 +130,35 @@ Closing the window ends the app on every system. It stops a running turn of Clau
 
 For Windows and Linux, on a clone with a remote, a draft of yours and a plan of someone else in review. Write the result as a comment on the pull request.
 
-Start and settings
+Start and repositories
 
-- [ ] Choose a repository, hide the Tasks pane and close the app. Start it again: it opens that repository with the pane hidden.
-- [ ] The header shows the version of `bfc`. Without a `bfc` on `PATH` it says where it looked and links the README.
+- [ ] Without a repository, and without a `bfc` on `PATH`, the window says what to do and offers that one action.
 - [ ] **Open repository…** opens the folder dialog of the system. Cancel changes nothing; a folder that is no clone shows `bfc`'s text without "Error:".
+- [ ] Close the app and start it again: it opens the last repository. The menu under its name opens another of the last 5 with one click. Rename the folder of one: its row says that it is gone, and the open one stays.
 - [ ] On Windows no console window flashes, not at the start and not while the app syncs for a minute.
 
-Inbox and First mate
+The list and the conversation
 
-- [ ] The Inbox shows the same items as the TUI.
-- [ ] A message to the First mate shows at once, then "First mate is working…", then the reply. Shift+Enter breaks the line.
+- [ ] Each plan is in one group, and what the TUI's Inbox has under "Ready for you" is a card or a plan under "Waits for you".
+- [ ] The search finds a plan done long ago by a part of its title and by its Short ID, with the keyboard alone.
+- [ ] A message to the First mate shows at once, then "First mate is working…", then the reply, with what it did in a fold. Shift+Enter breaks the line. From a plan's page it leads to the conversation.
 - [ ] A second message sent during a turn waits and goes next. **Stop** ends the running turn only.
-- [ ] The Conversation tab lists the turns, with what the First mate did in a fold.
 - [ ] A Question with options is answered with one click, a Grill Question can be skipped, and the next Grill round starts by itself.
+- [ ] The card of a pull request to merge opens it in the browser.
 
 Plan
 
-- [ ] A plan opens with a click and with Enter, and Back returns to the tab it came from.
+- [ ] A plan opens with a click and with Enter, and "First mate" or the arrow leads back to the conversation.
+- [ ] The Plan phase and the Tasks follow a claim made in a terminal within 10 seconds, and Copy puts the command on the clipboard.
 - [ ] The outline follows the scrolling and scrolls on a click. Plan document and Intent switch.
 - [ ] A link in the plan opens in the system browser.
 - [ ] "Comment on this" on a heading or criterion, a reply and an "Ask" to a colleague show in the TUI, and in the colleague's clone after a sync.
 - [ ] Select text in the document, press **Ask Claude** and ask: the lines stream, Stop stops, and the reply shows in the Thread.
 - [ ] Submit your draft and approve the other plan with a note. A refusal shows `bfc`'s text in the box.
 
-Tasks pane
-
-- [ ] It shows the groups of `bfc work`, follows a claim made in a terminal within 10 seconds, and Copy puts the command on the clipboard.
-- [ ] In a window narrower than 1400 pixels with a plan open it is a rail, opens over the plan and closes with Escape.
-
 Closing and looks
 
 - [ ] Let the First mate start a runner, send another message and close the window during the turn. `bfc run status` still shows the runner, and `bfc firstmate log` has no turn for a message that waited.
-- [ ] Turn the network off: the sync fails with its reason, and reading and commenting still work. Turned on again, the next sync sends the comment.
-- [ ] Light and dark follow the system, and nothing is cut off at 100 % and 150 % scaling.
+- [ ] Turn the network off: "Not synced" shows beside the name, the menu has the reason, and reading, answering and commenting still work. Turned on again, the next sync sends the comment.
+- [ ] Light and dark follow the system, and nothing is cut off at 100 % and 150 % scaling and in a window 900 pixels wide.
+- [ ] Every action works with the keyboard alone, with a visible focus. With reduced motion set in the system nothing moves.

@@ -14,6 +14,34 @@ const wait = (sent: Sent, kind: string, id: number) => waitFor(() => sent.firstm
 const wakes = (repo: string) => calls(repo).filter((c) => c === "firstmate|wake|--json").length;
 const settled = () => new Promise((r) => setTimeout(r, 250));
 
+// Plan bfc-5gmf AC-5: the window finds the turn of a wake in the log by this time.
+it("says when the run of a wake began, not when the window hears of it", async () => {
+  const repo = tempDir();
+  write(repo, { "firstmate.json": '{"kind":"reply","text":"News."}\n', "firstmate.hang": "" });
+  const sent = new Sent();
+  const queue = new Firstmate(fakeBfc(), sent.emit, 400);
+  queue.wake(repo);
+  await wait(sent, "started", 1);
+  expect(Date.now() - Date.parse(sent.firstmate[0].at)).toBeGreaterThanOrEqual(390);
+  remove(repo, "firstmate.hang");
+  expect((await wait(sent, "answered", 1)).at).toBe(sent.firstmate[0].at);
+});
+
+it("says when the run of a message began, not when it came", async () => {
+  const repo = tempDir();
+  write(repo, { "firstmate.echo": "", "firstmate.hang": "" });
+  const { service, sent } = newService();
+  await service.SendToFirstmate(repo, "yes");
+  await service.SendToFirstmate(repo, "yes");
+  await wait(sent, "started", 1);
+  await settled();
+  remove(repo, "firstmate.hang");
+  const [ended, began] = [await wait(sent, "answered", 1), await wait(sent, "started", 2)];
+  const came = sent.firstmate.find((e) => e.kind === "queued" && e.id === 2)!;
+  expect(Date.parse(began.at)).toBeGreaterThan(Date.parse(came.at) + 200);
+  expect(Date.parse(began.at)).toBeGreaterThan(Date.parse(ended.at));
+});
+
 describe("messages", () => {
   it("run one at a time in the order sent", async () => {
     const repo = tempDir();
@@ -25,7 +53,7 @@ describe("messages", () => {
     await service.SendToFirstmate(repo, "third");
     expect(summary(sent)).toBe("queued:1 started:1 queued:2 queued:3");
     expect(lines(repo, "firstmate.trace")).toHaveLength(1);
-    expect(sent.firstmate[2]).toEqual({ id: 2, repository: repo, kind: "queued", wake: false, message: "second", reply: "", error: "" });
+    expect(sent.firstmate[2]).toEqual({ id: 2, at: expect.any(String), repository: repo, kind: "queued", wake: false, message: "second", reply: "", error: "" });
 
     remove(repo, "firstmate.hang");
     await wait(sent, "answered", 3);

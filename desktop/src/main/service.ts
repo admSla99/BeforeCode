@@ -8,12 +8,16 @@ import { NotFoundError, type Bfc } from "./bfc";
 import type { Emit } from "./emit";
 import { Firstmate, firstLine } from "./firstmate";
 import { every, Lock } from "./loop";
+import { repositoryURL } from "./remote";
 import { changeSettings, readSettings } from "./settings";
 import { Turns } from "./turns";
 import { WorkReader } from "./work";
 
 /** Where the README says how to install bfc. */
 export const installURL = "https://github.com/admSla99/BeforeCode#getting-started";
+
+/** How many repositories the menu offers. */
+const keptRepositories = 5;
 
 /** The intervals of the app, in ms. */
 export const timing = {
@@ -86,12 +90,15 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     return repository;
   }
 
-  async TasksPaneOpen(): Promise<boolean> {
-    return !readSettings(this.options.settings).tasks_pane_hidden;
+  async Repositories(): Promise<string[]> {
+    return readSettings(this.options.settings).repositories;
   }
 
-  async SetTasksPaneOpen(open: boolean): Promise<void> {
-    changeSettings(this.options.settings, { tasks_pane_hidden: !open });
+  /** RememberRepository is called for a repository that did open, so that the list has no other folder. */
+  async RememberRepository(dir: string): Promise<string[]> {
+    const repositories = [dir, ...(await this.Repositories()).filter((other) => other !== dir)].slice(0, keptRepositories);
+    changeSettings(this.options.settings, { repository: dir, repositories });
+    return repositories;
   }
 
   /**
@@ -271,6 +278,10 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   /** FirstmateLog is the conversation of the clone in dir, oldest turn first. */
   FirstmateLog(dir: string): Promise<FirstmateTurn[]> {
     return this.bfc.json(dir, ["firstmate", "log", "--json"], decode.firstmateLog);
+  }
+
+  RepositoryURL(dir: string): Promise<string> {
+    return repositoryURL(dir);
   }
 
   /** RunningTurns names the turns that a restart would end; a runner goes on. */

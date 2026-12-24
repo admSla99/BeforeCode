@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import * as decode from "@shared/decode";
 import { act, fireEvent, render, screen } from "../../../test/render";
+import { cardsOf, conversation } from "./lib/conversation";
+import { planGroups } from "./lib/plans";
 import { ApproveBox } from "./views/ApproveBox";
-import { Conversation } from "./views/Conversation";
-import { Inbox } from "./views/Inbox";
-import { PlanList } from "./views/PlanList";
+import { QuestionCard } from "./views/Cards";
 import { PlanView } from "./views/PlanView";
-import { TasksPane } from "./views/TasksPane";
+import { Talk } from "./views/Talk";
 
 // AC-3: an answer of an older bfc without its optional fields goes through the
 // decoder and shows what the old app showed.
@@ -31,25 +31,24 @@ it("shows a plan without actions and without plan.md", () => {
   expect(screen.queryByRole("tab", { name: "Plan document" })).toBeNull();
 });
 
-it("shows an Inbox without submits, options and grill", () => {
-  const decide = { submitted: [], answer: ok, skip: ok, submit: ok, approve: ok };
-  const inbox = decode.inbox({ questions: [{ id: "01Q", short_id: "bfc-1aaa", title: "Pay", body: "Which cards?", author: { email: "ben@example.com" } }], work: { yours: [{ short_id: "bfc-2bbb", title: "Exports" }], paused: [{ task: { id: "T-1" } }] } });
-  render(Inbox, { inbox, onOpen: nothing, decide });
-  expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Ready for you (1)", "Your work (1)", "Ready for an agent (nothing ready)", "Paused (1)"]);
-  expect(screen.getByText("Pay · from ben@example.com")).toBeTruthy();
+it("shows a Question without options and grill, and an empty Inbox", () => {
+  const { questions } = cardsOf(decode.inbox({ questions: [{ id: "01Q", short_id: "bfc-1aaa", title: "Pay", body: "Which cards?", author: { email: "ben@example.com" } }] }));
+  render(QuestionCard, { question: questions[0], onOpen: nothing, onAnswer: ok, onSkip: ok });
+  expect(screen.getByText("· from ben@example.com")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
-  render(Inbox, { inbox: decode.inbox(null), onOpen: nothing });
+  expect(screen.queryByRole("group", { name: "Choices" })).toBeNull();
+  expect(cardsOf(decode.inbox(null)).count).toBe(0);
 });
 
 it("shows work, plans and turns without their lists", () => {
   const work = decode.work({ plans: [{ short_id: "bfc-1aaa", title: "Pay", state: "in-progress", phase: { name: "working", message: "In progress." } }, { short_id: "bfc-2bbb", phase: { name: "merge" } }] });
-  render(TasksPane, { work, open: true, onOpen: nothing, onShow: nothing, onHide: nothing, onCopy: ok });
-  expect(screen.getAllByRole("region").map((s) => s.getAttribute("aria-label"))).toEqual(["Working", "Waits for others"]);
+  expect(planGroups({ work, plans: decode.plans([{ short_id: "bfc-3ccc" }]), inbox: decode.inbox(null) }, new Date()).map((g) => g.title)).toEqual(["Working", "Waits for others"]);
+  render(PlanView, { plan: decode.planDetail({ short_id: "bfc-1aaa" }), work: work.plans[0], onBack: nothing, openURL: nothing });
   expect(screen.getByText("In progress.")).toBeTruthy();
-  render(PlanList, { plans: decode.plans([{ short_id: "bfc-3ccc" }]) });
-  render(Conversation, { turns: decode.firstmateLog([{ message: "hi" }]) });
+  expect(screen.queryByRole("list", { name: "Tasks" })).toBeNull();
+  render(Talk, { items: conversation(decode.firstmateLog([{ message: "hi" }]), []), cards: cardsOf(null), plans: true, onOpen: nothing, onAnswer: ok, onSkip: ok, onPullRequest: ok });
   expect(screen.getByText("hi")).toBeTruthy();
-  expect(screen.queryByText("What it did")).toBeNull();
+  expect(screen.queryByRole("list", { name: "What it did" })).toBeNull();
 });
 
 // What React must keep that Svelte kept by itself: the document stays as it is

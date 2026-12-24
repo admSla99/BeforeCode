@@ -1,62 +1,87 @@
 @import "tailwindcss";
 
-/* The colors of the app under the names of shadcn/ui. Light or dark follows
-   the system, so there is no .dark class. */
+/* The colors of the app under the names of shadcn/ui (#330): ink, greys and
+   hairlines, and one color, --warning, for what waits for the developer or
+   failed. A view names these and no color of its own; look.test.ts checks that
+   and the contrast. Light or dark follows the system, so there is no .dark
+   class. */
 :root {
   color-scheme: light dark;
-  --background: #f6f7f9;
+  --background: #ffffff;
+  --sidebar: #f5f5f7;
   --card: #ffffff;
-  --foreground: #1d2330;
-  --muted: #f6f7f9;
-  --muted-foreground: #5d6677;
-  --border: #dde1e8;
-  --primary: #2f5bd3;
+  --foreground: #1d1d1f;
+  --muted: rgb(0 0 0 / 4.5%);
+  --muted-foreground: #5f5f64;
+  --accent: rgb(0 0 0 / 5%);
+  --border: rgb(0 0 0 / 10%);
+  --primary: #1d1d1f;
   --primary-foreground: #ffffff;
-  --destructive: #9b1c1c;
-  --destructive-background: #fdecec;
-  --success: #1d7a3a;
-  --warning: #8a5a00;
+  --warning: #a84300;
+  --warning-background: #fff4ec;
+  --shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 8px 28px rgb(0 0 0 / 10%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #15181e;
-    --card: #1d2129;
-    --foreground: #e4e7ec;
-    --muted: #15181e;
-    --muted-foreground: #9aa3b2;
-    --border: #2d333e;
-    --primary: #7aa2ff;
-    --primary-foreground: #ffffff;
-    --destructive: #ffb4b4;
-    --destructive-background: #3a1d1f;
+    --background: #1c1c1e;
+    --sidebar: #161618;
+    --card: #262629;
+    --foreground: #f5f5f7;
+    --muted: rgb(255 255 255 / 7%);
+    --muted-foreground: #a9a9b0;
+    --accent: rgb(255 255 255 / 8%);
+    --border: rgb(255 255 255 / 11%);
+    --primary: #f5f5f7;
+    --primary-foreground: #1c1c1e;
+    --warning: #ff9d57;
+    --warning-background: #35261b;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px rgb(0 0 0 / 35%);
   }
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
   --color-border: var(--border);
   --color-input: var(--border);
-  --color-ring: var(--primary);
+  --color-ring: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-accent: color-mix(in srgb, var(--primary) 8%, var(--card));
-  --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-background: var(--destructive-background);
-  --color-success: var(--success);
+  /* What failed has the color of what waits; components of shadcn/ui call it
+     destructive. */
+  --color-destructive: var(--warning);
   --color-warning: var(--warning);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-warning-background: var(--warning-background);
+  --shadow-float: var(--shadow);
+  --font-sans: "Segoe UI Variable Text", "SF Pro Text", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* The sizes of the app: small words, the interface, reading, a heading. */
+  --text-xs: 12px;
+  --text-xs--line-height: 1.4;
+  --text-sm: 13px;
+  --text-sm--line-height: 1.5;
+  --text-base: 14px;
+  --text-base--line-height: 1.55;
+  --text-xl: 22px;
+  --text-xl--line-height: 1.25;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  :focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
   }
   html,
   body,
@@ -66,15 +91,27 @@
   body {
     @apply bg-background text-foreground font-sans text-sm;
   }
-  button:not(:disabled) {
+  button:not(:disabled),
+  summary {
     cursor: pointer;
   }
   a {
-    @apply text-primary underline;
+    @apply underline underline-offset-3;
   }
   #root {
     display: flex;
     flex-direction: column;
+  }
+}
+
+/* With reduced motion everything stands still; each state has its words. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -86,22 +123,22 @@
    classes of its own, and what PlanView adds to it. */
 @layer components {
   .markdown {
-    line-height: 1.55;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
   .markdown :is(h1, h2, h3, h4, h5, h6) {
     margin: 1em 0 0.5em;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
   }
   .markdown h1 {
-    font-size: 1.7em;
+    font-size: 1.5em;
   }
   .markdown h2 {
-    font-size: 1.4em;
+    font-size: 1.2em;
   }
   .markdown h3 {
-    font-size: 1.15em;
+    font-size: 1.05em;
   }
   .markdown :is(p, ul, ol, pre, blockquote, table, hr) {
     margin: 0.75em 0;
@@ -123,8 +160,8 @@
   }
   .markdown pre {
     padding: 10px;
-    border-radius: 6px;
-    background: var(--background);
+    border-radius: 8px;
+    background: var(--muted);
     overflow-x: auto;
     overflow-wrap: normal;
   }
@@ -135,7 +172,7 @@
   }
   .markdown blockquote {
     padding-left: 10px;
-    border-left: 3px solid var(--border);
+    border-left: 2px solid var(--border);
     color: var(--muted-foreground);
   }
   .body.markdown :is(p, ul, ol, pre, blockquote, table) {
@@ -143,41 +180,37 @@
   }
   .markdown li.criterion {
     list-style: none;
-    margin: 6px 0 6px -20px;
-    padding: 6px 10px;
-    border-left: 3px solid var(--primary);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--primary) 7%, transparent);
+    margin: 0 0 0 -2em;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+  }
+  .markdown li.criterion:first-child {
+    border-top: 0;
   }
   .markdown li.criterion p {
     display: inline;
   }
   .markdown .criterion-id {
     margin-right: 8px;
-    font-family: var(--font-mono);
-    font-weight: 700;
-    color: var(--primary);
+    font-weight: 600;
   }
   .markdown .msg-count,
   .markdown .part-action {
     margin-left: 8px;
-    padding: 0 6px;
-    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 7px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 12px;
     font-weight: 400;
     line-height: 1.5;
     vertical-align: middle;
   }
-  .markdown .msg-count {
-    border-radius: 8px;
-    background: var(--primary);
-    color: var(--primary-foreground);
-    font-family: var(--font-mono);
-  }
   .markdown .part-action {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card);
     opacity: 0;
+  }
+  .markdown .part-action:hover {
+    color: var(--foreground);
   }
   .markdown :hover > .part-action,
   .markdown .part-action:focus {

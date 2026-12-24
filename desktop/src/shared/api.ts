@@ -19,8 +19,10 @@ export interface Calls {
   Bfc(): Promise<BfcStatus>;
   LastRepository(): Promise<string>;
   ChooseRepository(): Promise<string>;
-  TasksPaneOpen(): Promise<boolean>;
-  SetTasksPaneOpen(open: boolean): Promise<void>;
+  /** The repositories opened last, the newest first. */
+  Repositories(): Promise<string[]>;
+  /** Puts an opened repository first among them and returns them. */
+  RememberRepository(dir: string): Promise<string[]>;
   OpenRepository(dir: string): Promise<void>;
   SetFocused(focused: boolean): Promise<void>;
   SyncNow(dir: string): Promise<SyncResult>;
@@ -43,6 +45,8 @@ export interface Calls {
   SendToFirstmate(dir: string, message: string): Promise<number>;
   StopFirstmate(): Promise<void>;
   FirstmateLog(dir: string): Promise<FirstmateTurn[]>;
+  /** The page of the repository on GitHub. */
+  RepositoryURL(dir: string): Promise<string>;
   /** Opens a link in the system browser. */
   OpenURL(url: string): Promise<void>;
   /** Puts text on the clipboard. */
@@ -59,8 +63,8 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   Bfc: [],
   LastRepository: [],
   ChooseRepository: [],
-  TasksPaneOpen: [],
-  SetTasksPaneOpen: ["boolean"],
+  Repositories: [],
+  RememberRepository: ["string"],
   OpenRepository: ["string"],
   SetFocused: ["boolean"],
   SyncNow: ["string"],
@@ -83,6 +87,7 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   SendToFirstmate: ["string", "string"],
   StopFirstmate: [],
   FirstmateLog: ["string"],
+  RepositoryURL: ["string"],
   OpenURL: ["string"],
   CopyText: ["string"],
 };
