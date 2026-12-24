@@ -216,17 +216,21 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		if err != nil {
 			return err
 		}
+		if err := d.addWords(short, task, m); err != nil {
+			return err
+		}
 		// A stop that the runner has not followed yet leaves no turn to read
 		// these words.
 		if c.State != crewWorking || isFile(d.halt(short, task)) {
 			out.State = steerStarting
 			if err := os.WriteFile(d.wake(short, task), nil, 0o600); err != nil {
+				d.dropWords(short, task, m.ID)
 				return err
 			}
 			mark, _ = os.ReadFile(d.mark(short, task))
 			_ = os.Remove(d.mark(short, task))
 		}
-		return d.addWords(short, task, m)
+		return nil
 	})
 	if err != nil {
 		return fail(err)
@@ -322,7 +326,7 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 		return fail(err)
 	}
 	if c.State != crewStopped {
-		return fail(fmt.Errorf("the stop came too late: %s ended its turn by itself and is %s", id, c.State))
+		return fail(fmt.Errorf("the stop came too late: %s ended its turn by itself or got new words, and is %s", id, c.State))
 	}
 	return out, nil
 }

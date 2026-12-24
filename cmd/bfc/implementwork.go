@@ -108,6 +108,10 @@ func (w *implementWork) run() error {
 	asked := map[string]bool{}
 	said := map[string]bool{}
 	active := 0
+	// running are the Tasks whose session has not ended. Words may wake one
+	// that was just stopped or gave its Task back; it is taken up only after
+	// that, so that a worktree never has two sessions.
+	running := map[string]bool{}
 	var errs []error
 	// ended are the outcomes that stopped a Task, oldest first, one per Task: a
 	// Task this run takes up again leaves only what its latest session ended
@@ -187,6 +191,9 @@ func (w *implementWork) run() error {
 			if active >= w.su.parallel {
 				break
 			}
+			if running[t.ID] {
+				continue
+			}
 			retry := t.State == core.TaskPaused && w.dir.retryPending(v.ShortID, t.ID)
 			if w.dir.takeWake(v.ShortID, t.ID) || retry {
 				delete(attempted, t.ID)
@@ -233,6 +240,7 @@ func (w *implementWork) run() error {
 			record(outcome{task: t.ID})
 			delete(stopped, t.ID)
 			active++
+			running[t.ID] = true
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
 			child.awaitsReply = false
@@ -255,7 +263,7 @@ func (w *implementWork) run() error {
 						}
 						// The mark is there when the stop came just before
 						// this runner took the Task up.
-						if isFile(w.dir.halt(v.ShortID, task)) || isFile(w.dir.mark(v.ShortID, task)) {
+						if _, marked := w.dir.stopped(v, task); marked || isFile(w.dir.halt(v.ShortID, task)) {
 							cancelTask(errHalted)
 							return
 						}
@@ -280,15 +288,15 @@ func (w *implementWork) run() error {
 			if len(ended) > 0 {
 				last = ended[len(ended)-1]
 			}
+			var lines []string
+			for _, task := range w.dir.stoppedTasks(v) {
+				lines = append(lines, staysStopped(w.dir, v, task))
+			}
 			if len(blocked) > 0 && last.end != runFailed {
-				w.stop(runAsking, "%s", blockedSummary(w.su.plan.ShortID, blocked))
+				w.stop(runAsking, "%s", strings.Join(append([]string{blockedSummary(w.su.plan.ShortID, blocked)}, lines...), " "))
 				return errors.Join(errs...)
 			}
-			if held := w.dir.stoppedTasks(v); len(held) > 0 && last.end != runFailed {
-				var lines []string
-				for _, task := range held {
-					lines = append(lines, staysStopped(w.dir, v, task))
-				}
+			if len(lines) > 0 && last.end != runFailed {
 				if last.message != "" {
 					lines = append(lines, last.message)
 				}
@@ -305,6 +313,7 @@ func (w *implementWork) run() error {
 			select {
 			case res := <-done:
 				active--
+				delete(running, res.task)
 				errs = append(errs, res.err)
 				record(res)
 				if res.end == runAsking || res.awaitsReply {
@@ -318,7 +327,7 @@ func (w *implementWork) run() error {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
-				if active < w.su.parallel && w.dir.hasWake(w.su.plan.ShortID) {
+				if active < w.su.parallel && slices.ContainsFunc(w.dir.woken(w.su.plan.ShortID), func(task string) bool { return !running[task] }) {
 					waiting = false
 				}
 			}
@@ -783,7 +792,11 @@ func (h *hearing) begin(t *agent.Task) error {
 	h.words, h.given = make(chan agent.Words), map[string]bool{}
 	t.Words = h.words
 	return h.w.dir.locked(short, h.task, func() error {
-		h.w.dir.takeWake(short, h.task)
+		// Words that came after a stop which is still to follow need the
+		// wake: they start the Crewmate again after it (settleHalt).
+		if !isFile(h.w.dir.halt(short, h.task)) {
+			h.w.dir.takeWake(short, h.task)
+		}
 		h.prompted = h.w.dir.unread(short, h.task)
 		for _, m := range h.prompted {
 			h.given[m.ID] = true

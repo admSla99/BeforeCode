@@ -237,7 +237,7 @@ func answeredWhileEnding(d runDir, short string) bool {
 	if ok && st.State == runAsking {
 		return true
 	}
-	return d.hasRetry(short) || d.hasWake(short)
+	return d.hasRetry(short) || len(d.woken(short)) > 0
 }
 
 // stopPoll is how often the runner looks for a stop request.

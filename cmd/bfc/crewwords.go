@@ -150,9 +150,16 @@ func (d runDir) unread(short, task string) []crewWords {
 	return out
 }
 
-func (d runDir) hasWake(short string) bool {
+// woken are the Tasks that words asked for.
+func (d runDir) woken(short string) []string {
 	entries, _ := os.ReadDir(d.plan(short))
-	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".wake") })
+	var out []string
+	for _, e := range entries {
+		if task, ok := strings.CutSuffix(e.Name(), ".wake"); ok {
+			out = append(out, task)
+		}
+	}
+	return out
 }
 
 // takeWake reports whether words asked for the Task, once.

@@ -122,7 +122,7 @@ func main() {
 		os.Stdout.Write(data)
 	}
 	fmt.Fprint(os.Stderr, os.Getenv("FAKECLAUDE_STDERR"))
-	if os.Getenv("FAKECLAUDE_HANG") != "" {
+	if h := os.Getenv("FAKECLAUDE_HANG"); h != "" && h != "deaf-once" {
 		time.Sleep(time.Hour)
 	}
 	code, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_EXIT"))

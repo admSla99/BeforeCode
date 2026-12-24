@@ -544,6 +544,77 @@ func TestWordsClaimAPausedTaskAgain(t *testing.T) {
 	}
 }
 
+// AC-5: words that come while the runner still follows a stop win over it. They
+// start the crewmate again once its turn ended, never beside it.
+func TestWordsDuringAPendingStop(t *testing.T) {
+	t.Parallel()
+	r := newCrewRun(t)
+	setEnv(t, "FAKECLAUDE_HANG", "deaf-once") // the turn ends only by the kill after 5 seconds
+	r.start()
+	waitSession(t, r.dir, r.short, "T-1")
+	d := runDirIn(t, r.dir)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_, _ = bfcIn(t, r.dir, "crew", "stop", r.short+"/T-1")
+	}()
+	r.eventually("the stop", func() bool { return isFile(d.halt(r.short, "T-1")) })
+
+	if got := r.steer("T-1", "Use tabs."); got.State != steerStarting {
+		t.Errorf("steer = %+v, want starting", got)
+	}
+	for isFile(d.halt(r.short, "T-1")) {
+		if n := len(r.starts("T-1")); n != 1 {
+			t.Fatalf("%d sessions of T-1 while the first still ends", n)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	<-stopped
+	r.wait()
+
+	starts := r.starts("T-1")
+	if len(starts) != 2 || !resumes(starts[1]) || !strings.Contains(starts[1].prompt, "Use tabs.") {
+		t.Errorf("starts = %+v, want the session resumed once with the words", starts)
+	}
+	if got := taskStates(t, r.dir, r.id)["T-1"]; got != core.TaskCompleted || claimsOf(t, r.dir, r.id)["T-1"] != 1 {
+		t.Errorf("T-1 is %s with %d Claims", got, claimsOf(t, r.dir, r.id)["T-1"])
+	}
+	if got := r.said("T-1"); !slices.Equal(got, []string{"developer: Use tabs."}) {
+		t.Errorf("said = %q", got)
+	}
+}
+
+// AC-5: words to a crewmate that gave its Task back, but whose session is still
+// running, are for the next session, which begins after it.
+func TestWordsWhileAPausedSessionStillRuns(t *testing.T) {
+	t.Parallel()
+	r := newCrewRun(t)
+	once, gate := filepath.ToSlash(filepath.Join(r.gates, "once")), filepath.Join(r.gates, "gate")
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in */T-1) if [ ! -f '`+once+`' ]; then touch '`+once+`'; '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+r.short+` T-1 -m 'Halfway.' >/dev/null; until [ -f '`+filepath.ToSlash(gate)+`' ]; do sleep 0.05; done; exit 0; fi;; esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
+	r.start()
+	r.eventually("T-1 paused", func() bool { return taskStates(t, r.dir, r.id)["T-1"] == core.TaskPaused })
+
+	if got := r.steer("T-1", "Use tabs."); got.State != steerStarting {
+		t.Errorf("steer = %+v, want starting", got)
+	}
+	for range 15 { // many looks of the runner, which has a free slot
+		if n := len(r.starts("T-1")); n != 1 {
+			t.Fatalf("%d sessions of T-1 while the first still runs", n)
+		}
+		time.Sleep(stopPoll)
+	}
+	writeFile(t, gate, "")
+	r.wait()
+
+	starts := r.starts("T-1")
+	if len(starts) != 2 || resumes(starts[1]) || !strings.Contains(starts[1].prompt, "Use tabs.") || !strings.Contains(starts[1].prompt, "Halfway.") {
+		t.Errorf("starts = %+v, want a new session with the Handoff and the words", starts)
+	}
+	if got := taskStates(t, r.dir, r.id)["T-1"]; got != core.TaskCompleted || claimsOf(t, r.dir, r.id)["T-1"] != 2 {
+		t.Errorf("T-1 is %s with %d Claims", got, claimsOf(t, r.dir, r.id)["T-1"])
+	}
+}
+
 // AC-6: whoever cannot use the words refuses them, says what to do instead,
 // and nothing is written.
 func TestSteerRefuses(t *testing.T) {
@@ -606,7 +677,7 @@ func TestSteerTakesTheWordsBackWithoutARunner(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 
-	if c := oneCrewmate(t, dir); c.State != crewStopped || len(d.unread(short, "T-1")) != 0 || d.hasWake(short) {
+	if c := oneCrewmate(t, dir); c.State != crewStopped || len(d.unread(short, "T-1")) != 0 || len(d.woken(short)) > 0 {
 		t.Errorf("crewmate = %+v, unread %v", c, d.unread(short, "T-1"))
 	}
 }

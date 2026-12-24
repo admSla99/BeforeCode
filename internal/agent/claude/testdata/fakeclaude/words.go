@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +23,8 @@ import (
 // $FAKECLAUDE_EXEC is the command of each turn, with the message that began
 // the turn in $FAKECLAUDE_PROMPT. $FAKECLAUDE_HANG makes the first turn go on
 // until it is interrupted, without the result of its fixture; with "deaf" the
-// session does not listen to an interrupt either. $FAKECLAUDE_LINGER is how
+// session does not listen to an interrupt either, and with "deaf-once" only the
+// first session of T-1 does that. $FAKECLAUDE_LINGER is how
 // long, such as 300ms, a turn takes from its command to its result.
 // $FAKECLAUDE_STDIN_LOG is a file every line of the input is appended to.
 type session struct {
@@ -56,6 +58,13 @@ func (m message) text() string {
 }
 
 func newSession() *session {
+	if os.Getenv("FAKECLAUDE_HANG") == "deaf-once" {
+		hang := "deaf"
+		if wd, _ := os.Getwd(); slices.Contains(os.Args, "--resume") || filepath.Base(wd) != "T-1" {
+			hang = ""
+		}
+		_ = os.Setenv("FAKECLAUDE_HANG", hang)
+	}
 	s := &session{lines: make(chan message), id: "words"}
 	if data, err := os.ReadFile(os.Getenv("FAKECLAUDE_FIXTURE")); err == nil {
 		first, _, _ := strings.Cut(string(data), "\n")
