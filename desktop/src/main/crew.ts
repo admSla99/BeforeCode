@@ -6,9 +6,6 @@ import type { Emit } from "./emit";
 /** What a bfc without crew says: it reads the flags before the command. */
 const olderBfc = /^unknown (flag: --json|command "crew)/;
 
-/** idTime is when a ULID was made, in ms: its first 10 characters. */
-const idTime = (id: string) => [...id.slice(0, 10)].reduce((ms, c) => ms * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c), 0);
-
 /** atWork says whether a report can come: a crewmate works or is stuck, or the runner is at the steps after the last Task of a plan. */
 function atWork({ crewmates, finished }: Crew): boolean {
   if (!finished) return false; // no crewmate of this bfc reports
@@ -97,11 +94,13 @@ export class CrewReader {
 
   /** news says whether something came since dir opened that the First mate was not woken for. */
   private news({ crewmates, finished }: Crew): boolean {
-    // The session of a working one goes on for a moment after its report; bfc tells of it once that ended.
-    const reports = crewmates.flatMap((c) => (c.state !== "working" && c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: idTime(c.report.id) }] : []));
-    // bfc says the time of a plan in whole seconds.
-    const plans = (finished ?? []).map((f) => ({ key: f.short_id, at: Date.parse(f.at) + 999 }));
-    const fresh = [...reports, ...plans].filter((x) => x.at >= this.opened && !this.told.has(x.key));
+    // The session of a working one goes on for a moment after its report, and
+    // no wake is told of it before that ended. So what counts is when the
+    // crewmate came to rest, its last activity, not when it reported.
+    const reports = crewmates.flatMap((c) => (c.state !== "working" && c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: c.last_activity }] : []));
+    const plans = (finished ?? []).map((f) => ({ key: f.short_id, at: f.at }));
+    // bfc says both times in whole seconds.
+    const fresh = [...reports, ...plans].filter((x) => (x.at === null || Date.parse(x.at) + 999 >= this.opened) && !this.told.has(x.key));
     for (const x of fresh) this.told.add(x.key);
     return fresh.length > 0;
   }

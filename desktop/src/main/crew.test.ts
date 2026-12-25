@@ -171,7 +171,8 @@ const idAt = (ms: number, tail = "0") => {
   for (let i = 0; i < 10; i++, time = Math.floor(time / 32)) id = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[time % 32] + id;
   return id + tail.repeat(16);
 };
-const reported = (n: number, state: string, kind: string, id = idAt(n)) => crewmate({ id: `bfc-1aaa/T-${n}`, task: `T-${n}`, state, report: { id, kind } });
+const reported = (n: number, state: string, kind: string, id = idAt(n), said = 0) =>
+  crewmate({ id: `bfc-1aaa/T-${n}`, task: `T-${n}`, state, report: { id, kind }, last_activity: new Date(Date.now() + said).toISOString().replace(/\.\d+/, "") });
 const answer = (crewmates: object[], finished: object[] = []) => ({ "crew_status_--json.json": JSON.stringify({ crewmates, finished }) });
 const woken = (repo: string) => lines(repo, "calls.log").filter((l) => l === "firstmate|wake|--json").length;
 
@@ -187,7 +188,7 @@ async function opened(first: object[], timing: object) {
 }
 
 it("wakes the First mate once for new reports, not for done, and not again when the turn fails", async () => {
-  const old = reported(1, "stuck", "stuck", idAt(-60_000));
+  const old = reported(1, "stuck", "stuck", idAt(-60_000), -60_000);
   const { repo } = await opened([old, crewmate({ id: "bfc-1aaa/T-2", task: "T-2" })], {});
   await looks(repo, 3);
   expect(woken(repo)).toBe(1); // the opening told of the old one
@@ -217,6 +218,19 @@ it("wakes for a report only once the crewmate waits", async () => {
   expect(woken(repo)).toBe(1);
   write(repo, answer([reported(1, "stuck", "stuck", id)]));
   await waitFor(() => woken(repo) === 2);
+});
+
+// The wake of the opening is not told of a report whose session still runs.
+it.each(["working", "gone before the first look"])("wakes for a report older than the opening whose session ended after it: %s", async (first) => {
+  const id = idAt(-5_000);
+  const { repo } = await opened(first === "working" ? [reported(1, "working", "stuck", id, -5_000)] : [], {});
+  await looks(repo, 2);
+  expect(woken(repo)).toBe(1);
+  write(repo, answer([reported(1, "stuck", "stuck", id)]));
+  await waitFor(() => woken(repo) === 2);
+  write(repo, answer([reported(1, "stuck", "stuck", id), crewmate({ id: "bfc-1aaa/T-2", task: "T-2" })]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(2);
 });
 
 it("wakes the First mate once for a plan that the runner finished", async () => {
