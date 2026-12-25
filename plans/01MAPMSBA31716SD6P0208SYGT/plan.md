@@ -24,7 +24,7 @@ Decided here, not grilled:
 - At the limit the crewmate is `stopped`, by `limit`. This waits on the developer, not on the First mate, who could do nothing.
 - Each crewmate for a question is a process of its own that ends with its turn, not work of the runner: the runner schedules Tasks of plans. `run.parallel` does not count them until #323 replaces it.
 - The First mate starts one only on words of the developer in this turn, which `bfc` checks as for a Gate. So no wake starts one.
-- Nothing closes an answered one by age. Its worktree takes room on the disk, so `bfc` reminds of it.
+- An answered one stays open, so that the developer can ask further, and closes by itself after 7 days without activity, because its worktree takes room on the disk (the maintainer, 2026-12-25). One that is stopped, stuck or interrupted is not finished, so `bfc` only reminds of it.
 
 ## Approach
 
@@ -36,7 +36,7 @@ When the personal file cannot be read, no crewmate starts and the message names 
 
 **A crewmate for a question.** `bfc crew spawn --goal "<one sentence>" --words "<the developer's words>" [--plan <id>]` makes the ID `crew-<4 characters>`, starts a detached process as `spawnRunner` does, prints the ID and returns. The process fetches (when that fails it goes on and says so in the prompt), makes a worktree `crew/<ID>` under the worktrees root with a detached HEAD at the default branch as the remote has it, or at the branch of the plan, runs the session with the words channel of ADR 0057 and ends with the turn. It keeps a lock with a heartbeat like the runner's, so a dead one shows as interrupted. Its files lie in `.git/beforecode/run/crew/`: with the pair (`crew`, ID) the words, stop, reports and log work as for a Task. None of it is in the Plans ref.
 
-Its states are `working`, `stopped`, `stuck`, `interrupted` and `answered`. Words to any but a working one resume its session in the same worktree, also after an answer. `bfc crew status` lists them after the Tasks, in JSON as a list `questions` of its own, so that an older app is not confused. `bfc crew show <ID>` prints the goal, the words, the state, the cost and every report whole, also after closing; `status --all` lists the closed ones too. `bfc crew close <ID>` removes the worktree with everything in it and keeps the other files; it refuses a working one. The developer and the First mate may run `spawn` and `close`. `spawn` names the answered ones that are still open, and `bfc doctor` names those older than 7 days and worktrees that belong to none.
+Its states are `working`, `stopped`, `stuck`, `interrupted` and `answered`. Words to any but a working one resume its session in the same worktree, also after an answer. `bfc crew status` lists them after the Tasks, in JSON as a list `questions` of its own, so that an older app is not confused. `bfc crew show <ID>` prints the goal, the words, the state, the cost and every report whole, also after closing; `status --all` lists the closed ones too. `bfc crew close <ID>` removes the worktree with everything in it and keeps the other files; it refuses a working one. The developer and the First mate may run `spawn` and `close`. `bfc sync`, which the app and the TUI run all the time, and `spawn` close each answered one whose last activity is more than 7 days old, as `close` does, and say so in one line; a failure, such as a file in use, stops neither and is tried again later. `bfc doctor` names the unfinished ones without activity for 7 days and worktrees that belong to none.
 
 **The report.** `bfc crew report answer --sure <high|medium|low>` with the text: the answer first, then `## Evidence` (paths, commands, a reproduction) and `## Not checked`. `bfc` refuses it without both headings. `stuck` is as for a Task; `done` and `decision` are refused there, and `answer` for a Task. A turn without a report is sent back once, then `bfc` writes `stuck`. The prompt says that the worktree is a laboratory which goes away: what matters must be in the report.
 
@@ -56,7 +56,7 @@ Its states are `working`, `stopped`, `stuck`, `interrupted` and `answered`. Word
 - `internal/config`: the role `crewmate`, the key `max_cost`, version 13.
 - `internal/shellgate`, `cmd/bfc/hook.go`, `cmd/bfc/hookshell.go`.
 - `internal/store/taskworktree.go`, `internal/doctor/worktrees.go`.
-- `cmd/bfc`: `crew*.go` and new files beside them, `implementwork.go`, `roles.go`, `usagelog.go`, `config.go`, `firstmate.go`, `firstmatesnapshot.go`, `work.go`.
+- `cmd/bfc`: `crew*.go` and new files beside them, the command of `bfc sync`, `implementwork.go`, `roles.go`, `usagelog.go`, `config.go`, `firstmate.go`, `firstmatesnapshot.go`, `work.go`.
 - `desktop/src`: `shared/`, `main/crew.ts`, `renderer/src/lib/crew.ts`, `views/CrewPanel.tsx`, `views/CrewSheet.tsx`, the fake `bfc` of the tests.
 - The `firstmate` skill in both places and the documents above.
 
@@ -99,3 +99,4 @@ Its states are `working`, `stopped`, `stuck`, `interrupted` and `answered`. Word
 - AC-13: With a personal file that cannot be read, no crewmate starts, and `bfc run status` or `spawn` names the file and the mistake.
 - AC-14: The app shows each open question once, with its goal, state, last step and newest report, and does it all with the keyboard: say something, Stop, Close. At the limit it shows the cost and allows more with one button that names the amount. With an older `bfc` there is no error and nothing of it shows.
 - AC-15: With the real Claude Code, in a throwaway repository with a local bare remote: a question that needs a command is asked through the app, answered by a crewmate and told by the First mate; and a crewmate with a tiny limit stops, is allowed more and finishes. The pull request has the lines of the logs.
+- AC-16: An answered crewmate without activity for more than 7 days is closed by the next `bfc sync` or `spawn`: its worktree is gone and its reports stay. One at 6 days, and one of any age that is working, stopped, stuck or interrupted, stays, and `bfc doctor` names the unfinished ones after 7 days.
