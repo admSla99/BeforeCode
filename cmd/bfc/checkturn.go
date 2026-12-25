@@ -34,6 +34,7 @@ var checkTools = []string{
 func checkPrompt(shortID string, pr int) string {
 	n := strconv.Itoa(pr)
 	return "Check pull request #" + n + " against plan " + shortID + ": run `bfc prime check " + shortID + "` and follow it. " +
+		wholeOutput + " " +
 		"Store the result with `bfc check record` and send it with `bfc push`. " +
 		"Change no file, and write nothing to GitHub. " +
 		"End your answer with one line that counts the criteria met, not met and that you could not verify."
@@ -112,5 +113,5 @@ func (c checkTurn) run(ctx context.Context, progress func(agent.Event)) (string,
 }
 
 func planCheckTask(short string, pr int, model, dir string) agent.Task {
-	return agent.Task{Prompt: checkPrompt(short, pr), AllowedTools: checkTools, Model: model, Dir: dir, Env: []string{runMark(short, "check")}}
+	return agent.Task{Prompt: checkPrompt(short, pr), AllowedTools: checkTools, PermissionMode: judgeMode, Model: model, Dir: dir, Env: []string{runMark(short, "check")}}
 }

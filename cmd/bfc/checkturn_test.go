@@ -62,8 +62,8 @@ func TestACheckTurnOnlyReadsAndRecords(t *testing.T) {
 			t.Errorf("prompt lacks %q:\n%s", want, turn.task.Prompt)
 		}
 	}
-	if turn.task.Session != "" || turn.task.PermissionMode != "" {
-		t.Errorf("task = %+v; want a new session in the default permission mode", turn.task)
+	if turn.task.Session != "" || turn.task.PermissionMode != "dontAsk" { // bfc-zb1v AC-5
+		t.Errorf("task = %+v; want a new session that runs only what its list permits", turn.task)
 	}
 	for _, tool := range turn.task.AllowedTools {
 		if strings.HasPrefix(tool, "Bash(gh") && tool != "Bash(gh pr view:*)" {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/agent/claude"
+	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/tui"
 	"github.com/oklog/ulid/v2"
@@ -51,9 +52,9 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 		{"Grill", roleGrill, r.grillTask(""), reads, "high", []string{"Bash(bfc prime:*)", "Bash(bfc show:*)", "Bash(bfc ask:*)"}, ""},
 		{"write-plan", roleWritePlan, (grillRun{plan: r.plan, model: model, turn: tui.GrillTurn{Kind: tui.TurnWritePlan}}).writePlanTask(""), reads, "high", []string{"Bash(bfc prime:*)", "Bash(bfc show:*)", "Bash(bfc edit:*)"}, ""},
 		{"thread", roleThread, threadTask(ulid.MustParse("01JD3K8Q2W5V7X9Y0Z1A2B3C4D"), short, model, ""), reads, "medium", []string{"Bash(bfc prime:*)", "Bash(bfc show:*)", "Bash(bfc reply:*)", "Read", "Grep", "Glob"}, ""},
-		{"plan-check", rolePlanCheck, planCheckTask(short, 42, model, ""), reads, "medium", []string{"Bash(gh pr view:*)", "Bash(git fetch:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git cat-file:*)", "Bash(bfc prime:*)", "Bash(bfc pull:*)", "Bash(bfc bootstrap:*)", "Bash(bfc check record:*)", "Bash(bfc check find:*)", "Bash(bfc push:*)", "Read", "Grep", "Glob"}, ""},
+		{"plan-check", rolePlanCheck, planCheckTask(short, 42, model, ""), reads, "medium", []string{"Bash(gh pr view:*)", "Bash(git fetch:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git cat-file:*)", "Bash(bfc prime:*)", "Bash(bfc pull:*)", "Bash(bfc bootstrap:*)", "Bash(bfc check record:*)", "Bash(bfc check find:*)", "Bash(bfc push:*)", "Read", "Grep", "Glob", "Bash(rtk gh pr view:*)", "Bash(rtk git fetch:*)", "Bash(RTK_DISABLED=1 git diff:*)", "Bash(RTK_DISABLED=1 git log:*)", "Bash(RTK_DISABLED=1 git show:*)", "Bash(rtk git cat-file:*)", "Bash(rtk bfc prime:*)", "Bash(rtk bfc pull:*)", "Bash(rtk bfc bootstrap:*)", "Bash(rtk bfc check record:*)", "Bash(rtk bfc check find:*)", "Bash(rtk bfc push:*)"}, "dontAsk"},
 		{"implementation", roleTask, su.sessionTask("T-1", ""), edits, "medium", []string{"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(rtk bfc:*)", "Bash(rtk git status:*)", "Bash(rtk git diff:*)", "Bash(rtk git log:*)", "Bash(rtk git show:*)", "Bash(rtk git add:*)", "Bash(rtk git commit:*)", "Bash(rtk git merge:*)"}, "acceptEdits"},
-		{"Change-review", roleReview, changeReviewTask(short, "head", "base", nil, model, ""), reads, "high", []string{"Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)", "Bash(bfc show:*)"}, ""},
+		{"Change-review", roleReview, changeReviewTask(short, "head", "base", nil, model, ""), reads, "high", []string{"Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)", "Bash(bfc show:*)", "Bash(RTK_DISABLED=1 git diff:*)", "Bash(RTK_DISABLED=1 git log:*)", "Bash(RTK_DISABLED=1 git show:*)", "Bash(RTK_DISABLED=1 git range-diff:*)", "Bash(rtk bfc show:*)"}, "dontAsk"},
 		{"review-fix", roleReviewFix, reviewFixTask(short, 1, "fix", "plan", nil, model, ""), edits, "medium", []string{"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(rtk bfc:*)", "Bash(rtk git status:*)", "Bash(rtk git diff:*)", "Bash(rtk git log:*)", "Bash(rtk git show:*)", "Bash(rtk git add:*)", "Bash(rtk git commit:*)", "Bash(rtk git merge:*)"}, "acceptEdits"},
 		{"pull-request", rolePullRequest, pullRequestTask(short, "plan", model, ""), []string{"Bash"}, "low", []string{"Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(bfc show:*)", "Bash(rtk gh pr create:*)", "Bash(rtk gh pr view:*)", "Bash(rtk git log:*)", "Bash(rtk git diff:*)", "Bash(rtk bfc show:*)"}, ""},
 		{"First-mate", roleFirstmate, firstmateTask("go", "", model, "", false), reads, "medium", first, "dontAsk"},
@@ -95,6 +96,25 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 					t.Fatalf("claude arguments = %q, want %q", args, want)
 				}
 			})
+		}
+	}
+}
+
+// bfc-zb1v AC-5: rtk cuts a long diff, so the prompts of the sessions that
+// judge one write each command that prints it in the form that rtk leaves
+// alone.
+func TestTheJudgesReadTheWholeDiff(t *testing.T) {
+	t.Parallel()
+	prev := &core.ChangeReview{Round: 1, Head: "prev"}
+	review := reviewPrompt("bfc-7k2m", "head", "base", prev)
+	for _, want := range []string{"`RTK_DISABLED=1 git diff base head`", "`RTK_DISABLED=1 git log --stat base..head`", "`RTK_DISABLED=1 git diff prev head`", "`RTK_DISABLED=1 git range-diff base prev head`"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("the prompt of the review lacks %s", want)
+		}
+	}
+	for name, prompt := range map[string]string{"review": review, "plan check": checkPrompt("bfc-7k2m", 42)} {
+		if !strings.Contains(prompt, wholeOutput) {
+			t.Errorf("the prompt of the %s does not say how to read the whole diff:\n%s", name, prompt)
 		}
 	}
 }

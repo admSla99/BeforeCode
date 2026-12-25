@@ -35,9 +35,23 @@ type roleDefaults struct {
 	effort string
 	// skills are the skills it is told of.
 	skills string
-	// rtk is set for a session that may run its commands behind rtk too.
-	rtk bool
+	// rtk is how it may run its commands behind rtk.
+	rtk rtkForm
 }
+
+// rtkForm is how the session of a role gets the output of the commands that a
+// hook of the developer may put behind rtk (ADR 0059).
+type rtkForm int
+
+const (
+	// rtkNone is for a session whose commands rtk does not rewrite.
+	rtkNone rtkForm = iota
+	// rtkShort permits each command behind rtk, which shortens its output.
+	rtkShort
+	// rtkWhole is rtkShort, but what shows a change is permitted only in the
+	// form that rtk leaves alone: the session judges the change.
+	rtkWhole
+)
 
 var (
 	offeredToRead = []string{"Bash", "Read", "Grep", "Glob"}
@@ -55,16 +69,16 @@ const (
 // review think more, because a mistake there costs most later. The review and
 // the plan check get no skills, so that they judge by the plan alone.
 var roleTable = map[string]roleDefaults{
-	roleTask:        {offeredToEdit, effortMedium, config.SkillsProject, true},
-	roleReviewFix:   {offeredToEdit, effortMedium, config.SkillsProject, true},
-	roleReview:      {offeredToRead, effortHigh, config.SkillsOff, false},
-	roleGrill:       {offeredToRead, effortHigh, config.SkillsProject, false},
-	roleWritePlan:   {offeredToRead, effortHigh, config.SkillsProject, false},
-	roleFirstmate:   {offeredToRead, effortMedium, config.SkillsProject, true},
-	roleThread:      {offeredToRead, effortMedium, config.SkillsProject, false},
-	rolePlanCheck:   {offeredToRead, effortMedium, config.SkillsOff, false},
-	rolePullRequest: {[]string{"Bash"}, effortLow, config.SkillsOff, true},
-	roleDoctor:      {nil, effortLow, config.SkillsOff, false},
+	roleTask:        {offeredToEdit, effortMedium, config.SkillsProject, rtkShort},
+	roleReviewFix:   {offeredToEdit, effortMedium, config.SkillsProject, rtkShort},
+	roleReview:      {offeredToRead, effortHigh, config.SkillsOff, rtkWhole},
+	roleGrill:       {offeredToRead, effortHigh, config.SkillsProject, rtkNone},
+	roleWritePlan:   {offeredToRead, effortHigh, config.SkillsProject, rtkNone},
+	roleFirstmate:   {offeredToRead, effortMedium, config.SkillsProject, rtkShort},
+	roleThread:      {offeredToRead, effortMedium, config.SkillsProject, rtkNone},
+	rolePlanCheck:   {offeredToRead, effortMedium, config.SkillsOff, rtkWhole},
+	rolePullRequest: {[]string{"Bash"}, effortLow, config.SkillsOff, rtkShort},
+	roleDoctor:      {nil, effortLow, config.SkillsOff, rtkNone},
 }
 
 // layer is where a setting comes from.
@@ -82,7 +96,7 @@ type roleSettings struct {
 	// offered are the built-in tools of the table; Role.Tools add to them.
 	offered []string
 	// rtk is that of the table.
-	rtk bool
+	rtk rtkForm
 	// from is the layer of each key.
 	from map[string]layer
 	// servers are the MCP servers of .mcp.json, by name. It is read only for
@@ -193,13 +207,24 @@ var notInToolName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 // bashPrefix allows the commands that start with prefix.
 func bashPrefix(prefix string) string { return "Bash(" + prefix + ":*)" }
 
+// wholeOutput tells a session that judges a diff how to read all of it.
+const wholeOutput = "Write `RTK_DISABLED=1` before every `git diff`, `git log` and `git show`, as in `RTK_DISABLED=1 git show HEAD`: " +
+	"without it a hook of the developer may cut the output, and then the command is refused. Run a refused one again with it."
+
+// showsChange are the commands of git that rtkWhole keeps from rtk.
+var showsChange = []string{"git diff", "git log", "git show", "git range-diff"}
+
 // withRtk adds to tools what allows each of their commands behind rtk (ADR
 // 0059): a hook of the developer may put it there, and Claude Code matches the
-// command that this leaves. rtk read is what it makes of cat, head and tail.
-func withRtk(tools []string) []string {
+// command that this leaves. rtk read is what it makes of cat, head and tail. With
+// rtkWhole a command that shows a change gets the prefix that keeps rtk away.
+func withRtk(form rtkForm, tools []string) []string {
+	if form == rtkNone {
+		return tools
+	}
 	all := slices.Clone(tools)
 	add := func(command string) {
-		if tool := bashPrefix("rtk " + command); !slices.Contains(all, tool) {
+		if tool := bashPrefix(command); !slices.Contains(all, tool) {
 			all = append(all, tool)
 		}
 	}
@@ -209,9 +234,13 @@ func withRtk(tools []string) []string {
 		if !isBash || !isPrefix || strings.HasPrefix(command, "rtk ") {
 			continue
 		}
-		add(command)
+		if form == rtkWhole && slices.Contains(showsChange, command) {
+			add("RTK_DISABLED=1 " + command)
+			continue
+		}
+		add("rtk " + command)
 		if slices.Contains([]string{"cat", "head", "tail"}, command) {
-			add("read")
+			add("rtk read")
 		}
 	}
 	return all
@@ -221,10 +250,7 @@ func withRtk(tools []string) []string {
 // because a headless session cannot ask. An effort that the preset names
 // itself stays, as that of a wake of the First mate.
 func (r roleSettings) equip(t agent.Task) agent.Task {
-	t.Tools, t.AllowedTools = slices.Clone(r.offered), slices.Clone(t.AllowedTools)
-	if r.rtk {
-		t.AllowedTools = withRtk(t.AllowedTools)
-	}
+	t.Tools, t.AllowedTools = slices.Clone(r.offered), withRtk(r.rtk, slices.Clone(t.AllowedTools))
 	for _, tool := range r.Tools {
 		if !slices.Contains(t.Tools, tool) {
 			t.Tools = append(t.Tools, tool)
@@ -237,8 +263,8 @@ func (r roleSettings) equip(t agent.Task) agent.Task {
 	for _, prefix := range r.Commands {
 		t.AllowedTools = append(t.AllowedTools, bashPrefix(prefix))
 	}
-	if r.rtk && len(r.Commands) > 0 {
-		t.AllowedTools = withRtk(t.AllowedTools)
+	if len(r.Commands) > 0 {
+		t.AllowedTools = withRtk(r.rtk, t.AllowedTools)
 	}
 	switch {
 	case r.Skills == config.SkillsAll: // Claude Code's own tool, with the developer's and all plugins' skills

@@ -200,7 +200,7 @@ The sessions that `bfc` starts (the runner, `i`, the fix session of the Change r
 
 The gate stops an agent's mistakes. It does not see what a script or a program starts, so review the pull request as before.
 
-A command wrapped as `bfc evidence run -- <command>` is judged as `<command>`, and so is `rtk <command>` of [rtk](https://github.com/rtk-ai/rtk), which shortens the output of commands (ADR 0059). When you use rtk, the sessions of a Task, the fix session, the First mate and the session that opens the pull request run behind it what they run without it; there is nothing to set up. Only a Task's session and the fix session of the Change review are told that a passed command is allowed; the sessions that answer in a Discussion, check a plan or open the pull request keep their own list of tools, which the gate can only narrow. The one that opens the pull request may run `gh pr create`.
+A command wrapped as `bfc evidence run -- <command>` is judged as `<command>`, and so is `rtk <command>` of [rtk](https://github.com/rtk-ai/rtk), which shortens the output of commands (ADR 0059). When you use rtk, the sessions of a Task, the fix session, the First mate and the session that opens the pull request run behind it what they run without it; there is nothing to set up. The Change review and the plan check read the whole diff, past rtk. Only a Task's session and the fix session of the Change review are told that a passed command is allowed; the sessions that answer in a Discussion, check a plan or open the pull request keep their own list of tools, which the gate can only narrow. The one that opens the pull request may run `gh pr create`.
 
 To permit a command of the table, name the words it starts with; a refusal names the entry:
 

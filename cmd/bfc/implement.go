@@ -41,6 +41,12 @@ var pullRequestTools = []string{"Bash(gh pr create:*)", "Bash(gh pr view:*)", "B
 // run works in a worktree of its own, never in the developer's checkout.
 const implementMode = "acceptEdits"
 
+// judgeMode is the permission mode of the Change review and the plan check:
+// what their lists do not permit is refused, whatever mode the developer uses.
+// Without it the mode auto lets a git diff run that a hook put behind rtk, and
+// the session judges a cut diff (ADR 0059).
+const judgeMode = "dontAsk"
+
 // implementPrompt is the implementation prompt of the plan that a person
 // pastes into Claude Code (p). Asking an agent to implement the whole plan
 // includes the pull request, so it opens one when every Task is done, like

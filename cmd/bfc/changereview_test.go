@@ -183,12 +183,14 @@ func TestRunReviewsTheChangeAfterTheLastTask(t *testing.T) {
 	if got := modelOf(starts[0].opts); got != "sonnet" {
 		t.Errorf("a Task ran on %q, want the first model, sonnet", got)
 	}
-	want := []string{"Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)", "Bash(bfc show:*)"}
+	want := []string{"Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)", "Bash(bfc show:*)",
+		"Bash(RTK_DISABLED=1 git diff:*)", "Bash(RTK_DISABLED=1 git log:*)", "Bash(RTK_DISABLED=1 git show:*)", "Bash(RTK_DISABLED=1 git range-diff:*)", "Bash(rtk bfc show:*)"}
 	if !slices.Equal(rev.tools(), want) {
 		t.Errorf("the reviewer's tools = %q, want %q", rev.tools(), want)
 	}
-	if slices.Contains(rev.opts, "--permission-mode") {
-		t.Errorf("the reviewer got a permission mode: %q", rev.opts)
+	// bfc-zb1v AC-5: whatever the developer's own mode is, only the list counts.
+	if i := slices.Index(rev.opts, "--permission-mode"); i < 0 || rev.opts[i+1] != "dontAsk" {
+		t.Errorf("the reviewer's permission mode is not dontAsk: %q", rev.opts)
 	}
 	if !strings.HasSuffix(filepath.ToSlash(rev.dir), worktreeSuffix(short, "review")) {
 		t.Errorf("the reviewer ran in %s, want the review worktree of %s", rev.dir, short)
