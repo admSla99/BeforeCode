@@ -17,10 +17,10 @@ import (
 // which helps a stuck one once.
 
 // wakeRun is a crewRun whose First mate had its first turn. told is the file
-// with the arguments of its last session, turns that of all of them.
+// with the arguments of its last session.
 type wakeRun struct {
 	*crewRun
-	told, turns string
+	told string
 }
 
 func newWakeRun(t *testing.T, scripts ...string) wakeRun {
