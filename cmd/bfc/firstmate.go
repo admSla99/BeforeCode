@@ -82,7 +82,7 @@ func firstmateRefusal(line shellgate.Line, added []string) string {
 		"It runs only bfc with " + strings.Join(firstmateCommands, ", ") + " (ADR 0044, 0057, 0060), and to read " + strings.Join(append(slices.Clone(firstmateReads), added...), ", ") + " (ADR 0051), alone or joined with ;, &&, || or |.\n" +
 		"It gives a text on stdin in a heredoc: the end mark in quotes, and alone on the last line:\n" +
 		"bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF\n" +
-		"It reads code with Read, Grep and Glob."
+		"It reads code with Read, Grep and Glob. To find something out with another command, it starts a crewmate for the question: bfc crew spawn (ADR 0060)."
 }
 
 // firstmateCannot starts every refusal of a line of the First mate.
