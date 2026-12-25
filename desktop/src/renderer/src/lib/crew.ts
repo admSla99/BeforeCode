@@ -1,7 +1,7 @@
 // What the panel of the crewmates and the sheet with a session say (#322).
 // bfc decides who is a crewmate and its state; the plan and its after: lines
 // come from bfc work.
-import type { Crewmate, CrewEntry, CrewWords, Person, Work, WorkPlan, WorkTask } from "@shared/types";
+import type { Crewmate, CrewEntry, CrewQuestion, CrewWords, Person, Work, WorkPlan, WorkTask } from "@shared/types";
 import type { LineTask } from "./crewline";
 import { entryWords } from "./steps";
 import { duration, nameOf, waitsOn } from "./work";
@@ -30,6 +30,23 @@ export interface CrewPlan {
   tasks: CrewTask[];
 }
 
+/** AnyCrewmate works on a Task or on a question (#326). */
+export type AnyCrewmate = Crewmate | CrewQuestion;
+
+export const isQuestion = (c: AnyCrewmate): c is CrewQuestion => "goal" in c;
+
+/** dollars is an amount as bfc prints it. */
+export const dollars = (n: number): string => `$${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
+
+/** costWords is what a crewmate cost of its limit. */
+export const costWords = (c: AnyCrewmate): string => (c.cost ? dollars(c.cost.spent) + (c.cost.limit === null ? "" : ` of ${dollars(c.cost.limit)}`) : "");
+
+/** isSpent says that a crewmate used up its cost limit, so that it takes no words until the developer allows more. */
+export const isSpent = (c: AnyCrewmate): boolean => !!c.cost && c.cost.limit !== null && c.cost.spent >= c.cost.limit && !["working", "completed", "blocked"].includes(c.state);
+
+/** mayAllow is how many dollars one press allows a crewmate at its limit, 0 when there is nothing to allow. */
+export const mayAllow = (c: AnyCrewmate): number => ((c.state === "stopped" && c.stopped_by === "limit") || isSpent(c) ? (c.cost?.allow ?? 0) : 0);
+
 const works = (c: Crewmate | null | undefined) => c?.state === "working";
 
 /** titleOf is the first line of a Task. */
@@ -49,12 +66,12 @@ export function clock(at: string, now: Date): string {
   return date.toDateString() === now.toDateString() ? time : `${date.toLocaleDateString(undefined, { dateStyle: "medium" })}, ${time}`;
 }
 
-const quietWords = (c: Crewmate, now: Date) => (c.last_activity ? `Quiet since ${clock(c.last_activity, now)}` : "Quiet");
+const quietWords = (c: AnyCrewmate, now: Date) => (c.last_activity ? `Quiet since ${clock(c.last_activity, now)}` : "Quiet");
 
 /** speaker names who said words to a crewmate or stopped it. */
 export const speaker = (from: string | null | undefined): string => (from === "firstmate" ? "First mate" : "You");
 
-const stoppedWords = (c: Crewmate) => `Stopped by ${c.stopped_by === "firstmate" ? "the First mate" : "you"}`;
+const stoppedWords = (c: AnyCrewmate) => (c.stopped_by === "limit" ? `At its cost limit, ${costWords(c)}` : `Stopped by ${c.stopped_by === "firstmate" ? "the First mate" : "you"}`);
 
 const stuckWords = "Waits for the First mate";
 
@@ -109,22 +126,52 @@ export function crewPlans(work: Work | null, crewmates: Crewmate[], now: Date): 
   });
 }
 
-/** atWork says how many crewmates work, and how many are stopped or stuck. */
-export function atWork(working: number, stopped = 0, stuck = 0): string {
-  const parts = [[working, "at work"] as const, [stopped, "stopped"] as const, [stuck, "stuck"] as const].filter(([count]) => count);
+/** QuestionLine is a crewmate for a question in one line. */
+export interface QuestionLine {
+  question: CrewQuestion;
+  mark: Mark;
+  /** Its state, or for one at work its last step. */
+  state: string;
+}
+
+export function questionLine(question: CrewQuestion, now: Date): QuestionLine {
+  const is = (mark: Mark, state: string) => ({ question, mark, state });
+  switch (question.state) {
+    case "working":
+      return question.quiet ? is("quiet", quietWords(question, now)) : is("works", (question.last_entry && entryWords(question.last_entry)) || "Working");
+    case "stopped":
+      return is("needs", stoppedWords(question));
+    case "stuck":
+      return is("stopped", "Stuck");
+    case "answered":
+      return is("done", "Answered");
+    case "interrupted":
+      return is("stopped", "Interrupted");
+    default:
+      return is("done", question.state);
+  }
+}
+
+/** atWork says how many crewmates work, and how many are in another state. */
+export function atWork(working: number, stopped = 0, stuck = 0, answered = 0, interrupted = 0): string {
+  const parts = [[working, "at work"] as const, [stopped, "stopped"] as const, [stuck, "stuck"] as const, [interrupted, "interrupted"] as const, [answered, "answered"] as const].filter(([count]) => count);
   if (!parts.length) return "No crewmate at work";
   return parts.map(([count, what], i) => `${count}${i ? "" : count === 1 ? " crewmate" : " crewmates"} ${what}`).join(", ");
 }
 
 /** canSteer says whether bfc can say something to a crewmate and stop it. */
-export const canSteer = (c: Crewmate): boolean => c.stopped_by !== undefined;
+export const canSteer = (c: AnyCrewmate): boolean => c.stopped_by !== undefined;
 
 /** noWords says why a crewmate takes no words, "" when it does. */
-export const noWords = (c: Crewmate): string =>
-  ({
+export const noWords = (c: AnyCrewmate): string => {
+  if (isSpent(c)) return "It takes words again when you allow it more.";
+  const why: Record<string, string> = {
     completed: "This crewmate is done and its work is merged. For something else, edit the plan.",
     blocked: "This crewmate waits for the answer to its question. The answer belongs in the plan.",
-  })[c.state] ?? "";
+    closed: "This crewmate is closed. Its reports stay.",
+  };
+  return why[c.state] ?? "";
+};
 
 /** Sent are words that the developer sent from the open sheet. */
 export interface Sent {
@@ -157,19 +204,25 @@ export function unreadWords(entries: CrewEntry[], unread: CrewWords[], sent: Sen
   return [...unread.filter((w) => !read.has(w.id)).map((w) => ({ key: w.id, from: w.from, text: w.text })), ...sent.filter((_, i) => !found[i]).map((s) => ({ key: `sent ${s.key}`, from: "developer", text: s.text }))];
 }
 
+/** crewmateName names a crewmate in a sentence. */
+export const crewmateName = (c: AnyCrewmate): string => (isQuestion(c) ? `Crewmate ${c.id}` : `Crewmate on ${c.task}`);
+
 /** crewmateWords is the line under the title of a session: who, its state and for how long. */
-export function crewmateWords(c: Crewmate, now: Date): string {
-  const ran = c.start && c.end ? ` after ${duration(c.start, new Date(c.end))}` : "";
-  const ended = c.end ? `. Its session ended ${clock(c.end, now)}${ran}` : ". Its session ended";
+export function crewmateWords(c: AnyCrewmate, now: Date): string {
+  const end = isQuestion(c) ? null : c.end;
+  const ran = c.start && end ? ` after ${duration(c.start, new Date(end))}` : "";
+  const ended = end ? `. Its session ended ${clock(end, now)}${ran}` : ". Its session ended";
   const running = c.start ? ` for ${duration(c.start, now)}` : "";
   const state = {
     working: c.quiet ? `${quietWords(c, now)}, still at work${running}` : `At work${running}`,
-    stopped: `${stoppedWords(c)}. Its work is kept, and it goes on when you say something to it`,
-    stuck: `${stuckWords}. It cannot go on; its work is kept, and it goes on when you say something to it`,
-    interrupted: "Interrupted. It goes on when the runner starts again",
+    stopped: `${stoppedWords(c)}. Its work is kept, and it goes on when you ${isSpent(c) ? "allow more" : "say something to it"}`,
+    stuck: isQuestion(c) ? "Stuck. It could not find it out; it goes on when you say something to it" : `${stuckWords}. It cannot go on; its work is kept, and it goes on when you say something to it`,
+    interrupted: isQuestion(c) ? "Interrupted. It goes on when you say something to it" : "Interrupted. It goes on when the runner starts again",
+    answered: "Answered. Ask it further, or close it",
+    closed: "Closed",
     paused: `Paused${ended}`,
     blocked: `Waits for an answer${ended}`,
     completed: `Done${ended}`,
   }[c.state];
-  return `Crewmate on ${c.task}${c.model ? ` with ${c.model}` : ""}. ${state ?? c.state}.`;
+  return `${crewmateName(c)}${c.model ? ` with ${c.model}` : ""}. ${state ?? c.state}.`;
 }

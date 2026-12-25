@@ -1,14 +1,15 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as BoxKeyEvent, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as BoxKeyEvent, type MouseEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { errorText, useAction } from "@/lib/action";
-import { canSteer, crewmateWords, noWords, speaker, titleOf, unreadWords, wordsIn, type Sent } from "@/lib/crew";
+import { canSteer, costWords, crewmateName, crewmateWords, dollars, isQuestion, mayAllow, noWords, speaker, titleOf, unreadWords, wordsIn, type AnyCrewmate, type Sent } from "@/lib/crew";
+import { render } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { entryWords, sessionEntries } from "@/lib/steps";
-import type { Crewmate, CrewEntry, CrewLog, CrewWords, Steered } from "@shared/types";
+import type { Crewmate, CrewEntry, CrewLog, CrewQuestion, CrewReport, CrewWords, Steered } from "@shared/types";
 import { ErrorMessage } from "./ErrorMessage";
 
 interface Props {
-  crewmate: Crewmate;
+  crewmate: AnyCrewmate;
   now: Date;
   /** Reads the session from the offset after on; -1 begins at its tail. */
   read: (id: string, after: number) => Promise<CrewLog>;
@@ -16,6 +17,12 @@ interface Props {
   onSay: (id: string, text: string) => Promise<Steered>;
   /** Ends its turn and keeps its work. */
   onStop: (id: string) => Promise<void>;
+  /** Allows a crewmate at its cost limit so many dollars more. */
+  onAllow: (id: string, dollars: number) => Promise<void>;
+  /** Reads the reports of a crewmate for a question, and closes it for good. */
+  readReports: (id: string) => Promise<CrewReport[]>;
+  onEnd: (id: string) => Promise<void>;
+  openURL: (url: string) => void;
   onClose: () => void;
 }
 
@@ -61,6 +68,46 @@ function useSession(id: string, read: Props["read"]) {
   return { entries, unread, error };
 }
 
+/** Asked is what a question is about, above its session (#326): the developer's words and the newest report, whole. */
+function Asked({ question, read, openURL }: { question: CrewQuestion; read: Props["readReports"]; openURL: Props["openURL"] }) {
+  const [report, setReport] = useState<CrewReport | null>(null);
+  const [error, setError] = useState("");
+  const newest = question.report?.id ?? "";
+  useEffect(() => {
+    if (!newest) return;
+    let open = true;
+    read(question.id).then(
+      (all) => open && (setReport(all.at(-1) ?? null), setError("")),
+      (e) => open && setError(errorText(e)),
+    );
+    return () => void (open = false);
+  }, [question.id, newest, read]);
+  const body = useMemo(() => ({ __html: render(report?.text ?? "").html }), [report]);
+
+  function link(e: MouseEvent) {
+    const a = (e.target as Element).closest("a");
+    if (!a) return;
+    e.preventDefault();
+    if (a.dataset.external === "true") openURL(a.href);
+  }
+
+  return (
+    <>
+      <div className="rounded-lg bg-muted px-3 py-1.5">
+        <p className="text-xs text-muted-foreground">You asked</p>
+        <p className="whitespace-pre-wrap">{question.words}</p>
+      </div>
+      {report && (
+        <section aria-label="Newest report" className="border-b pb-3">
+          <h3 className="text-xs text-muted-foreground">{report.kind === "answer" ? `Answer, how sure: ${report.sure}` : report.kind === "stuck" ? "Why it is stuck" : "Report"}</h3>
+          <div className="markdown" onClick={link} dangerouslySetInnerHTML={body} />
+        </section>
+      )}
+      {error && <ErrorMessage message={error} />}
+    </>
+  );
+}
+
 /** Words are what someone said to the crewmate, and whether it has read them. */
 function Words({ from, text, read }: { from: string | undefined; text: string; read: boolean }) {
   return (
@@ -101,7 +148,7 @@ const Entry = memo(function Entry({ entry }: { entry: CrewEntry }) {
  * text exactly as it was typed, and Shift+Enter breaks the line. Words that
  * bfc did not take come back into it.
  */
-function WordsBox({ box, stopped, onSend }: { box: RefObject<HTMLTextAreaElement | null>; stopped: boolean; onSend: (text: string) => Promise<void> }) {
+function WordsBox({ box, stopped, answered, onSend }: { box: RefObject<HTMLTextAreaElement | null>; stopped: boolean; answered: boolean; onSend: (text: string) => Promise<void> }) {
   const [text, setText] = useState("");
   const { error, run } = useAction();
 
@@ -137,7 +184,7 @@ function WordsBox({ box, stopped, onSend }: { box: RefObject<HTMLTextAreaElement
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={keyDown}
-          placeholder={stopped ? "Say what it should do now" : "Say something to this crewmate"}
+          placeholder={answered ? "Ask it further" : stopped ? "Say what it should do now" : "Say something to this crewmate"}
           aria-label="Message to this crewmate"
         />
         <Button variant="default" size="icon" aria-label="Send to this crewmate" title="Send" disabled={!text.trim()} onClick={send}>
@@ -154,15 +201,19 @@ function WordsBox({ box, stopped, onSend }: { box: RefObject<HTMLTextAreaElement
  * CrewSheet is the session of a crewmate at the right of the window (#322). It
  * follows the session and stays at its end, unless the developer scrolled up.
  * At its foot the developer says something to the crewmate, and Stop in its
- * head ends the turn (#324); a bfc that cannot do that gets neither. Escape
- * closes it.
+ * head ends the turn (#324); a bfc that cannot do that gets neither. One at its
+ * cost limit has a button that allows more, and one for a question its words
+ * and newest report above the session and, once its turn ended, a button that
+ * closes it for good (#326). Escape closes the sheet.
  */
-export function CrewSheet({ crewmate, now, read, onSay, onStop, onClose }: Props) {
+export function CrewSheet({ crewmate, now, read, onSay, onStop, onAllow, readReports, onEnd, openURL, onClose }: Props) {
   const { entries, unread, error } = useSession(crewmate.id, read);
   const [sent, setSent] = useState<Sent[]>([]);
   const shown = useMemo(() => sessionEntries(entries ?? []), [entries]);
   const waiting = useMemo(() => unreadWords(entries ?? [], unread, sent), [entries, unread, sent]);
   const stop = useAction();
+  const end = useAction();
+  const allow = useAction();
   const words = useRef<HTMLTextAreaElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -199,13 +250,17 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onClose }: Props
 
   const steer = canSteer(crewmate);
   const refusal = noWords(crewmate);
+  const more = mayAllow(crewmate);
+  const question = isQuestion(crewmate) ? crewmate : null;
+  const cost = costWords(crewmate);
   return (
-    <aside role="dialog" aria-label={`Crewmate on ${crewmate.task}`} className="crew-sheet fixed inset-y-0 right-0 z-20 flex w-96 flex-col border-l bg-card shadow-float">
+    <aside role="dialog" aria-label={crewmateName(crewmate)} className="crew-sheet fixed inset-y-0 right-0 z-20 flex w-96 flex-col border-l bg-card shadow-float">
       <header className="flex items-start gap-3 px-5 pt-4 pb-3">
         <div className="min-w-0 flex-1 wrap-anywhere">
-          <h2 className="text-base font-semibold">{titleOf(crewmate.text)}</h2>
+          <h2 className="text-base font-semibold">{question ? question.goal : titleOf((crewmate as Crewmate).text)}</h2>
           <p className="text-xs text-muted-foreground">{crewmateWords(crewmate, now)}</p>
-          {crewmate.last_report && <p className="mt-1.5 line-clamp-3 text-xs">Last report: {crewmate.last_report}</p>}
+          {cost && crewmate.cost!.spent > 0 && crewmate.stopped_by !== "limit" && <p className="text-xs text-muted-foreground">Cost {cost}</p>}
+          {!question && crewmate.last_report && <p className="mt-1.5 line-clamp-3 text-xs">Last report: {crewmate.last_report}</p>}
         </div>
         {steer && crewmate.state === "working" && (
           <Button
@@ -220,6 +275,21 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onClose }: Props
             {stop.busy ? "Stopping…" : "Stop"}
           </Button>
         )}
+        {question && !["working", "closed"].includes(question.state) && (
+          <Button
+            size="sm"
+            disabled={end.busy}
+            title="Close this crewmate for good: its worktree goes, its reports stay"
+            onClick={() =>
+              void end.run(async () => {
+                await onEnd(question.id);
+                onClose();
+              })
+            }
+          >
+            {end.busy ? "Closing…" : "Close crewmate"}
+          </Button>
+        )}
         <Button ref={close} size="icon" aria-label="Close" title="Close" onClick={onClose}>
           <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
             <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
@@ -227,6 +297,7 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onClose }: Props
         </Button>
       </header>
       <div ref={box} role="region" aria-label="Session" tabIndex={0} onScroll={scrolled} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 pt-1 pb-5 -outline-offset-2 wrap-anywhere">
+        {question && <Asked question={question} read={readReports} openURL={openURL} />}
         {shown.map((entry, i) => (
           <Entry key={i} entry={entry} />
         ))}
@@ -238,8 +309,21 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onClose }: Props
       {error && <ErrorMessage message={error} className="mx-5 mb-4" />}
       {steer && (
         <footer className="px-4 pt-2 pb-4">
-          {stop.error && <ErrorMessage message={stop.error} className="mb-2" />}
-          {refusal ? <p className="px-1 text-xs text-muted-foreground">{refusal}</p> : <WordsBox box={words} stopped={crewmate.state === "stopped" || crewmate.state === "stuck"} onSend={say} />}
+          {[stop, end, allow].map((x, i) => x.error && <ErrorMessage key={i} message={x.error} className="mb-2" />)}
+          {more > 0 && (
+            <Button
+              variant="default"
+              className="mb-2 w-full"
+              disabled={allow.busy}
+              onClick={() => {
+                close.current?.focus(); // the button goes when it works again
+                void allow.run(() => onAllow(crewmate.id, more));
+              }}
+            >
+              {allow.busy ? "Starting…" : `Allow ${dollars(more)} more`}
+            </Button>
+          )}
+          {refusal ? <p className="px-1 text-xs text-muted-foreground">{refusal}</p> : <WordsBox box={words} stopped={crewmate.state === "stopped" || crewmate.state === "stuck"} answered={crewmate.state === "answered"} onSend={say} />}
         </footer>
       )}
     </aside>

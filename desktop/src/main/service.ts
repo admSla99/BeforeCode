@@ -3,7 +3,7 @@
 // the old app.
 import type { Calls } from "@shared/api";
 import * as decode from "@shared/decode";
-import type { BfcStatus, CrewLog, FirstmateTurn, GateResult, InboxData, Message, Plan, PlanDetail, Steered, SyncResult, Work } from "@shared/types";
+import type { BfcStatus, CrewLog, CrewReport, FirstmateTurn, GateResult, InboxData, Message, Plan, PlanDetail, Steered, SyncResult, Work } from "@shared/types";
 import { NotFoundError, type Bfc } from "./bfc";
 import { CrewReader } from "./crew";
 import type { Emit } from "./emit";
@@ -208,6 +208,23 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
   /** StopCrewmate ends the turn of a crewmate; its Task and its work stay. */
   async StopCrewmate(dir: string, id: string): Promise<void> {
     await this.bfc.run(dir, ["crew", "stop", id, "--json"]);
+    void this.crew.check(dir);
+  }
+
+  /** CrewReports reads what a crewmate for a question reported. */
+  CrewReports(dir: string, id: string): Promise<CrewReport[]> {
+    return this.bfc.json(dir, ["crew", "show", id, "--json"], decode.crewReports);
+  }
+
+  /** AllowCrewmate lets a crewmate at its cost limit cost so many dollars more. The amount is the one that the button named. */
+  async AllowCrewmate(dir: string, id: string, dollars: number): Promise<void> {
+    await this.bfc.run(dir, ["crew", "allow", id, dollars.toFixed(2), "--json"]);
+    void this.crew.check(dir);
+  }
+
+  /** CloseCrewmate removes the worktree of a crewmate for a question; its reports stay. */
+  async CloseCrewmate(dir: string, id: string): Promise<void> {
+    await this.bfc.run(dir, ["crew", "close", id]);
     void this.crew.check(dir);
   }
 

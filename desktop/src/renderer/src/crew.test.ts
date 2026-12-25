@@ -470,3 +470,115 @@ it("shows the plans and no panel with a bfc that does not know crew", async () =
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: /^Exports/ })).toBeTruthy();
 });
+
+// Plan bfc-1716 AC-14 (#326): the questions under the plans, and the cost limit.
+describe("a question", () => {
+  const cost = (spent: number) => ({ spent, limit: 5, allow: 5 });
+  const question = (over: object = {}) => ({ id: "crew-ab12", goal: "Why does CI fail on main?", words: "Look at why CI fails.", state: "working", stopped_by: null, model: "opus", start: minutesAgo(4.5), last_activity: minutesAgo(1), quiet: false, last_report: null, report: null, cost: cost(0.41), last_entry: null, ...over });
+  const answered = question({ state: "answered", last_report: "The cache is stale.", report: { id: "01", kind: "answer" } });
+  const both = (crewmates: object[], ...questions: object[]) => emit("crew", { repository: "C:/work/shop", crewmates, questions });
+  const lines = () => within(within(panel()!).getByRole("list", { name: "Questions" })).getAllByRole("listitem").map((li) => li.textContent!.replace(/\s+/g, " ").trim());
+  const button = (name: string | RegExp) => within(sheet()!).queryByRole("button", { name }) as HTMLButtonElement | null;
+  beforeEach(() => void calls.CrewReports.mockResolvedValue([]));
+  const text = "The cache is stale.\n\n## Evidence\n\n- `ci.yml:12` <img src=x>\n- [the run](https://example.com/run)\n\n## Not checked\n\nnone";
+
+  it("has one line under the plans, and keeps the panel while it is open", async () => {
+    await showApp();
+    await both([crewmate(2)], question({ last_entry: ran("Bash", { command: "gh run view 5" }) }));
+    expect(fold().textContent).toContain("2 crewmates at work");
+    expect(fold().textContent).toContain("Exports, 1 question");
+    expect(nodes()).toHaveLength(4); // it is no Task on the line
+    expect(lines()).toEqual(["Why does CI fail on main? Working: Runs gh run view 5"]);
+    await both([], answered);
+    expect(fold().textContent).toContain("1 crewmate answered");
+    expect(within(panel()!).queryByRole("list", { name: /^Tasks/ })).toBeNull();
+    expect(lines()).toEqual(["Why does CI fail on main? Answered"]);
+    await click(fold());
+    expect(panel()!.textContent).toContain("Why does CI fail on main?");
+    await both([]);
+    expect(panel()).toBeNull();
+  });
+
+  it("opens with its goal, words and newest report whole, and a link of it outside", async () => {
+    calls.CrewReports.mockResolvedValue([{ id: "00", kind: "stuck", sure: "", text: "No access.", at: "" }, { id: "01", kind: "answer", sure: "medium", text, at: "" }]);
+    await showApp();
+    await both([], answered);
+    await click(node(/Why does CI fail/));
+    await settle();
+    expect(sheet()!.getAttribute("aria-label")).toBe("Crewmate crew-ab12");
+    expect(within(sheet()!).getByRole("heading", { level: 2, name: "Why does CI fail on main?" })).toBeTruthy();
+    expect(sheet()!.textContent).toContain("Crewmate crew-ab12 with opus. Answered. Ask it further, or close it.");
+    expect(sheet()!.textContent).toContain("Cost $0.41 of $5.00");
+    expect(session().textContent).toMatch(/^You askedLook at why CI fails\..*Answer, how sure: medium.*The cache is stale\..*Not checked.*Reading the plan\./s);
+    expect(session().textContent).not.toContain("No access.");
+    expect(session().querySelector("img")).toBeNull();
+    await click(within(session()).getByText("the run"));
+    expect(calls.OpenURL).toHaveBeenCalledExactlyOnceWith("https://example.com/run");
+    expect(calls.CrewReports).toHaveBeenCalledExactlyOnceWith("C:/work/shop", "crew-ab12");
+    // A new report comes without a click.
+    calls.CrewReports.mockResolvedValue([{ id: "02", kind: "stuck", sure: "", text: "Which log?", at: "" }]);
+    await both([], { ...answered, state: "stuck", report: { id: "02", kind: "stuck" } });
+    await settle();
+    expect(session().textContent).toContain("Why it is stuckWhich log?");
+  });
+
+  it("takes words, a stop and the closing with the keyboard alone", async () => {
+    calls.SteerCrewmate.mockResolvedValue({ words: "01", state: "starting" });
+    await showApp();
+    await both([], question());
+    node(/Why does CI fail/).focus();
+    await click(document.activeElement!);
+    await settle();
+    expect(button("Close crewmate")).toBeNull(); // it works: only Stop
+    button("Stop")!.focus();
+    await click(document.activeElement!);
+    expect(calls.StopCrewmate).toHaveBeenCalledExactlyOnceWith("C:/work/shop", "crew-ab12");
+    await both([], answered);
+    const box = within(sheet()!).getByRole("textbox", { name: "Message to this crewmate" }) as HTMLTextAreaElement;
+    expect(box.placeholder).toBe("Ask it further");
+    await fireEvent.input(box, { target: { value: "And the lint?" } });
+    await fireEvent.keyDown(box, { key: "Enter" });
+    expect(calls.SteerCrewmate).toHaveBeenCalledExactlyOnceWith("C:/work/shop", "crew-ab12", "And the lint?");
+
+    calls.CloseCrewmate.mockRejectedValueOnce(new Error("crew-ab12 is closed, but its worktree is still there"));
+    button("Close crewmate")!.focus();
+    await click(document.activeElement!);
+    await settle();
+    expect(within(sheet()!).getByRole("alert").textContent).toContain("still there");
+    await click(button("Close crewmate")!);
+    await settle();
+    expect(calls.CloseCrewmate).toHaveBeenLastCalledWith("C:/work/shop", "crew-ab12");
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("at its cost limit says what it cost and allows the named amount, as a crewmate of a Task does", async () => {
+    await showApp();
+    const limited = { state: "stopped", stopped_by: "limit", cost: cost(5.02) };
+    await both([crewmate(2, limited)], question(limited));
+    expect(fold().textContent).toContain("2 crewmates stopped");
+    for (const [name, id] of [[/Why does CI fail/, "crew-ab12"], [/Wire the flag/, "bfc-aaaa/T-2"]] as const) {
+      expect(node(name).textContent).toContain("At its cost limit, $5.02 of $5.00");
+      expect(node(name).querySelector("svg")!.getAttribute("class")).toContain("text-warning");
+      await click(node(name));
+      await settle();
+      expect(sheet()!.textContent!.split("$5.02 of $5.00")).toHaveLength(2); // once
+      expect(within(sheet()!).queryByRole("textbox")).toBeNull();
+      button("Allow $5.00 more")!.focus();
+      await click(document.activeElement!);
+      expect(calls.AllowCrewmate).toHaveBeenLastCalledWith("C:/work/shop", id, 5);
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    }
+    expect(calls.AllowCrewmate).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows nothing of it with an older bfc", async () => {
+    await showApp();
+    await crew(crewmate(2));
+    expect(within(panel()!).queryByRole("list", { name: "Questions" })).toBeNull();
+    await click(node(/Wire the flag/));
+    await settle();
+    expect(sheet()!.textContent).not.toMatch(/Cost|Allow|Close crewmate/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

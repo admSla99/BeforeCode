@@ -4,6 +4,7 @@ import type {
   BfcStatus,
   Crew,
   CrewLog,
+  CrewReport,
   FirstmateEvent,
   FirstmateTurn,
   GateResult,
@@ -38,6 +39,12 @@ export interface Calls {
   /** Says text to a crewmate, exactly as typed. */
   SteerCrewmate(dir: string, id: string, text: string): Promise<Steered>;
   StopCrewmate(dir: string, id: string): Promise<void>;
+  /** The reports of a crewmate for a question, whole and oldest first (#326). */
+  CrewReports(dir: string, id: string): Promise<CrewReport[]>;
+  /** Allows a crewmate at its cost limit so many dollars more, which starts it again. */
+  AllowCrewmate(dir: string, id: string, dollars: number): Promise<void>;
+  /** Closes a crewmate for a question: its worktree goes, its reports stay. */
+  CloseCrewmate(dir: string, id: string): Promise<void>;
   Comment(dir: string, id: string, ref: string, body: string): Promise<Message>;
   Ask(dir: string, id: string, to: string[], ref: string, body: string): Promise<Message>;
   Reply(dir: string, messageID: string, to: string[], body: string): Promise<Message>;
@@ -83,6 +90,9 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   CrewLog: ["string", "string", "number"],
   SteerCrewmate: ["string", "string", "string"],
   StopCrewmate: ["string", "string"],
+  CrewReports: ["string", "string"],
+  AllowCrewmate: ["string", "string", "number"],
+  CloseCrewmate: ["string", "string"],
   Comment: ["string", "string", "string", "string"],
   Ask: ["string", "string", "strings", "string", "string"],
   Reply: ["string", "string", "strings", "string"],

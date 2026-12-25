@@ -8,8 +8,11 @@ import type {
   ApprovalInWords,
   Crew,
   CrewEntry,
+  CrewCost,
   CrewLog,
   Crewmate,
+  CrewQuestion,
+  CrewReport,
   CrewWords,
   FirstmateLogEvent,
   FirstmateTurn,
@@ -185,6 +188,9 @@ const record: Decoder<Record<string, unknown>> = (v, at = "") => (v == null ? {}
 
 const crewEntry = object<CrewEntry>({ at: nullable(text), kind: text, text, tool: text, tool_id: text, input: record, id: optional(text), from: optional(text) });
 
+const crewCost = object<CrewCost>({ spent: number, limit: nullable(number), allow: nullable(number) });
+const reportName = nullable(object<{ id: string; kind: string }>({ id: text, kind: text }));
+
 /** crew is bfc crew status --json; the app adds repository. */
 export const crew = object<Crew>({
   repository: text,
@@ -203,12 +209,35 @@ export const crew = object<Crew>({
       last_activity: nullable(text),
       quiet: flag,
       last_report: nullable(text),
-      report: optional(nullable(object<{ id: string; kind: string }>({ id: text, kind: text }))),
+      report: optional(reportName),
+      cost: optional(crewCost),
       last_entry: nullable(crewEntry),
     }),
   ),
   finished: optional(list(object<{ short_id: string; at: string }>({ short_id: text, at: text }))),
+  questions: optional(
+    list(
+      object<CrewQuestion>({
+        id: text,
+        goal: text,
+        words: text,
+        state: text,
+        stopped_by: nullable(text),
+        model: nullable(text),
+        start: nullable(text),
+        last_activity: nullable(text),
+        quiet: flag,
+        last_report: nullable(text),
+        report: reportName,
+        cost: crewCost,
+        last_entry: nullable(crewEntry),
+      }),
+    ),
+  ),
 });
+
+/** crewReports are the reports of bfc crew show --json, oldest first. */
+export const crewReports: Decoder<CrewReport[]> = (v) => object<{ reports: CrewReport[] }>({ reports: list(object<CrewReport>({ id: text, kind: text, sure: text, text, at: text })) })(v).reports;
 
 /** crewLog is bfc crew log --json. */
 export const crewLog = object<CrewLog>({ id: text, entries: list(crewEntry), unread: optional(list(object<CrewWords>({ id: text, from: text, text }))), next: number });
