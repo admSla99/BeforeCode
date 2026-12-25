@@ -97,7 +97,8 @@ export class CrewReader {
 
   /** news says whether something came since dir opened that the First mate was not woken for. */
   private news({ crewmates, finished }: Crew): boolean {
-    const reports = crewmates.flatMap((c) => (c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: idTime(c.report.id) }] : []));
+    // The session of a working one goes on for a moment after its report; bfc tells of it once that ended.
+    const reports = crewmates.flatMap((c) => (c.state !== "working" && c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: idTime(c.report.id) }] : []));
     // bfc says the time of a plan in whole seconds.
     const plans = (finished ?? []).map((f) => ({ key: f.short_id, at: Date.parse(f.at) + 999 }));
     const fresh = [...reports, ...plans].filter((x) => x.at >= this.opened && !this.told.has(x.key));

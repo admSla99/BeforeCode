@@ -137,6 +137,54 @@ Tried twice.'`)
 	asPerson(t)
 }
 
+// AC-4, AC-7: the session goes on for a moment after its report. A wake or a
+// message in that time is not told of it and does not use it up: once the
+// crewmate waits, one turn is told so.
+func TestAReportOfASessionThatStillRunsIsToldLater(t *testing.T) {
+	t.Parallel()
+	r := newWakeRun(t, "true")
+	gate := filepath.ToSlash(filepath.Join(r.gates, "closing"))
+	r.firstTurns(`$BFC crew report stuck -m 'Which client?'; until [ -f '` + gate + `' ]; do sleep 0.05; done`)
+	r.start()
+	r.eventually("the report", func() bool {
+		_, ok := runDirIn(t, r.dir).newestReport(r.short, "T-1")
+		return ok
+	})
+	if c := r.crewmate("T-1"); c.State != crewWorking || c.Report == nil {
+		t.Fatalf("crewmate = %+v, want it still at work after its report", c)
+	}
+	if told := r.wake(); told != "" {
+		t.Errorf("woke before the crewmate waits:\n%s", told)
+	}
+	mustBfc(t, r.dir, "firstmate", "-m", "How is it going?")
+	writeFile(t, gate, "")
+	r.wait()
+
+	if told := r.wake(); !strings.Contains(told, "reports stuck: Which client?") || !strings.Contains(told, "It waits for you") {
+		t.Errorf("told:\n%s", told)
+	}
+	if hs := r.handoffs("T-1"); len(hs) != 1 {
+		t.Errorf("Handoffs = %+v, want its Task Blocked after that turn", hs)
+	}
+}
+
+// AC-4: a report of a crewmate that went on by the words of the developer is
+// told, but starts no turn: there is nothing to do.
+func TestAStuckReportThatIsOverWakesNobody(t *testing.T) {
+	t.Parallel()
+	dir, short, id, _ := workingCrewmate(t)
+	d := runDirIn(t, dir)
+	if err := os.Remove(d.lock()); err != nil {
+		t.Fatal(err)
+	}
+	turns := firstTurnWithClaude(t, dir)
+	if _, err := d.addReport(short, "T-1", crewReport{Kind: reportStuck, Text: "Which client?", Claim: claimEvents(t, dir, id)[0].ID.String()}); err != nil {
+		t.Fatal(err)
+	}
+	mustBfc(t, dir, "handoff", short, "T-1", "--done", "--no-checks", "none", "-m", "Done.")
+	sleeps(t, dir, turns, "its work is completed")
+}
+
 // AC-7: a decision that the First mate leaves is one Question to the plan
 // author, and its answer starts the runner as before.
 func TestADecisionBecomesOneQuestion(t *testing.T) {

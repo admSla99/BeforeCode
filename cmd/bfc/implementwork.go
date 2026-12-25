@@ -581,7 +581,9 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		if failed {
 			w.say("%s could not resume its session (%v); starting a new one.", task, err)
 			t = fresh()
-			t.Prompt = strings.TrimSpace(t.Prompt + "\n\n" + prompt)
+			if !strings.Contains(t.Prompt, prompt) { // a merge conflict is in it already
+				t.Prompt += "\n\n" + prompt
+			}
 			answer, _, err = w.session(t, task)
 		}
 		sessErr = err

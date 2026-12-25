@@ -25,17 +25,21 @@ type toldReport struct {
 	Crewmate, short, task string
 	// waits says that the Crewmate is stuck now and this is why.
 	waits bool
+	// over says that the Crewmate went on after it.
+	over bool
 	// now is what it does, for the First mate.
 	now string
 }
 
 // wakes reports whether the report starts a turn of its own: work that is done
-// goes on by itself.
-func (r toldReport) wakes() bool { return r.Kind != reportDone }
+// and a Crewmate that went on need nobody.
+func (r toldReport) wakes() bool { return r.Kind != reportDone && !r.over }
 
 // gatherReports returns the reports of the Crewmates of v that came after
 // before, the ID of the last one told by Crewmate, and brings told up to date.
-// A report done is told once its work is merged. One that a Crewmate still
+// A report done is told once its work is merged, and any other once the turn that
+// it ends is over: until then the session still runs, and the Crewmate waits for
+// nobody yet. One that a Crewmate still
 // waits with is told again: nothing else would go on with it. first says that no
 // turn was told of anything yet; then older reports are no news.
 func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]string) []toldReport {
@@ -52,7 +56,15 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 		if stuck && !slices.ContainsFunc(reps, func(r crewReport) bool { return r.ID == mark.ID }) {
 			reps = append(reps, mark)
 		}
+		// The turn is over once the Crewmate is stuck or its Claim has ended.
+		claim := ""
+		if t.State == core.TaskClaimed && !stuck {
+			claim = v.Status.Tasks[t.ID].Claim.Event.String()
+		}
 		for i, rep := range reps {
+			if claim != "" && rep.Claim == claim {
+				break
+			}
 			if rep.Kind == reportDone && (i < len(reps)-1 || t.State != core.TaskCompleted) {
 				continue
 			}
@@ -69,7 +81,7 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 			case t.State == core.TaskPaused:
 				r.now = "Its Task is Blocked and in the Inbox."
 			default:
-				r.now = "Nothing to do: it went on."
+				r.over, r.now = true, "Nothing to do: it went on."
 			}
 			out = append(out, r)
 		}

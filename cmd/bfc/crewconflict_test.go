@@ -88,6 +88,21 @@ func TestAConflictIsResolvedByItsCrewmate(t *testing.T) {
 	}
 }
 
+// A conflict whose session cannot be resumed goes to a new one, which is told of
+// it once.
+func TestAConflictOfALostSession(t *testing.T) {
+	t.Parallel()
+	r := newConflict(t, "true", resolve+readAgain+sayDone)
+	setEnv(t, "FAKECLAUDE_RESUME_FIXTURE", claudeFixture("badresume.jsonl"))
+	setEnv(t, "FAKECLAUDE_RESUME_EXIT", "1")
+	r.start()
+	r.wait()
+	starts := r.starts("T-2")
+	if last := starts[len(starts)-1]; len(starts) != 3 || resumes(last) || strings.Count(last.prompt, "is not merged yet: it conflicts") != 1 {
+		t.Errorf("starts = %+v, want a new session told once", starts)
+	}
+}
+
 // AC-11: --no-checks stands for the new reading, and its reason is in the
 // Handoff.
 func TestAResolvedConflictWithoutChecks(t *testing.T) {

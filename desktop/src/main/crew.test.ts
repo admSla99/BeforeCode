@@ -208,6 +208,17 @@ it("wakes the First mate once for new reports, not for done, and not again when 
   await waitFor(() => woken(repo) === 3);
 });
 
+// The session goes on for a moment after its report; bfc says "stuck" when it ended.
+it("wakes for a report only once the crewmate waits", async () => {
+  const { repo } = await opened([crewmate()], {});
+  const id = idAt(0);
+  write(repo, answer([reported(1, "working", "stuck", id)]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+  write(repo, answer([reported(1, "stuck", "stuck", id)]));
+  await waitFor(() => woken(repo) === 2);
+});
+
 it("wakes the First mate once for a plan that the runner finished", async () => {
   const { repo } = await opened([reported(1, "completed", "done")], {});
   const at = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
