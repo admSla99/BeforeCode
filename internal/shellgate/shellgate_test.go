@@ -201,6 +201,7 @@ func TestFixedLooksIntoLoopsConditionsAndWrappers(t *testing.T) {
 			"rtk run 'ls; " + c.command + "'",
 			"rtk err " + c.command,
 			"rtk err ls ';' " + c.command,
+			"rtk err -c ls ';' " + c.command,
 			"rtk test 'ls && " + c.command + "'",
 			"rtk summary " + c.command,
 			"rtk sh -c '" + c.command + "'",
