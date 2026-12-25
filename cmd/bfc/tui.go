@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -653,6 +654,10 @@ func (y *tuiSyncer) Sync(ctx context.Context) tui.SyncResult {
 	if err != nil {
 		return offline(err)
 	}
+	var closed []string
+	if d, err := runDirOf(ctx, s); err == nil {
+		closed = closeOldQuestions(ctx, s, d, time.Now())
+	}
 	set, err := syncSettings(s)
 	switch {
 	case err != nil:
@@ -687,7 +692,7 @@ func (y *tuiSyncer) Sync(ctx context.Context) tui.SyncResult {
 			return offline(err)
 		}
 	}
-	return tui.SyncResult{Outcome: tui.SyncOK, Changed: changed, Notice: strings.Join(lines, "; ")}
+	return tui.SyncResult{Outcome: tui.SyncOK, Changed: changed, Notice: strings.Join(append(closed, lines...), "; ")}
 }
 
 func firstLine(s string) string {

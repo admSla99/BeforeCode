@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -48,10 +47,10 @@ const crewCommand = "bfc crew status"
 func newCrewCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "crew",
-		Short: "Show, steer and stop the crewmates of this clone: the sessions its runner started for Tasks",
+		Short: "Show, steer and stop the crewmates of this clone: one for each Task its runner started, and one for each question",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewAllowCmd(), newCrewReportCmd())
+	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewAllowCmd(), newCrewReportCmd(), newCrewSpawnCmd(), newCrewShowCmd(), newCrewCloseCmd(), newCrewWorkCmd())
 	return cmd
 }
 
@@ -61,6 +60,9 @@ type crewJSON struct {
 	Crewmates []crewmateJSON `json:"crewmates"`
 	// Finished are the plans that the runner finished.
 	Finished []finishedPlanJSON `json:"finished"`
+	// Questions are the Crewmates for a question. They stand apart, so that an
+	// older Desktop app does not take them for those of Tasks.
+	Questions []questionJSON `json:"questions"`
 }
 
 // finishedPlanJSON is a plan whose Tasks are all merged, after its Change
@@ -75,6 +77,8 @@ type finishedPlanJSON struct {
 type crewReportJSON struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
+	// Sure is how sure an answer is.
+	Sure string `json:"sure,omitempty"`
 }
 
 // crewmateJSON is one Crewmate. What is not known is null.
@@ -125,7 +129,7 @@ type crewEntryJSON struct {
 }
 
 func newCrewStatusCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, all bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "List the crewmates: what each works on, its state and its last activity",
@@ -133,7 +137,9 @@ func newCrewStatusCmd() *cobra.Command {
 for, of the plans bfc work shows. A crewmate is working, stopped (bfc crew stop
 ended its turn, or it used up its cost limit), stuck (it cannot go on and waits for the First mate),
 interrupted (its Claim is held and no runner works on it), paused, blocked or
-completed. A working one whose session said nothing for 20 minutes is marked quiet; nothing
+completed. After them come the crewmates for a question (bfc crew spawn), which
+are working, stopped, stuck, interrupted or answered; --all lists the closed
+ones too. A working one whose session said nothing for 20 minutes is marked quiet; nothing
 stops it. It reads only this clone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -145,13 +151,23 @@ stops it. It reads only this clone.`,
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew, Finished: finished})
+			questions, err := gatherQuestions(cmd.Context(), s, time.Now(), all)
+			if err != nil {
+				return err
 			}
-			return printCrew(cmd.OutOrStdout(), crew)
+			if asJSON {
+				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew, Finished: finished, Questions: questions})
+			}
+			if len(crew) > 0 || len(questions) == 0 {
+				if err := printCrew(cmd.OutOrStdout(), crew); err != nil {
+					return err
+				}
+			}
+			return printQuestions(cmd.OutOrStdout(), questions)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
+	cmd.Flags().BoolVar(&all, "all", false, "list the closed crewmates for a question too")
 	return cmd
 }
 
@@ -159,7 +175,7 @@ func newCrewLogCmd() *cobra.Command {
 	var asJSON bool
 	var after int64
 	cmd := &cobra.Command{
-		Use:   "log <Short ID>/T-<n>",
+		Use:   "log <Short ID>/T-<n> | <crew-ID>",
 		Short: "Print the session of a crewmate",
 		Long: `Prints the session of a crewmate: its texts, tool calls, results, errors,
 what was said to it and the notes of bfc. A long session starts at its last 256 KiB. With --json, next
@@ -178,14 +194,14 @@ was written since.`,
 			if !cmd.Flags().Changed("after") {
 				after = -1
 			}
-			m := crewmateID.FindStringSubmatch(args[0])
-			if m == nil {
-				return fmt.Errorf("%q is not the ID of a crewmate, such as bfc-5v7x/T-2; `%s` lists them", args[0], crewCommand)
+			short, task, err := parseCrewID(args[0])
+			if err != nil {
+				return err
 			}
 			// Before the log: words that are read in between are in both, not
 			// in neither.
-			unread := d.unread(m[1], m[2])
-			entries, next, err := readRunLog(d.taskLog(m[1], m[2]), after)
+			unread := d.unread(short, task)
+			entries, next, err := readRunLog(d.taskLog(short, task), after)
 			if errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("this clone has no session log of %s: the log is gone, or no crewmate worked on it here; `%s` lists the crewmates", args[0], crewCommand)
 			}
@@ -209,10 +225,6 @@ was written since.`,
 	cmd.Flags().Int64Var(&after, "after", 0, "print only what the log has after this byte offset, the next of an earlier call")
 	return cmd
 }
-
-// crewmateID is the ID of a Crewmate; it keeps any other name out of the path
-// of the log.
-var crewmateID = regexp.MustCompile(`^(bfc-[0-9a-z]+)/(T-[0-9]+)$`)
 
 func printIndented(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
@@ -534,7 +546,7 @@ func (e logLine) lines() []string {
 
 func printCrew(w io.Writer, crew []crewmateJSON) error {
 	if len(crew) == 0 {
-		_, err := fmt.Fprintln(w, "No crewmates: the runner of this clone started no session for a Task of an open plan.")
+		_, err := fmt.Fprintln(w, "No crewmates: the runner of this clone started no session for a Task of an open plan, and no question is open.")
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)

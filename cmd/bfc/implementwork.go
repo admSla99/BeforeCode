@@ -46,6 +46,8 @@ type implementWork struct {
 	awaitsReply bool
 	// isStuck says that the Crewmate waits for the First mate.
 	isStuck bool
+	// question is that of a Crewmate without a Task, nil for a plan.
+	question *crewQuestion
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -1021,7 +1023,10 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		defer w.stateMu.Lock()
 	}
 	what := work{role: roleTask, plan: w.su.plan.ShortID, task: task}
-	if task == "" {
+	switch {
+	case w.question != nil:
+		what = work{role: roleCrewmate, plan: w.question.Plan, crewmate: task}
+	case task == "":
 		what.role = rolePullRequest
 	}
 	heard := &hearing{w: w, task: task}

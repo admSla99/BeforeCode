@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/agent/claude"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
@@ -116,9 +117,18 @@ func handOverTo(d runDir, short string) (bool, string, error) {
 	return true, fmt.Sprintf("handed %s to %s; bfc run status lists what it does.", short, describeHolder(rec)), nil
 }
 
-// spawnRunner starts bfc run <id> as a process that outlives this one: its
-// own session or process group, no terminal, its output in runner.log.
+// spawnRunner starts bfc run <id> as a process that outlives this one, its
+// output in runner.log.
 func spawnRunner(cmd *cobra.Command, d runDir, short string) error {
+	if err := spawnDetached(cmd, d, d.runnerLog(), "run", short); err != nil {
+		return fmt.Errorf("starting the runner: %w", err)
+	}
+	return nil
+}
+
+// spawnDetached starts bfc with args as a process that outlives this one: its
+// own session or process group, no terminal, its output in the file log.
+func spawnDetached(cmd *cobra.Command, d runDir, log string, args ...string) error {
 	exe, err := executable(cmd)
 	if err != nil {
 		return err
@@ -130,23 +140,24 @@ func spawnRunner(cmd *cobra.Command, d runDir, short string) error {
 	if err := os.MkdirAll(string(d), 0o755); err != nil {
 		return err
 	}
-	logf, err := os.OpenFile(d.runnerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logf, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = logf.Close() }()
-	c := exec.Command(exe, "run", short)
+	c := exec.Command(exe, args...)
 	c.Dir = wd
-	// The detached runner owns its sessions and writes its own Claims and
-	// Handoffs; it is not a command inside the session that launched it.
+	// The detached process owns its sessions, and the runner writes its own
+	// Claims and Handoffs; it is not a command inside the session that launched
+	// it.
 	c.Env = slices.DeleteFunc(append(os.Environ(), extraEnv(cmd)...), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return strings.EqualFold(name, agentEnv) || strings.EqualFold(name, runEnv)
+		return strings.EqualFold(name, agentEnv) || strings.EqualFold(name, runEnv) || strings.EqualFold(name, claude.StartedEnv)
 	})
 	c.Stdout, c.Stderr = logf, logf
 	detach(c)
 	if err := c.Start(); err != nil {
-		return fmt.Errorf("starting the runner: %w", err)
+		return err
 	}
 	return c.Process.Release()
 }

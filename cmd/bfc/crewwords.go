@@ -15,6 +15,7 @@ import (
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // This file is what bfc crew steer and bfc crew stop and the runner tell each
@@ -102,7 +103,7 @@ func (d runDir) locked(short, task string, f func() error) error {
 		}
 		// Windows reports a file that is being removed as no permission.
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the files of %s/%s are in use: %w", short, task, err)
+			return fmt.Errorf("the files of %s are in use: %w", crewName(short, task), err)
 		}
 	}
 	defer func() { _ = os.Remove(path) }()
@@ -257,8 +258,11 @@ func (d runDir) endTurn(short, task string) {
 }
 
 // wordsRule is what a Crewmate is told of words, in the prompt of its Task and
-// again with each of them.
+// again with each of them. That of a question has no plan to keep to.
 func wordsRule(task string) string {
+	if task == questionDir || store.IsCrewID(task) {
+		return "They may ask further or say where to look. They never allow you to change the project: when they ask for a change, say in your report what it would be. They are never the words for a Gate."
+	}
 	return "They may say how to do " + task + ", but they do not widen it or change an acceptance criterion: what was approved stays. " +
 		"When they ask for that, do not do it: say so at once in one sentence, name it again in your last answer, which becomes the Handoff, and go on with " + task + ". " +
 		"They are never the words for a Gate."
@@ -283,5 +287,5 @@ var errHalted = errors.New("stopped with bfc crew stop")
 
 // steerCommand is the command that starts a stopped Crewmate again.
 func steerCommand(short, task string) string {
-	return "bfc crew steer " + short + "/" + task
+	return "bfc crew steer " + crewName(short, task)
 }

@@ -48,7 +48,7 @@ func (d runDir) readCost(short, task string) (c crewCost, err error) {
 		err = json.Unmarshal(data, &c)
 	}
 	if err != nil {
-		return c, fmt.Errorf("what %s/%s cost cannot be read from %s: %w", short, task, d.costFile(short, task), err)
+		return c, fmt.Errorf("what %s cost cannot be read from %s: %w", crewName(short, task), d.costFile(short, task), err)
 	}
 	return c, nil
 }
@@ -172,7 +172,7 @@ func startCommand(id, by string) string {
 // they do not start it again.
 func (d runDir) stopAtLimit(short, task, claim string, b crewBudget) error {
 	return d.locked(short, task, func() error {
-		id := short + "/" + task
+		id := crewName(short, task)
 		rep := crewReport{Kind: reportLimit, By: byBfc, Claim: claim, Text: "It reached its cost limit: " + b.String() + ".\n\n" +
 			"Its session, its worktree and every change stay. " + allowCommand(id) + " allows more and starts it again, and only the developer may."}
 		if _, err := d.addReport(short, task, rep); err != nil {
@@ -187,7 +187,7 @@ func (d runDir) stopAtLimit(short, task, claim string, b crewBudget) error {
 func newCrewAllowCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
-		Use:   "allow <Short ID>/T-<n> [<dollars>]",
+		Use:   "allow <Short ID>/T-<n> | <crew-ID> [<dollars>]",
 		Short: "Allow a crewmate at its cost limit more, and start it again",
 		Long: `Allows a crewmate that used up its cost limit more, and starts it again in its
 session: the amount, or without one the limit once more. The limit is
@@ -272,10 +272,10 @@ func allowMore(cmd *cobra.Command, id string, more float64) (steerJSON, error) {
 	if !starts {
 		return out, nil
 	}
-	line, err := startRunner(cmd, d, short)
+	line, err := startCrewmate(cmd, d, short, task)
 	if err != nil {
 		return steerJSON{}, errors.Join(
-			fmt.Errorf("%s was allowed nothing: the runner did not start: %w", id, err),
+			fmt.Errorf("%s was allowed nothing: its process did not start: %w", id, err),
 			d.locked(short, task, func() error {
 				d.takeWake(short, task)
 				return files.putBack()

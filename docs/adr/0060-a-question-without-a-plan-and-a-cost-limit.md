@@ -22,7 +22,16 @@ Claude Code ends a process at `--max-budget-usd`. Tried with 2.1.358 (`internal/
 7. **Nothing ships from it, and `gate.allow` cannot lift that.** The shell gate refuses a commit, a push, whatever makes or moves a branch of the clone, `gh` except to read, what publishes, and every `bfc` command but those that read and `bfc crew report`. HEAD stays detached, so that a merge to try something moves no branch. The session's own list of tools leaves the same out, for a repository without the hooks. As in ADR 0042 this stops mistakes, not a script that hides a command.
 8. **Its role is `crewmate`**: the tools of a Task, effort medium, the project's skills, `rtk` as for a Task and the first of `claude.models`. It works for one developer, so its keys can be personal. In the team's file the role needs config version 13; a file without it stays valid in its version.
 
+9. **`bfc crew spawn` starts a Crewmate for one question**, with the goal in one sentence and the developer's words, and no plan, Claim or Approval. Each is a process of its own that ends with its turn, not work of the runner, which schedules the Tasks of plans; `run.parallel` does not count it until #323. Its ID is `crew-<4 characters>`, and its files are those of a Task for the pair (`crew`, ID), so that words, stop, reports, log and limit are the same code. None of it is in the Plans ref.
+10. **It ends each turn with the report `answer` or `stuck`.** An answer says how sure it is, comes first, and has the headings `## Evidence` and `## Not checked`; `bfc` refuses it otherwise. A turn without a report is sent back once. The prompt says that the worktree goes away, so what matters must be in the report.
+11. **An answered one stays open, so that the developer can ask further, and closes by itself after 7 days** without activity, because its worktree takes room on the disk (the maintainer, 2026-12-25). `bfc sync` and `spawn` do that. One that is stopped, stuck or interrupted is not finished, so `bfc doctor` only names it. `bfc crew close` does it at once. Closing removes the worktree with every change and nothing else: reports, log and cost stay, and no code deletes a report by age.
+12. **Only the worktree of a question can be removed this way.** The place follows from the ID alone, which has one form, and must be a worktree that git knows there. The files go before what git knows of them, so that a file in use leaves something to try again.
+
 ## Considered options
+
+- **A Task without a plan for a question.** Rejected: a Claim, a branch and a merge for something that changes nothing.
+- **Work of the runner.** Not chosen: it schedules Tasks after their `after:` lines, and a question would wait for them.
+- **Turn the worktree of a question into the change.** Rejected: a change needs a plan (#312).
 
 - **Give each process the whole limit.** Rejected: every answer, word and merge conflict would start it anew.
 - **Block the Task at the limit.** Not chosen: the Claim and the session would be given up for something that only needs a yes.
