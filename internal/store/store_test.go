@@ -20,13 +20,15 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	empty := filepath.Join(dir, "gitconfig")
-	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+	gitConfig := filepath.Join(dir, "gitconfig")
+	// Maintenance outlives the git command that starts it, and changes a
+	// repository while a test copies or removes it (issue #338).
+	if err := os.WriteFile(gitConfig, []byte("[maintenance]\n\tauto = false\n"), 0o600); err != nil {
 		panic(err)
 	}
 	// The worktrees of Tasks go beneath the test's directory, not the
 	// developer's home.
-	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1", store.WorktreesEnv: filepath.Join(dir, "worktrees")} {
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": gitConfig, "GIT_CONFIG_NOSYSTEM": "1", store.WorktreesEnv: filepath.Join(dir, "worktrees")} {
 		if err := os.Setenv(k, v); err != nil {
 			panic(err)
 		}

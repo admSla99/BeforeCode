@@ -17,12 +17,14 @@ export async function goBuild(dir: string, name: string, pkg: string): Promise<s
 }
 
 /**
- * plainEnvironment gives this process git without a global or system config,
- * kept in dir; the developers are people, not agents.
+ * plainEnvironment gives this process git without the developer's global or
+ * system config; its own is kept in dir. Maintenance is off: it outlives the
+ * git command that starts it, and changes a repository while a test removes
+ * it (issue #338). The developers are people, not agents.
  */
 export function plainEnvironment(dir: string): void {
   const config = join(dir, "gitconfig");
-  writeFileSync(config, "");
+  writeFileSync(config, "[maintenance]\n\tauto = false\n");
   process.env.GIT_CONFIG_GLOBAL = config;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   delete process.env.CLAUDECODE;
