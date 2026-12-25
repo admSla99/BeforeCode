@@ -113,6 +113,15 @@ func crewmateStopped(task string) phaseEdit {
 	}
 }
 
+// crewmateAtLimit is the Crewmate of the runner's Claim on the Task, which used
+// up its cost limit.
+func crewmateAtLimit(task string) phaseEdit {
+	return func(in *PhaseInput) {
+		crewmateStopped(task)(in)
+		in.Runner.AtLimit = map[string]string{task: "$5.02 of $5.00"}
+	}
+}
+
 // independent makes T-2 a Task that does not wait for T-1.
 func independent(in *PhaseInput) {
 	in.Plan = []byte("## Tasks\n\n- T-1: Add the client.\n- T-2: Wire the flag.\n  after: none\n")
@@ -155,6 +164,9 @@ func TestPhaseOf(t *testing.T) {
 		// Plan bfc-nkp3 AC-12: a stopped Crewmate waits for its author.
 		{"stopped: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStopped("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew steer bfc-1234/T-1", []string{"T-1 was stopped by the developer"}, "interrupted"},
 		{"working: a crewmate is stopped, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStopped("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},
+		// Plan bfc-1716 AC-11: one at its cost limit waits for more, not for words.
+		{"stopped: a crewmate at its cost limit", phaseWith(phaseBase(claimed, open), crewmateAtLimit("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew allow bfc-1234/T-1", []string{"T-1 reached its cost limit ($5.02 of $5.00); bfc crew allow"}, "words"},
+		{"stopped: one at its cost limit, one stuck", phaseWith(phaseBase(claimed, claimed), independent, crewmateAtLimit("T-2"), crewmateStuck("T-1")), PhaseStopped, "bfc crew allow bfc-1234/T-2", []string{"T-2 reached its cost limit", "T-1 is stuck", "words to the crewmate"}, ""},
 		// Plan bfc-g5ya AC-14: a stuck one waits for the First mate, not for a person.
 		{"stuck: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStuck("T-1"), ran(RunnerStopped, "x")), PhaseStuck, "bfc crew steer bfc-1234/T-1", []string{"T-1 is stuck and waits for the First mate: “Which client?”"}, "interrupted"},
 		{"working: a crewmate is stuck, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStuck("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},

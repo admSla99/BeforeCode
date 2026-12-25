@@ -24,7 +24,8 @@ import (
 //	T-<n>.wake               words came for one that has no turn: the runner
 //	                         takes the Task up, although it tried it already
 //	T-<n>.halt               asks the runner to end the turn and keep the Task
-//	T-<n>.stopped.json       the Crewmate is stopped: nothing takes its Task up
+//	T-<n>.stopped.json       the Crewmate is stopped, also by its cost limit
+//	                         (crewcost.go): nothing takes its Task up
 //	T-<n>.merging            the runner merges the Task: it takes no words
 //	T-<n>.lock               held for each change of these files, briefly
 
@@ -36,8 +37,11 @@ const (
 
 // senderName names a sender in a sentence.
 func senderName(from string) string {
-	if from == fromFirstmate {
+	switch from {
+	case fromFirstmate:
 		return "the First mate"
+	case byLimit:
+		return "its cost limit"
 	}
 	return "the developer"
 }
@@ -56,6 +60,8 @@ type crewStop struct {
 	By    string    `json:"by"`
 	At    time.Time `json:"at"`
 	Claim string    `json:"claim"`
+	// Cost is what the Crewmate cost of its limit, for By byLimit.
+	Cost string `json:"cost,omitempty"`
 }
 
 func (d runDir) taskFile(short, task, suffix string) string {

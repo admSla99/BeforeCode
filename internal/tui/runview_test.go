@@ -76,6 +76,7 @@ func TestTheRunOfAStoppedCrewmate(t *testing.T) {
 	for r, want := range map[*TaskRun]string{
 		{Running: true, Stopped: true, Elapsed: 65 * time.Second}: "stopped",
 		{Running: true, Stuck: true, Elapsed: 65 * time.Second}:   "stuck",
+		{Running: true, Stopped: true, AtLimit: "$5.02 of $5.00"}: "at its cost limit",
 		{Running: true, Elapsed: 65 * time.Second}:                "running 1m05s",
 	} {
 		if got := r.state(); got != want {
@@ -181,5 +182,14 @@ func TestTheTasksTabNamesAStuckCrewmate(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("the tasks tab lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// Issue #326 (bfc-1716) AC-11: the tasks tab names what a crewmate at its cost
+// limit cost and the command that allows more.
+func TestTheTasksTabNamesACrewmateAtItsCostLimit(t *testing.T) {
+	r := TaskRun{Task: "T-2", Running: true, Stopped: true, AtLimit: "$5.02 of $5.00", Lines: []string{"x"}}
+	if got, want := r.lastOutput("bfc-5v7x"), "cost $5.02 of $5.00; bfc crew allow bfc-5v7x/T-2 allows more"; got != want {
+		t.Errorf("last output = %q, want %q", got, want)
 	}
 }

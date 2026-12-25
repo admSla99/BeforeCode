@@ -29,7 +29,7 @@ where each setting comes from (ADR 0051):
   team      the section roles of .beforecode/config.yaml on the default branch;
             change it through a pull request
   personal  .git/beforecode/config.yaml of this clone, which is never committed
-            and counts for firstmate, grill, write-plan and thread
+            and counts for firstmate, grill, write-plan, thread and crewmate
 
 The last one that has a key wins, with its whole value. bfc config set and
 bfc config unset change the personal file.`,
@@ -47,9 +47,11 @@ the next session, in this checkout and in every worktree of the clone.
   bfc config set firstmate.commands "go test, go vet"
   bfc config set grill.effort xhigh
   bfc config set thread.tools []
+  bfc config set crewmate.max_cost 5
 
 A list has commas between its entries, or is written as in YAML; it replaces
-the team's list, and [] takes away what the team added.`,
+the team's list, and [] takes away what the team added. max_cost is what each
+crewmate may cost, in dollars; without it there is no limit.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return editConfig(cmd, args[0], func(data []byte, role, key string) ([]byte, error) {
@@ -67,12 +69,18 @@ the team's list, and [] takes away what the team added.`,
 	return cmd
 }
 
+// byPerson reports whether a person runs the command, not an agent: each mark
+// of a session is enough, because one that bfc started may lose one of them.
+func byPerson(cmd *cobra.Command) bool {
+	mark, _ := lookupEnv(cmd, runEnv)
+	started, _ := lookupEnv(cmd, claude.StartedEnv)
+	return insideAgent(cmd) == "" && mark == "" && started == ""
+}
+
 // editConfig changes the developer's own file. Only a person may: a First mate
 // that could would give itself more commands.
 func editConfig(cmd *cobra.Command, name string, edit func(data []byte, role, key string) ([]byte, error)) error {
-	mark, _ := lookupEnv(cmd, runEnv)
-	started, _ := lookupEnv(cmd, claude.StartedEnv)
-	if insideAgent(cmd) != "" || mark != "" || started != "" {
+	if !byPerson(cmd) {
 		return fmt.Errorf("bfc config %s is for people and refuses to run inside an agent; run it in your own terminal", cmd.Name())
 	}
 	i := strings.LastIndex(name, ".")
@@ -140,7 +148,8 @@ type roleJSON struct {
 }
 
 type settingJSON struct {
-	// Value is a word, such as project, or a list.
+	// Value is a word, such as project, a list, or for max_cost a number, null
+	// without one.
 	Value any   `json:"value"`
 	From  layer `json:"from"`
 }
@@ -166,10 +175,8 @@ func showConfig(cmd *cobra.Command, asJSON bool) error {
 			return err
 		}
 		out := roleJSON{Role: name, Personal: config.PersonalRole(name), Offered: append([]string{}, r.offered...), Settings: map[string]settingJSON{}}
-		for _, key := range config.RoleKeys {
-			if key != config.KeyCommands || name == config.CommandsRole {
-				out.Settings[key] = settingJSON{r.Value(key), r.from[key]}
-			}
+		for _, key := range config.KeysOf(name) {
+			out.Settings[key] = settingJSON{r.Value(key), r.from[key]}
 		}
 		all = append(all, out)
 	}
@@ -188,12 +195,15 @@ func printConfig(out io.Writer, all []roleJSON) error {
 	_, _ = fmt.Fprintln(w, "ROLE\tSETTING\tVALUE\tFROM")
 	for _, r := range all {
 		name := r.Role
-		for _, key := range config.RoleKeys {
-			set, ok := r.Settings[key]
-			if !ok {
-				continue
-			}
+		for _, key := range config.KeysOf(r.Role) {
+			set := r.Settings[key]
 			value, _ := set.Value.(string)
+			if key == config.KeyMaxCost {
+				value = "no limit"
+				if d, ok := set.Value.(float64); ok {
+					value = dollars(d)
+				}
+			}
 			if list, ok := set.Value.([]string); ok {
 				value = strings.Join(list, ", ")
 				switch {

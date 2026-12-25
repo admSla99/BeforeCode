@@ -203,6 +203,7 @@ func TestConfigShowsEveryRoleWithTheLayerOfEachValue(t *testing.T) {
 	t.Parallel()
 	dir, _, _ := teamRepo(t, "roles:\n  firstmate:\n    effort: high\n    tools: [WebSearch]\n  task:\n    mcp: [docs]\n")
 	mustBfc(t, dir, "config", "set", "firstmate.skills", "release,notes")
+	mustBfc(t, dir, "config", "set", "crewmate.max_cost", "2.5")
 	var got struct {
 		Roles []struct {
 			Role     string
@@ -227,6 +228,8 @@ func TestConfigShowsEveryRoleWithTheLayerOfEachValue(t *testing.T) {
 			want["tools"] = [2]any{[]any{"WebSearch"}, "team"}
 			want["skills"] = [2]any{[]any{"release", "notes"}, "personal"}
 			want["commands"] = [2]any{[]any{}, "built in"}
+		case roleCrewmate:
+			want["max_cost"] = [2]any{2.5, "personal"}
 		case roleTask:
 			want["mcp"] = [2]any{[]any{"docs"}, "team"}
 		}
@@ -246,7 +249,7 @@ func TestConfigShowsEveryRoleWithTheLayerOfEachValue(t *testing.T) {
 		t.Errorf("roles = %q, want %q", names, all)
 	}
 	text := mustBfc(t, dir, "config")
-	for _, want := range []string{"high", "Bash, Read, Grep, Glob, WebSearch", "release, notes", "personal", "team", "built in", "plan-check"} {
+	for _, want := range []string{"high", "Bash, Read, Grep, Glob, WebSearch", "release, notes", "personal", "team", "built in", "plan-check", "$2.50"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("bfc config lacks %q:\n%s", want, text)
 		}

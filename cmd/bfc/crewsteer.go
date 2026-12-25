@@ -172,9 +172,9 @@ func lookUp(ctx context.Context, s *store.Store, d runDir, id string) (crewTarge
 	return crewTarget{crewmateJSON: crew[i], s: s, d: d, plan: v}, err
 }
 
-// refuseWords says why the Crewmate takes no words and what to do instead, nil
-// when it takes them.
-func (c crewTarget) refuseWords(ctx context.Context) error {
+// refuseTurn says why the Crewmate gets no other turn and what to do instead,
+// nil when it may.
+func (c crewTarget) refuseTurn(ctx context.Context) error {
 	edit := "a different wish is an edit of the plan: bfc edit " + c.ShortID
 	switch {
 	case c.d.isMerging(c.ShortID, c.Task):
@@ -197,6 +197,59 @@ func (c crewTarget) refuseWords(ctx context.Context) error {
 	return nil
 }
 
+// refuseWords says why the Crewmate takes no words and what to do instead, nil
+// when it takes them. Words need a turn, which one at its cost limit has not.
+func (c crewTarget) refuseWords(ctx context.Context) error {
+	if err := c.refuseTurn(ctx); err != nil {
+		return err
+	}
+	b, err := budgetOf(ctx, c.s, c.d, c.ShortID, c.Task)
+	switch {
+	case err != nil && c.State != crewWorking:
+		return fmt.Errorf("%s cannot go on: %w", c.ID, err)
+	case err == nil && b.used():
+		return fmt.Errorf("%s reached its cost limit (%s), so it takes no words; %s allows more, and only the developer may", c.ID, b, allowCommand(c.ID))
+	}
+	return nil
+}
+
+// fileChanges are files that a command changed for a Crewmate, with what they
+// had before, nil for none, to put back when it did not work out.
+type fileChanges map[string][]byte
+
+// set writes the file, or removes it without data.
+func (f fileChanges) set(path string, data []byte) error {
+	f[path], _ = os.ReadFile(path)
+	if data != nil {
+		return os.WriteFile(path, data, 0o600)
+	}
+	_ = os.Remove(path)
+	return nil
+}
+
+func (f fileChanges) putBack() error {
+	var err error
+	for path, data := range f {
+		if data == nil {
+			_ = os.Remove(path)
+			continue
+		}
+		err = errors.Join(err, os.WriteFile(path, data, 0o600))
+	}
+	return err
+}
+
+// startAgain makes the runner take up a Crewmate that is stopped or stuck. The
+// marks go first: the runner takes the wake without the lock, and must not
+// find the Crewmate still stopped then.
+func (f fileChanges) startAgain(d runDir, short, task string) error {
+	err := errors.Join(f.set(d.mark(short, task), nil), f.set(d.stuckMark(short, task), nil))
+	if err == nil {
+		err = os.WriteFile(d.wake(short, task), nil, 0o600)
+	}
+	return err
+}
+
 // steer gives the words to the Crewmate id and says what becomes of them.
 func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 	ctx := cmd.Context()
@@ -206,6 +259,7 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		return fail(err)
 	}
 	wake := false
+	files := fileChanges{}
 	if from == fromFirstmate {
 		if wake, err = inWake(ctx, s); err != nil {
 			return fail(err)
@@ -213,28 +267,6 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 	}
 	m := crewWords{ID: ulid.Make().String(), From: from, Text: text, At: time.Now().UTC()}
 	out := steerJSON{ID: id, Words: m.ID, State: steerWaiting, Message: id + " reads it when the command it runs ends."}
-	// before has the files of the Task that the words change, to put back when
-	// they cannot be said.
-	before := map[string][]byte{}
-	change := func(path string, data []byte) error {
-		before[path], _ = os.ReadFile(path)
-		if data != nil {
-			return os.WriteFile(path, data, 0o600)
-		}
-		_ = os.Remove(path)
-		return nil
-	}
-	putBack := func() error {
-		var err error
-		for path, data := range before {
-			if data == nil {
-				_ = os.Remove(path)
-				continue
-			}
-			err = errors.Join(err, os.WriteFile(path, data, 0o600))
-		}
-		return err
-	}
 	err = d.locked(short, task, func() error {
 		c, err := lookUp(ctx, s, d, id)
 		if err == nil {
@@ -251,24 +283,22 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		}
 		if from == fromDeveloper {
 			// The First mate may help it once more.
-			_ = change(d.helped(short, task), nil)
+			_ = files.set(d.helped(short, task), nil)
 		}
 		// A stop that the runner has not followed yet leaves no turn to read
 		// these words.
 		if c.State != crewWorking || isFile(d.halt(short, task)) {
 			out.State = steerStarting
-			// The marks go first: the runner takes the wake without the lock,
-			// and must not find the Crewmate still stopped then.
-			err := errors.Join(change(d.mark(short, task), nil), change(d.stuckMark(short, task), nil))
+			var err error
 			if from == fromFirstmate && c.State == crewStuck {
-				err = errors.Join(err, change(d.helped(short, task), []byte(c.plan.Status.Tasks[task].Claim.Event.String())))
+				err = files.set(d.helped(short, task), []byte(c.plan.Status.Tasks[task].Claim.Event.String()))
 			}
 			if err == nil {
-				err = os.WriteFile(d.wake(short, task), nil, 0o600)
+				err = files.startAgain(d, short, task)
 			}
 			if err != nil {
 				d.dropWords(short, task, m.ID)
-				return errors.Join(err, putBack())
+				return errors.Join(err, files.putBack())
 			}
 		}
 		return nil
@@ -286,7 +316,7 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 				d.locked(short, task, func() error {
 					d.dropWords(short, task, m.ID)
 					d.takeWake(short, task)
-					return putBack()
+					return files.putBack()
 				})))
 		}
 		out.Message = id + " goes on with it: " + line
@@ -323,7 +353,7 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 		case err != nil:
 			return err
 		case c.State == crewStopped:
-			return fmt.Errorf("%s is stopped already; %s starts it again", id, steerCommand(short, task))
+			return fmt.Errorf("%s is stopped already; %s starts it again", id, startCommand(id, *c.StoppedBy))
 		case d.isMerging(short, task):
 			return fmt.Errorf("the stop came too late: %s has finished and its work is being merged", id)
 		case c.State == crewWorking:
@@ -363,6 +393,9 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 	c, err := lookUp(ctx, s, d, id)
 	if err != nil {
 		return fail(err)
+	}
+	if c.atLimit() {
+		out.Message = id + " reached its cost limit as it was stopped; its session and its worktree stay. " + allowCommand(id) + " allows more and starts it again."
 	}
 	if c.State != crewStopped {
 		return fail(fmt.Errorf("the stop came too late: %s ended its turn by itself or got new words, and is %s", id, c.State))

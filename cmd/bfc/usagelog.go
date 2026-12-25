@@ -29,6 +29,7 @@ const (
 	roleWritePlan   = "write-plan"
 	roleThread      = "thread"
 	roleFirstmate   = "firstmate"
+	roleCrewmate    = "crewmate" // for a question; a crewmate of a Task is roleTask
 	roleDoctor      = "doctor"
 )
 

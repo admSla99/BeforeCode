@@ -36,6 +36,8 @@ const (
 	reportDone     = "done"
 	reportStuck    = "stuck"
 	reportDecision = "decision"
+	// reportLimit is only written by bfc: the Crewmate used up its cost limit.
+	reportLimit = "limit"
 )
 
 // byBfc marks a report that bfc wrote because the Crewmate did not.

@@ -1,6 +1,6 @@
 # ADR 0057: The developer and the First mate steer a Crewmate and stop it
 
-Date: 2026-12-24. Status: accepted. Decided by the maintainer in #312 and in plan bfc-nkp3 (#324), the third slice of #312. Amends [ADR 0055](0055-crewmates.md), decisions 2, 4 and 5; [ADR 0037](0037-the-runner.md), for the sessions of Tasks; and [ADR 0044](0044-the-first-mate.md), decision 3. Amended by [ADR 0058](0058-crewmates-report.md) on 2026-12-24: words also start a stuck Crewmate again (decision 3), and without a message of its developer the First mate says something only to a stuck one, once (decision 5).
+Date: 2026-12-24. Status: accepted. Decided by the maintainer in #312 and in plan bfc-nkp3 (#324), the third slice of #312. Amends [ADR 0055](0055-crewmates.md), decisions 2, 4 and 5; [ADR 0037](0037-the-runner.md), for the sessions of Tasks; and [ADR 0044](0044-the-first-mate.md), decision 3. Amended by [ADR 0058](0058-crewmates-report.md) on 2026-12-24: words also start a stuck Crewmate again (decision 3), and without a message of its developer the First mate says something only to a stuck one, once (decision 5). Amended by [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md) on 2026-12-25: a Crewmate at its cost limit is stopped too, and words do not start it (decision 3).
 
 ## Context
 

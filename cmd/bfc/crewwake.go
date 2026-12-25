@@ -32,8 +32,9 @@ type toldReport struct {
 }
 
 // wakes reports whether the report starts a turn of its own: work that is done
-// and a Crewmate that went on need nobody.
-func (r toldReport) wakes() bool { return r.Kind != reportDone && !r.over }
+// and a Crewmate that went on need nobody, and one at its cost limit waits for
+// the developer.
+func (r toldReport) wakes() bool { return r.Kind != reportDone && r.Kind != reportLimit && !r.over }
 
 // gatherReports returns the reports of the Crewmates of v that came after
 // before, the ID of the last one told by Crewmate, and brings told up to date.
@@ -56,9 +57,12 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 		if stuck && !slices.ContainsFunc(reps, func(r crewReport) bool { return r.ID == mark.ID }) {
 			reps = append(reps, mark)
 		}
-		// The turn is over once the Crewmate is stuck or its Claim has ended.
+		st, stopped := d.stopped(v, t.ID)
+		atLimit := stopped && st.By == byLimit
+		// The turn is over once the Crewmate is stuck or at its cost limit, or
+		// its Claim has ended.
 		claim := ""
-		if t.State == core.TaskClaimed && !stuck {
+		if t.State == core.TaskClaimed && !stuck && !atLimit {
 			claim = v.Status.Tasks[t.ID].Claim.Event.String()
 		}
 		for i, rep := range reps {
@@ -78,6 +82,8 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 				r.now = "It waits for you: help it once, or say nothing to it and bfc makes its Task Blocked after this turn."
 			case rep.Kind == reportDone:
 				r.now = "Its work is merged."
+			case rep.Kind == reportLimit && atLimit && i == len(reps)-1:
+				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
 			case t.State == core.TaskPaused:
 				r.now = "Its Task is Blocked and in the Inbox."
 			default:

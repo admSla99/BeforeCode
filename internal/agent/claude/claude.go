@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,7 +89,7 @@ func (Agent) Capabilities() agent.Caps {
 
 // Run implements agent.Agent. It starts
 //
-//	<command> -p --output-format stream-json --verbose --strict-mcp-config [--mcp-config <json>] [--resume <session>] [--model <model>] [--effort <level>] [--permission-mode <mode>] [--tools <tool>...] [--allowedTools <tool>...] -- <prompt>
+//	<command> -p --output-format stream-json --verbose --strict-mcp-config [--mcp-config <json>] [--resume <session>] [--model <model>] [--effort <level>] [--max-budget-usd <dollars>] [--permission-mode <mode>] [--tools <tool>...] [--allowedTools <tool>...] -- <prompt>
 //
 // in t.Dir, with no MCP servers but those of t, and sends one event for each
 // assistant text, tool call and result; lines of other types are ignored. A result that reports an
@@ -274,6 +275,9 @@ func args(t agent.Task) []string {
 	if t.Effort != "" {
 		a = append(a, "--effort", t.Effort)
 	}
+	if t.MaxCostUSD > 0 {
+		a = append(a, "--max-budget-usd", strconv.FormatFloat(t.MaxCostUSD, 'f', -1, 64))
+	}
 	if t.PermissionMode != "" {
 		a = append(a, "--permission-mode", t.PermissionMode)
 	}
@@ -304,6 +308,7 @@ type line struct {
 			Input json.RawMessage `json:"input"`
 		} `json:"content"`
 	} `json:"message"`
+	Subtype string   `json:"subtype"`
 	Result  string   `json:"result"`
 	IsError bool     `json:"is_error"`
 	Errors  []string `json:"errors"`
@@ -341,6 +346,10 @@ func (l line) usage(resumed bool) *agent.Usage {
 	}
 	return u
 }
+
+// overBudget is the subtype of the result of a turn that --max-budget-usd
+// ended.
+const overBudget = "error_max_budget_usd"
 
 // maxQuoted is how much of a line an Error quotes.
 const maxQuoted = 200
@@ -399,7 +408,11 @@ func parse(data []byte, resumed bool) (events []agent.Event, lineType string) {
 		if msg == "" {
 			msg = "claude reported an error"
 		}
-		failed := errorEvent(errors.New(msg), l.SessionID)
+		failure := errors.New(msg)
+		if l.Subtype == overBudget {
+			failure = fmt.Errorf("%w: %s", agent.ErrMaxCost, msg)
+		}
+		failed := errorEvent(failure, l.SessionID)
 		failed.Usage = l.usage(resumed)
 		events = append(events, failed)
 	}

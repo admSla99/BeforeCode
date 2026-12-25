@@ -154,6 +154,14 @@ A working crewmate reads your words when the command it runs ends, and goes on i
 
 Stop ends the turn and the command it runs. The Task stays claimed, and the session and every change in the worktree stay. The other Tasks go on. Nothing but your next words starts it again, not even `bfc run <id>`; to give the Task back instead, use `bfc run stop <id>` or `x` in the TUI. In the Desktop app a crewmate's sheet has a text box and Stop, and you can ask the First mate to do either.
 
+## Limit what a crewmate may cost
+
+```
+bfc config set crewmate.max_cost 5
+```
+
+No crewmate of this clone then costs more than 5 dollars, but for the last request to the model, which may go a little over it. `bfc` adds up all its sessions. At the limit it stops with its Task, its session and every change, and the other Tasks go on. `bfc crew allow bfc-5v7x/T-2` allows 5 dollars more and starts it again, and `bfc crew allow bfc-5v7x/T-2 2.50` another amount. Only you can do that, not an agent. The dollars are the list prices of the API, also when you pay a subscription. The setting is yours alone and is never committed.
+
 ## When a crewmate cannot go on
 
 A crewmate ends each turn with a report: done, stuck, or a decision it needs. When it forgot its commit or its report, `bfc` asks it once more. When two Tasks changed the same lines, the second crewmate gets the files, resolves them in its own worktree, runs its checks again, and the merge is tried again. Only a second conflict makes it stuck.

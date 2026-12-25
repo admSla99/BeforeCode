@@ -29,8 +29,8 @@ import (
 //	<Short ID>/stop         asks the runner to stop the plan's sessions
 //	<Short ID>/T-<n>.json   the session of a Task, and its worktree
 //	<Short ID>/T-<n>.log    the whole output of the Task's sessions
-//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go) and what
-//	                        it reports (crewreport.go)
+//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go), what it
+//	                        reports (crewreport.go) and cost (crewcost.go)
 //	<Short ID>/pull-request.log  the session that opens the pull request
 
 // runDirName is where the runner keeps its files, beneath the git common

@@ -177,7 +177,41 @@ func TestTheRolesWithPersonalSettings(t *testing.T) {
 			personal = append(personal, r)
 		}
 	}
-	if want := []string{"firstmate", "grill", "write-plan", "thread"}; !slices.Equal(personal, want) {
+	if want := []string{"firstmate", "grill", "write-plan", "thread", "crewmate"}; !slices.Equal(personal, want) {
 		t.Errorf("personal roles = %q, want %q", personal, want)
+	}
+}
+
+// Plan bfc-1716 AC-10: what one crewmate may cost is a positive amount with at
+// most two decimals, in the personal file alone.
+func TestTheCostLimitOfACrewmate(t *testing.T) {
+	t.Parallel()
+	for value, cents := range map[string]int64{"5": 500, "0.05": 5, "2.5": 250, "12.34": 1234, " 7.00 ": 700} {
+		data, err := config.SetPersonal(nil, "crewmate", "max_cost", value)
+		if err != nil {
+			t.Errorf("%q: %v", value, err)
+			continue
+		}
+		roles, err := config.ParsePersonal(data)
+		if r := roles["crewmate"]; err != nil || r.MaxCost != cents || r.MaxCostUSD() != float64(cents)/100 || r.Value("max_cost") != float64(cents)/100 {
+			t.Errorf("%q: %+v, %v; want %d cents\n%s", value, r, err, cents, data)
+		}
+		if data, err = config.UnsetPersonal(data, "crewmate", "max_cost"); err != nil || len(data) != 0 {
+			t.Errorf("unset %q: %q, %v", value, data, err)
+		}
+	}
+	for _, value := range []string{"0", "0.00", "-1", "1.234", "1e3", "5,50", "05", ".5", "5.", "abc", "", "$5", "[5]", "0x10", "Inf", "99999999"} {
+		if _, err := config.SetPersonal(nil, "crewmate", "max_cost", value); err == nil || !strings.Contains(err.Error(), "crewmate.max_cost") {
+			t.Errorf("set %q: %v, want an error that names the key", value, err)
+		}
+		if _, err := config.ParsePersonal([]byte("roles:\n  crewmate:\n    max_cost: '" + value + "'\n")); err == nil {
+			t.Errorf("a file with %q is valid", value)
+		}
+	}
+	if _, err := config.SetPersonal(nil, "firstmate", "max_cost", "5"); err == nil || !strings.Contains(err.Error(), "crewmate only") {
+		t.Errorf("a limit of the First mate: %v", err)
+	}
+	if r := (config.Role{}); r.Has("max_cost") || r.Value("max_cost") != nil {
+		t.Errorf("without a limit: %v", r.Value("max_cost"))
 	}
 }
