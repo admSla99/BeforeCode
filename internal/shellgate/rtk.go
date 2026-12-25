@@ -38,7 +38,8 @@ func behindRtk(words []string) (command []string, line string) {
 		return args, ""
 	case slices.Contains(rtkLines, rest[0]):
 		if text, ok := lineOption(rest[1:]); ok {
-			return nil, text
+			// The words stay beside it: one may be the file of a redirection.
+			return words, text
 		}
 		switch len(args) {
 		case 0:
@@ -90,7 +91,7 @@ func (p Part) BehindRtk() []string {
 	words := p.Words
 	for words[0] == "rtk" {
 		command, line := behindRtk(words)
-		if line != "" || len(command) == len(words) {
+		if line != "" || len(command) == 0 || len(command) == len(words) {
 			return p.Words
 		}
 		words = command

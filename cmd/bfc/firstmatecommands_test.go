@@ -162,7 +162,7 @@ func TestAGrillInsideTheFirstMateGetsNoMore(t *testing.T) {
 func TestTheFirstMateRunsItsCommandsBehindRtk(t *testing.T) {
 	t.Parallel()
 	const list = "It runs only bfc with prime"
-	dir, _, args := teamRepo(t, "roles:\n  firstmate:\n    commands: [go vet, cat]\n")
+	dir, _, args := teamRepo(t, "roles:\n  firstmate:\n    commands: [go vet, cat, rtk go build, rtk gain]\n")
 	mayRun(t, dir, map[string]string{
 		"rtk git log":                        "",
 		"rtk proxy git log":                  "",
@@ -175,7 +175,13 @@ func TestTheFirstMateRunsItsCommandsBehindRtk(t *testing.T) {
 		"rtk git push":                       list,
 		"rtk proxy git push":                 list,
 		"rtk go test ./...":                  list,
-		"rtk gain":                           list,
+		"rtk gain":                           "",
+		"rtk go build ./...":                 "",
+		"rtk discover":                       list,
+		`rtk run -c ""`:                      list,
+		"rtk run -c":                         list,
+		`rtk err ""`:                         list,
+		`rtk proxy ""`:                       list,
 		"rtk":                                list,
 		`rtk run -c "git log"`:               list,
 		`rtk proxy "git log"`:                list,

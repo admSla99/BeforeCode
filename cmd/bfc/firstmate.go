@@ -54,8 +54,9 @@ func firstmateRefusal(line shellgate.Line, added []string) string {
 	var why string
 	bad := slices.IndexFunc(line.Parts, func(p shellgate.Part) bool {
 		return !slices.ContainsFunc(firstmatePrefixes(added), func(prefix string) bool {
-			want, words := strings.Fields(prefix), p.BehindRtk()
-			return len(words) >= len(want) && slices.Equal(words[:len(want)], want)
+			want := strings.Fields(prefix)
+			starts := func(words []string) bool { return len(words) >= len(want) && slices.Equal(words[:len(want)], want) }
+			return starts(p.Words) || starts(p.BehindRtk())
 		})
 	})
 	switch {
