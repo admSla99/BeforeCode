@@ -30,7 +30,7 @@ import (
 // reviewTools are the only tools of the reviewer (ADR 0040): it reads files
 // and the git history, and `bfc show` for the plan with its Handoffs and
 // Evidence. It edits nothing and runs no other command; a headless session
-// cannot ask, so what is not listed is refused.
+// cannot ask, so what is not listed is refused (judgeMode).
 var reviewTools = []string{
 	"Read", "Grep", "Glob",
 	"Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)",
@@ -46,17 +46,17 @@ func reviewPrompt(shortID string, head, base string, prev *core.ChangeReview) st
 		"You did not write it and have not seen it before; judge it from what you read, not from what the author says.\n\n")
 	b.WriteString("Your working directory is a read-only checkout of the plan branch at " + head + ". Read in this order:\n")
 	b.WriteString("1. `bfc show " + shortID + "`: plan.md with its acceptance criteria (AC-1, AC-2, …), and the Handoffs of the Tasks with their Evidence, the checks that were run.\n")
-	b.WriteString("2. `git diff " + base + " " + head + "`: the whole change. `git log --stat " + base + ".." + head + "` lists its commits. Read the files in the checkout with Read, Grep and Glob.\n")
+	b.WriteString("2. `RTK_DISABLED=1 git diff " + base + " " + head + "`: the whole change. `RTK_DISABLED=1 git log --stat " + base + ".." + head + "` lists its commits. Read the files in the checkout with Read, Grep and Glob.\n")
 	if prev != nil {
 		b.WriteString("3. This is round " + fmt.Sprint(prev.Round+1) + ". The previous round read " + prev.Head + " and found these blocking Review findings; a fix session answered them since:\n")
 		b.WriteString(findingLines(prev.Blocking()))
-		b.WriteString("Read what changed since: `git range-diff " + base + " " + prev.Head + " " + head + "` and `git diff " + prev.Head + " " + head + "`. " +
+		b.WriteString("Read what changed since: `RTK_DISABLED=1 git range-diff " + base + " " + prev.Head + " " + head + "` and `RTK_DISABLED=1 git diff " + prev.Head + " " + head + "`. " +
 			"Check that each blocking finding is fixed, and look at the new code as you looked at the first.\n")
 	}
 	b.WriteString("\nJudge whether the change does what the acceptance criteria say, whether it is correct, and whether the checks of the Evidence cover it. " +
 		"A Review finding is `blocking` when a criterion is not met, the code is wrong, a check that should exist is missing or the change breaks something; " +
 		"everything else you notice is `advice`. Give a file and a line where you can. Report only what you found in the change: no praise, no repeated findings.\n\n")
-	b.WriteString("Change no file and run no command except `git diff`, `git log`, `git show`, `git range-diff` and `bfc show`; do not run `bfc review`. " +
+	b.WriteString("Change no file and run no command except `git diff`, `git log`, `git show`, `git range-diff` and `bfc show`; do not run `bfc review`. " + wholeOutput + " " +
 		"End your answer with one ```json fence that holds only this object, and nothing after it:\n\n")
 	b.WriteString("```json\n{\"verdict\": \"pass\" or \"blocking\", \"summary\": \"<two or three sentences>\", \"findings\": [{\"severity\": \"blocking\" or \"advice\", \"file\": \"<path>\", \"line\": <number>, \"text\": \"<what is wrong and why>\"}]}\n```\n\n")
 	b.WriteString("The verdict is `blocking` exactly when a finding is blocking. `file` and `line` may be left out.")
@@ -673,7 +673,7 @@ func printReview(w io.Writer, short string, res reviewResult) {
 }
 
 func changeReviewTask(short, head, base string, prev *core.ChangeReview, model, dir string) agent.Task {
-	return agent.Task{Prompt: reviewPrompt(short, head, base, prev), AllowedTools: reviewTools, Model: model, Dir: dir}
+	return agent.Task{Prompt: reviewPrompt(short, head, base, prev), AllowedTools: reviewTools, PermissionMode: judgeMode, Model: model, Dir: dir}
 }
 
 func reviewFixTask(short string, round int, branch, plan string, findings []core.ReviewFinding, model, dir string) agent.Task {

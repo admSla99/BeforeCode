@@ -1,6 +1,6 @@
 # ADR 0040: A Change review before the pull request
 
-Date: the day it merges. Status: accepted. Decided by the maintainer after a Grill of the questions in #230. Adds a file type to the plans ref of [ADR 0013](0013-data-format-v2.md); the data format stays v2.
+Date: the day it merges. Status: accepted. Decided by the maintainer after a Grill of the questions in #230. Adds a file type to the plans ref of [ADR 0013](0013-data-format-v2.md); the data format stays v2. Amended by [ADR 0059](0059-commands-behind-rtk.md) on 2026-12-25: the reviewer runs with permission mode `dontAsk` and reads the diff past `rtk`.
 
 ## Context
 

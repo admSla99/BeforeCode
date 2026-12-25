@@ -57,7 +57,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | Plan data, events or the hidden ref | `docs/adr/0002-data-format-v1.md`, `docs/adr/0013-data-format-v2.md`, `docs/design.md` §4 |
 | Plan commands, `bfc prime` or the agent skills in `.beforecode/skills/` | `docs/design.md` §3, "Agents and the Current plan" |
 | Gates, the edit hook or `claude.exempt` | `docs/adr/0011-gates-for-people-and-the-edit-hook.md`, `docs/adr/0034-exempt-paths-of-the-edit-hook.md`, `docs/adr/0049-gates-in-the-developers-words.md` |
-| Shell commands of the sessions `bfc` starts | `docs/adr/0042-a-gate-on-shell-commands.md` |
+| Shell commands of the sessions `bfc` starts | `docs/adr/0042-a-gate-on-shell-commands.md`, `docs/adr/0059-commands-behind-rtk.md` |
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
 | The package layout or a new package | `docs/design.md` §6 |

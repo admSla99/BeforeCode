@@ -48,13 +48,15 @@ func firstmatePrefixes(added []string) []string {
 
 // firstmateRefusal says why the First mate may not run line and what it may,
 // so that one corrected call passes. It is "" for a line of its commands and
-// of the prefixes that the config adds, matched word by word.
+// of the prefixes that the config adds, matched word by word, also behind rtk
+// (ADR 0059).
 func firstmateRefusal(line shellgate.Line, added []string) string {
 	var why string
 	bad := slices.IndexFunc(line.Parts, func(p shellgate.Part) bool {
 		return !slices.ContainsFunc(firstmatePrefixes(added), func(prefix string) bool {
 			want := strings.Fields(prefix)
-			return len(p.Words) >= len(want) && slices.Equal(p.Words[:len(want)], want)
+			starts := func(words []string) bool { return len(words) >= len(want) && slices.Equal(words[:len(want)], want) }
+			return starts(p.Words) || starts(p.BehindRtk())
 		})
 	})
 	switch {

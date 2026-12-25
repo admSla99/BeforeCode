@@ -391,7 +391,7 @@ var shells = []string{"sh", "bash", "zsh", "dash", "ksh"}
 
 // Commands returns the words of each command that the line runs, as the
 // fixed denials and the path check must see them: a wrapper of bfc evidence
-// run removed, leading NAME=value, env, command, exec, nohup, time and keywords
+// run and rtk removed (ADR 0059), leading NAME=value, env, command, exec, nohup, time and keywords
 // removed, and the string of sh -c and the like read as a line of its own.
 func (l Line) Commands() [][]string { return l.commands(0) }
 
@@ -401,7 +401,11 @@ func (l Line) commands(depth int) [][]string {
 		words := p.Words
 		for n := -1; n != len(words); { // one wrapper may stand in another
 			n = len(words)
-			words = stripPrefixes(Part{words}.effective())
+			var line string
+			words, line = behindRtk(stripPrefixes(Part{words}.effective()))
+			if line != "" && depth < 3 {
+				out = append(out, Parse(line).commands(depth+1)...)
+			}
 		}
 		if len(words) == 0 {
 			continue

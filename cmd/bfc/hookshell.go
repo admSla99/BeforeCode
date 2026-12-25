@@ -48,8 +48,8 @@ A command runs unless one of these refuses it:
      except to list) or publishes (npm publish). The session that opens the
      pull request may run gh pr create.
 
-Each command of a line is judged, also in bash -c and behind bfc evidence run
-[--rejects] --. gate.allow is read from the default branch's copy of the
+Each command of a line is judged, also in bash -c, behind bfc evidence run
+[--rejects] -- and behind rtk. gate.allow is read from the default branch's copy of the
 config, which the session cannot change. Each verdict is appended to
 .git/beforecode/run/<Short ID>/gate.log.`,
 		Args: cobra.NoArgs,

@@ -1,6 +1,7 @@
 package shellgate_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/admSla99/BeforeCode/internal/shellgate"
@@ -152,6 +153,63 @@ func TestRefusedKeepsTheExceptionsOfGateAllow(t *testing.T) {
 	} {
 		if r := shellgate.Refused(shellgate.Parse(c.command), []string{c.entry}); (r == nil) != c.want {
 			t.Errorf("%q with the entry %q: refusal = %+v, want permitted = %t", c.command, c.entry, r, c.want)
+		}
+	}
+}
+
+// bfc-zb1v AC-1, AC-2: rtk runs the command behind it, so a refusal and an
+// entry of gate.allow are for that command.
+func TestRefusedJudgesTheCommandBehindRtk(t *testing.T) {
+	t.Parallel()
+	for _, c := range refused {
+		for _, form := range []string{"rtk " + c.command, "rtk proxy " + c.command, "rtk err " + c.command} {
+			l := shellgate.Parse(form)
+			if r := shellgate.Refused(l, nil); r == nil || r.Group != c.group || r.Entry != c.entry {
+				t.Errorf("%q: refusal = %+v, want %q with the entry %q", form, r, c.group, c.entry)
+			}
+			if r := shellgate.Refused(l, []string{c.entry}); r != nil {
+				t.Errorf("%q: the entry %q does not permit it: %+v", form, c.entry, r)
+			}
+		}
+	}
+	for _, command := range []string{
+		"rtk", "rtk --version", "rtk gain", "rtk gain --history", "rtk proxy", "rtk run", "rtk init -g",
+		"rtk git status", "rtk go test ./...", "rtk read a.txt --max-lines 5", "rtk err go test ./...", "rtk grep curl a.txt",
+	} {
+		if r := shellgate.Refused(shellgate.Parse(command), nil); r != nil {
+			t.Errorf("%q refused: %+v", command, r)
+		}
+	}
+}
+
+// bfc-zb1v AC-3: only what surely is one plain command counts as the command
+// behind rtk for a list of commands. Everything else stays what it is.
+func TestBehindRtkIsOnlyAPlainCommand(t *testing.T) {
+	t.Parallel()
+	for command, want := range map[string][]string{
+		"git log":                       {"git", "log"},
+		"rtk git log -3":                {"git", "log", "-3"},
+		"rtk -v --skip-env git log":     {"git", "log"},
+		"rtk proxy git log":             {"git", "log"},
+		"rtk proxy -- git log":          {"git", "log"},
+		"rtk rtk proxy git log":         {"git", "log"},
+		"rtk read a.txt --max-lines 5":  {"head", "a.txt", "--max-lines", "5"},
+		"rtk gain":                      {"gain"},
+		"rtk":                           {"rtk"},
+		"rtk proxy":                     {"rtk", "proxy"},
+		"rtk proxy 'git log'":           {"rtk", "proxy", "git log"},
+		"rtk run -c 'git log'":          {"rtk", "run", "-c", "git log"},
+		"rtk err git log":               {"rtk", "err", "git", "log"},
+		"rtk run -c":                    {"rtk", "run", "-c"},
+		"rtk run -c ''":                 {"rtk", "run", "-c", ""},
+		"rtk err ''":                    {"rtk", "err", ""},
+		"rtk proxy ''":                  {"rtk", "proxy", ""},
+		"./rtk git log":                 {"./rtk", "git", "log"},
+		"rtk.exe git log":               {"rtk.exe", "git", "log"},
+		"bfc evidence run -- rtk git x": {"bfc", "evidence", "run", "--", "rtk", "git", "x"},
+	} {
+		if got := shellgate.Parse(command).Parts[0].BehindRtk(); !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", command, got, want)
 		}
 	}
 }
