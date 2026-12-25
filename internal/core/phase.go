@@ -24,6 +24,7 @@ const (
 	PhaseReviewBlocked PhaseName = "review-blocked"
 	PhaseMerge         PhaseName = "merge"
 	PhaseStopped       PhaseName = "stopped"
+	PhaseStuck         PhaseName = "stuck"
 	PhaseNoPullRequest PhaseName = "no-pull-request"
 	PhaseReady         PhaseName = "ready"
 )
@@ -74,6 +75,9 @@ type RunnerView struct {
 	// Stopped are the Tasks of Claims whose Crewmate was stopped, each with
 	// who stopped it: nothing takes them up until someone steers it.
 	Stopped map[string]string
+	// Stuck are the Tasks of Claims whose Crewmate cannot go on and waits for
+	// the First mate, each with the first line of its report.
+	Stuck map[string]string
 }
 
 // Works reports whether the runner that is alive works on the plan now. A
@@ -155,8 +159,12 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 	if run.Alive && run.Queued {
 		return Phase{Name: PhaseQueued, Message: "In the queue: the runner takes the plan up next."}, true
 	}
-	if msg, task := onlyStopped(st, tasks, run); msg != "" {
-		return Phase{Name: PhaseStopped, Message: msg, WaitsOn: author, Command: "bfc crew steer " + st.ShortID + "/" + task}, true
+	if stopped, stuck := onlyWaiting(st, tasks, run); len(stopped)+len(stuck) > 0 {
+		p := Phase{Name: PhaseStuck, Message: waitingLine(stopped, stuck, run), Command: "bfc crew steer " + st.ShortID + "/" + append(stopped, stuck...)[0]}
+		if len(stopped) > 0 {
+			p.Name, p.WaitsOn = PhaseStopped, author
+		}
+		return p, true
 	}
 	if r, ok := newestReview(in.Reviews); ok && len(r.Blocking()) > 0 {
 		n := len(r.Blocking())
@@ -238,26 +246,37 @@ func findingsLine(checks []PullRequestCheck) string {
 	return "The plan check of " + strings.Join(found, ", of ") + " to look at."
 }
 
-// onlyStopped names the Tasks whose Crewmate is stopped, and the first of
-// them, when no other Task can go on without them; else it returns "".
-func onlyStopped(st Status, tasks []TaskView, run RunnerView) (msg, first string) {
-	var stopped []string
+// onlyWaiting returns the Tasks whose Crewmate is stopped and those whose
+// Crewmate is stuck, when no other Task can go on without them; else none.
+func onlyWaiting(st Status, tasks []TaskView, run RunnerView) (stopped, stuck []string) {
 	for _, t := range tasks {
-		by := run.Stopped[t.ID]
 		switch {
-		case by != "":
-			stopped = append(stopped, t.ID+" was stopped by "+by)
-			if first == "" {
-				first = t.ID
-			}
+		case run.Stopped[t.ID] != "":
+			stopped = append(stopped, t.ID)
+		case run.isStuck(t.ID):
+			stuck = append(stuck, t.ID)
 		case t.State == TaskClaimed, t.State != TaskCompleted && DependenciesCompleted(st, t.Task):
-			return "", ""
+			return nil, nil
 		}
 	}
-	if len(stopped) == 0 {
-		return "", ""
+	return stopped, stuck
+}
+
+func (r RunnerView) isStuck(task string) bool {
+	_, ok := r.Stuck[task]
+	return ok
+}
+
+// waitingLine says why each Crewmate of onlyWaiting does not go on.
+func waitingLine(stopped, stuck []string, run RunnerView) string {
+	var out []string
+	for _, id := range stopped {
+		out = append(out, id+" was stopped by "+run.Stopped[id])
 	}
-	return strings.Join(stopped, ", ") + "; words to the crewmate start it again.", first
+	for _, id := range stuck {
+		out = append(out, fmt.Sprintf("%s is stuck and waits for the First mate: “%s”", id, run.Stuck[id]))
+	}
+	return strings.Join(out, ", ") + "; words to the crewmate start it again."
 }
 
 // holdersLine names the claimed Tasks that someone works on with their
@@ -266,7 +285,7 @@ func onlyStopped(st Status, tasks []TaskView, run RunnerView) (msg, first string
 func holdersLine(tasks []TaskView, run RunnerView) (line string, others bool) {
 	var held []string
 	for _, t := range tasks {
-		if t.State != TaskClaimed || run.Stopped[t.ID] != "" {
+		if t.State != TaskClaimed || run.Stopped[t.ID] != "" || run.isStuck(t.ID) {
 			continue
 		}
 		who := personName(t.Holder)

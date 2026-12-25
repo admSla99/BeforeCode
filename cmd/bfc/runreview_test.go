@@ -29,7 +29,7 @@ func TestRunWorksEachHandedPlanOnce(t *testing.T) {
 	// The failing session is also the moment the person presses i again on
 	// the plan being worked: the hand-over arrives while it runs.
 	again := filepath.ToSlash(filepath.Join(string(d.queue()), short))
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in *`+short+`*) mkdir -p "$(dirname '`+again+`')"; : > '`+again+`'; echo "boom" >&2; exit 1;; esac; `+sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in *`+short+`*) mkdir -p "$(dirname '`+again+`')"; : > '`+again+`'; echo "boom" >&2; exit 1;; esac; `+sessionScript(t, record))
 	for _, s := range []string{b, c, short} {
 		if err := d.handOver(s); err != nil {
 			t.Fatal(err)
@@ -139,7 +139,7 @@ func TestRunChecksThePullRequestItOpensUnderAutoCheck(t *testing.T) {
 	argsLog := filepath.Join(t.TempDir(), "args.log")
 	setEnv(t, "FAKECLAUDE_ARGS_LOG", argsLog)
 	setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
-	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(filepath.Join(t.TempDir(), "sessions")))
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, filepath.Join(t.TempDir(), "sessions")))
 
 	out, err := bfcIn(t, ana, "run", short)
 
@@ -176,7 +176,7 @@ func TestRunReleasesAClaimThatCouldNotBeShared(t *testing.T) {
 	if err := os.Chmod(filepath.Join(bare, "hooks", "pre-receive"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(filepath.Join(t.TempDir(), "sessions")))
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, filepath.Join(t.TempDir(), "sessions")))
 
 	_, err := bfcIn(t, ana, "run", short)
 

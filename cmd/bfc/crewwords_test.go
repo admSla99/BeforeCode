@@ -106,3 +106,39 @@ func TestTheFirstmateSteersWithAnyText(t *testing.T) {
 		t.Errorf("the crewmate reads:\n%s", p)
 	}
 }
+
+// Plan bfc-g5ya: bfc crew status and bfc crew report read the record of a Task
+// while the runner writes it. A record that is not there means that the runner
+// does not hold the Claim, so a reader must never find half of it.
+func TestARecordIsNeverHalfWritten(t *testing.T) {
+	t.Parallel()
+	d := runDir(t.TempDir())
+	rec := taskRecord{Event: "01", Session: strings.Repeat("s", 40), Worktree: strings.Repeat("w", 200)}
+	if err := d.writeRecord("bfc-1aaa", "T-1", rec); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for range 400 {
+			if err := d.writeRecord("bfc-1aaa", "T-1", rec); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for missing := 0; ; {
+		if _, ok := d.readRecord("bfc-1aaa", "T-1"); !ok {
+			missing++
+		}
+		time.Sleep(100 * time.Microsecond) // no reader has the file open all the time
+		select {
+		case err := <-done:
+			if err != nil || missing > 0 {
+				t.Errorf("the record was not there %d times; writing it: %v", missing, err)
+			}
+			return
+		default:
+		}
+	}
+}

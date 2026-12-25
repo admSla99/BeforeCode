@@ -49,7 +49,7 @@ func TestRunParallelTasks(t *testing.T) {
 	ctx, cancel := parallelRunContext(t)
 	defer cancel()
 	finished := false
-	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=`+filepath.ToSlash(claudeFixture("review-pass.jsonl"))+`"; exit 0;; esac; n=$(basename "$PWD"); if [ "$n" = T-3 ]; then test -f T-1.txt && test -f T-2.txt || exit 1; fi; `+sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=`+filepath.ToSlash(claudeFixture("review-pass.jsonl"))+`"; exit 0;; esac; n=$(basename "$PWD"); if [ "$n" = T-3 ]; then test -f T-1.txt && test -f T-2.txt || exit 1; fi; `+sessionScript(t, record))
 	setEnv(t, "FAKECLAUDE_WAIT_URL", server.URL)
 	done := goRunner(ctx, t, dir, short)
 	t.Cleanup(func() {
@@ -131,7 +131,7 @@ func TestRunParallelConflictIsolated(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "shared.txt")); err != nil {
 		t.Fatal(err)
 	}
-	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, record))
 	out, err := bfcIn(t, dir, "run", short)
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, out)
@@ -220,7 +220,7 @@ func TestRunParallelLimit(t *testing.T) {
 			ctx, cancel := parallelRunContext(t)
 			defer cancel()
 			setEnv(t, "FAKECLAUDE_WAIT_URL", server.URL)
-			setEnv(t, "FAKECLAUDE_EXEC", sessionScript(record))
+			setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, record))
 			done := goRunner(ctx, t, dir, short)
 			for range limit {
 				select {
@@ -277,7 +277,7 @@ func TestRunParallelSessionHandoffs(t *testing.T) {
 	ctx, cancel := parallelRunContext(t)
 	defer cancel()
 	setEnv(t, "FAKECLAUDE_WAIT_URL", server.URL)
-	setEnv(t, "FAKECLAUDE_EXEC", `n=$(basename "$PWD"); `+sessionScript(record)+`; '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+short+` "$n" --done --no-checks 'scripted implementation' -m 'Completed in parallel'`)
+	setEnv(t, "FAKECLAUDE_EXEC", `n=$(basename "$PWD"); `+sessionScript(t, record)+`; BFC_RUN= '`+filepath.ToSlash(bfcBinary(t))+`' handoff `+short+` "$n" --done --no-checks 'scripted implementation' -m 'Completed in parallel'`)
 	done := goRunner(ctx, t, dir, short)
 	for range 2 {
 		select {

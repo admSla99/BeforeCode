@@ -203,9 +203,11 @@ export const crew = object<Crew>({
       last_activity: nullable(text),
       quiet: flag,
       last_report: nullable(text),
+      report: optional(nullable(object<{ id: string; kind: string }>({ id: text, kind: text }))),
       last_entry: nullable(crewEntry),
     }),
   ),
+  finished: optional(list(object<{ short_id: string; at: string }>({ short_id: text, at: text }))),
 });
 
 /** crewLog is bfc crew log --json. */

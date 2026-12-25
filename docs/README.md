@@ -73,3 +73,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0055-crewmates.md`](adr/0055-crewmates.md): the session of a Task is a Crewmate; `bfc crew` lists them and prints their work, which the Desktop app shows after a click.
 - [`adr/0056-the-first-mate-wakes-when-nobody-else-goes-on.md`](adr/0056-the-first-mate-wakes-when-nobody-else-goes-on.md): an answer wakes the First mate only when no runner, Task or open Grill round goes on with it, and it repeats no open Question.
 - [`adr/0057-steer-and-stop-a-crewmate.md`](adr/0057-steer-and-stop-a-crewmate.md): the developer and the First mate say something to a Crewmate while it works, and stop it with its session and work kept.
+- [`adr/0058-crewmates-report.md`](adr/0058-crewmates-report.md): a Crewmate ends each turn with a report, and a stuck one is helped by the First mate once before its Task is Blocked.

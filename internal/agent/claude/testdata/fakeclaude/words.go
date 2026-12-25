@@ -163,6 +163,7 @@ func (s *session) read() {
 
 func (s *session) run() {
 	code, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_EXIT"))
+	interrupted := false
 	for first := true; ; first = false {
 		for len(s.queue) == 0 {
 			if !s.next(nil) {
@@ -175,8 +176,15 @@ func (s *session) run() {
 		s.interrupted = false
 		prompt := s.queue[0].text()
 		s.read()
+		if interrupted {
+			// The model thinks before it runs a command. bfc kills the process
+			// within that time, and Windows would leave the command behind,
+			// where it works beside the session that goes on.
+			time.Sleep(3 * time.Second)
+		}
 		s.turn(prompt, first && os.Getenv("FAKECLAUDE_HANG") != "")
 		if s.interrupted {
+			interrupted = true
 			fmt.Printf(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["[ede_diagnostic] stop_reason=tool_use"],"session_id":%q,"duration_ms":7,"modelUsage":{"m":{"outputTokens":7}},"model_usage_since_last_result":{"m":{"outputTokens":7}}}`+"\n", s.id)
 			code = 1
 		}

@@ -1203,11 +1203,7 @@ func (m PlanDetailScreen) renderTasks() string {
 		}
 		lines = append(lines, line)
 		if r, ok := m.runFor(t.ID); ok && r.Running {
-			last := "Waiting for output…"
-			if len(r.Lines) > 0 {
-				last = r.Lines[len(r.Lines)-1]
-			}
-			lines = append(lines, "    crewmate: "+last)
+			lines = append(lines, "    crewmate: "+r.lastOutput(m.shortID))
 		}
 	}
 	return strings.Join(lines, "\n")

@@ -35,8 +35,9 @@ For each ready Task it claims the Task, starts Claude Code in the Task's worktre
 Handoff and merges the Task into the plan branch; after the last Task it
 opens the pull request. A draft plan or one in review is refused.
 
-A crewmate that bfc crew stop stopped stays stopped: bfc crew steer starts it
-again, not bfc run.
+A crewmate that bfc crew stop stopped stays stopped, and one that is stuck and
+waits for the First mate stays stuck: bfc crew steer starts it again, not bfc
+run.
 
 A Task whose agent asked the plan author and released it with a Handoff that
 names the Question is Blocked: the runner skips it, runs the other Tasks and
@@ -72,8 +73,8 @@ func runRun(cmd *cobra.Command, query string, background bool) error {
 			return err
 		}
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), line)
-		for _, task := range su.run.stoppedTasks(su.plan) {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), staysStopped(su.run, su.plan, task))
+		for _, line := range su.run.waitingLines(su.plan) {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
 		}
 		return err
 	}
@@ -301,6 +302,11 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, ou
 	case st.State == "":
 		st.State = runIdle
 	}
+	if st.State == runFinished {
+		if err := d.setFinished(short); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}
 	_ = d.writeState(st)
 	return runErr
 }
@@ -372,7 +378,7 @@ func runStop(cmd *cobra.Command, query string) error {
 		if v.Status.Tasks[task].State != core.TaskClaimed {
 			continue
 		}
-		if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", false, ""); err != nil {
+		if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", "", false, ""); err != nil {
 			return err
 		}
 		d.dropRecord(v.ShortID, task)
@@ -428,6 +434,7 @@ type statusTask struct {
 	State   string `json:"state"`
 	Running bool   `json:"running"`
 	Stopped bool   `json:"stopped,omitempty"`
+	Stuck   bool   `json:"stuck,omitempty"`
 	Session string `json:"session,omitempty"`
 	Log     string `json:"log,omitempty"`
 }
@@ -504,7 +511,8 @@ func runnerPlans(d runDir, all []index.Plan) []statusPlan {
 			for _, t := range core.TaskViews(p.Status, p.Plan) {
 				rec, ours := d.ours(p, t.ID)
 				_, stopped := d.stopped(p, t.ID)
-				task := statusTask{Task: t.ID, State: string(t.State), Running: ours && !stopped && t.State == core.TaskClaimed, Stopped: stopped, Session: rec.Session}
+				_, stuck := d.stuck(p, t.ID)
+				task := statusTask{Task: t.ID, State: string(t.State), Running: ours && !stopped && !stuck && t.State == core.TaskClaimed, Stopped: stopped, Stuck: stuck, Session: rec.Session}
 				if _, err := os.Stat(d.taskLog(short, t.ID)); err == nil {
 					task.Log = d.taskLog(short, t.ID)
 				}
@@ -548,6 +556,9 @@ func printStatus(w io.Writer, st statusJSON, asJSON bool) error {
 			}
 			if t.Stopped {
 				run = "stopped"
+			}
+			if t.Stuck {
+				run = "stuck"
 			}
 			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", t.Task, t.State, run, t.Log)
 		}

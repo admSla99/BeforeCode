@@ -36,7 +36,7 @@ const doneDays = 7;
 function groupOf({ state, phase }: Pick<WorkPlan, "state" | "phase">, viewer: Person, waits: boolean): GroupId {
   if (state === "done") return "done";
   if (waits || waitsOn({ phase }, viewer)) return "you";
-  if (phase ? ["working", "reviewing", "queued"].includes(phase.name) : state === "in-progress") return "working";
+  if (phase ? ["working", "reviewing", "queued", "stuck"].includes(phase.name) : state === "in-progress") return "working";
   return state === "draft" ? "drafts" : "others";
 }
 

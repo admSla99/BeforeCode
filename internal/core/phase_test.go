@@ -98,6 +98,14 @@ func runnerClaims(task string) phaseEdit {
 	return func(in *PhaseInput) { in.Runner.Claims[task] = true }
 }
 
+// crewmateStuck says that the crewmate of the Task waits for the First mate.
+func crewmateStuck(task string) phaseEdit {
+	return func(in *PhaseInput) {
+		in.Runner.Claims[task] = true
+		in.Runner.Stuck = map[string]string{task: "Which client?"}
+	}
+}
+
 func crewmateStopped(task string) phaseEdit {
 	return func(in *PhaseInput) {
 		in.Runner.Claims[task] = true
@@ -147,6 +155,11 @@ func TestPhaseOf(t *testing.T) {
 		// Plan bfc-nkp3 AC-12: a stopped Crewmate waits for its author.
 		{"stopped: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStopped("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew steer bfc-1234/T-1", []string{"T-1 was stopped by the developer"}, "interrupted"},
 		{"working: a crewmate is stopped, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStopped("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},
+		// Plan bfc-g5ya AC-14: a stuck one waits for the First mate, not for a person.
+		{"stuck: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStuck("T-1"), ran(RunnerStopped, "x")), PhaseStuck, "bfc crew steer bfc-1234/T-1", []string{"T-1 is stuck and waits for the First mate: “Which client?”"}, "interrupted"},
+		{"working: a crewmate is stuck, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStuck("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},
+		{"stuck: a crewmate, and a Task that can run", phaseWith(phaseBase(claimed, open), independent, crewmateStuck("T-1"), ran(RunnerFailed, "boom")), PhaseStopped, run, []string{"boom"}, ""},
+		{"stopped before stuck", phaseWith(phaseBase(claimed, claimed), independent, crewmateStopped("T-2"), crewmateStuck("T-1")), PhaseStopped, "bfc crew steer bfc-1234/T-2", []string{"T-2 was stopped by the developer", "T-1 is stuck"}, ""},
 		{"stopped: a crewmate, and a Task that can run", phaseWith(phaseBase(claimed, open), independent, crewmateStopped("T-1"), ran(RunnerFailed, "boom")), PhaseStopped, run, []string{"boom"}, ""},
 
 		// The order: each row wins from those below it.
@@ -202,7 +215,7 @@ func TestPhaseOf(t *testing.T) {
 		{"a state without a step", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, "")), PhaseReviewing, "", []string{"Every Task is completed"}, ""},
 		{"a plan.md without Tasks", phaseWith(phaseBase(), func(in *PhaseInput) { in.Plan = []byte("## Context\n") }), PhaseReady, "", []string{"no Tasks"}, ""},
 	}
-	atWork := []PhaseName{PhaseWorking, PhaseReviewing, PhaseQueued}
+	atWork := []PhaseName{PhaseStuck, PhaseWorking, PhaseReviewing, PhaseQueued}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

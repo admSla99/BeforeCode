@@ -12,7 +12,7 @@ An implementation runs in the developer's own checkout today. `i` on the tasks t
 - `bfc` creates the worktree when it claims the Task for a run, and removes it with its branch after the Task's commits are merged into the plan branch. A Task released without `--done` (Paused) keeps its worktree and branch, so the next run continues there.
 - The Task's commits reach the plan branch through an in-memory merge (`git merge-tree --write-tree`, `commit-tree`, `update-ref`), as the sync of the plans ref does ([ADR 0004](0004-sync-merge-and-retry.md)). The plan branch needs no worktree, and the developer's working tree, index and current branch are never touched.
 - When a worktree has the plan branch checked out, the merge waits: the Task stays completed and unmerged, and the tasks tab says which checkout holds the branch.
-- A merge conflict releases the Task with a Handoff that names the conflicting files. Its worktree stays for the next run.
+- A merge conflict releases the Task with a Handoff that names the conflicting files. Its worktree stays for the next run. ([ADR 0058](0058-crewmates-report.md) amends this on 2026-12-24: the session of the Task first gets one more turn to resolve them.)
 - The pasted Implementation prompt (`p`) keeps working in the developer's own session and checkout, as ADR 0025 describes: the developer watches that agent.
 - The pull request is opened from the plan branch after every Task is merged into it ([ADR 0021](0021-run-opens-the-pull-request.md), [ADR 0040](0040-a-change-review-before-the-pull-request.md)).
 - `bfc worktree list` and `bfc worktree remove` (#216) show and remove the worktrees of a plan, and the edit hook refuses an edit outside the session's worktree (#218).

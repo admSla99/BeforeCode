@@ -19,6 +19,14 @@ type firstmateSnapshot struct {
 	Tip   string                           `json:"tip"`
 	Plans map[string]firstmatePlanSnapshot `json:"plans"`
 	Inbox []string                         `json:"inbox"`
+	// Crew has the last report of each Crewmate that a turn was told of, and
+	// Finished the Short IDs of the plans that the runner finished.
+	Crew     map[string]string `json:"crew,omitempty"`
+	Finished []string          `json:"finished,omitempty"`
+	// reports are those that are new since the snapshot before.
+	reports []toldReport
+	// ended says what the runner finished since then.
+	ended string
 }
 
 type firstmatePlanSnapshot struct {
@@ -36,7 +44,7 @@ type firstmatePlanSnapshot struct {
 // snapshot of its last turn: only answers that are new since then are checked
 // for somebody else who goes on with them.
 func gatherFirstmateSnapshot(cmd *cobra.Command, previous firstmateSnapshot) (firstmateSnapshot, error) {
-	out := firstmateSnapshot{Plans: map[string]firstmatePlanSnapshot{}, Inbox: []string{}}
+	out := firstmateSnapshot{Plans: map[string]firstmatePlanSnapshot{}, Inbox: []string{}, Crew: map[string]string{}}
 	s, err := openStore(cmd)
 	if err != nil {
 		return out, err
@@ -56,7 +64,19 @@ func gatherFirstmateSnapshot(cmd *cobra.Command, previous firstmateSnapshot) (fi
 	if err != nil {
 		return out, err
 	}
+	d, err := runDirOf(cmd.Context(), s)
+	if err != nil {
+		return out, err
+	}
+	var ended []string
 	for _, p := range views {
+		out.reports = append(out.reports, gatherReports(d, p, !previous.taken(), previous.Crew, out.Crew)...)
+		if _, ok := d.finished(p.ShortID); ok {
+			out.Finished = append(out.Finished, p.ShortID)
+			if previous.taken() && !slices.Contains(previous.Finished, p.ShortID) {
+				ended = append(ended, p.ShortID)
+			}
+		}
 		msgs, err := readMessages(cmd.Context(), s, p.ID)
 		if err != nil {
 			return out, err
@@ -114,6 +134,7 @@ func gatherFirstmateSnapshot(cmd *cobra.Command, previous firstmateSnapshot) (fi
 		}
 	}
 	sort.Strings(out.Inbox)
+	out.ended = finishedLines(d, ended)
 	tip, err := s.Tip(cmd.Context())
 	if err != nil {
 		return out, err
@@ -262,10 +283,13 @@ func firstmateChanges(old, now firstmateSnapshot) (string, bool) {
 			fmt.Fprintf(&b, "- New Inbox item: %s\n", item)
 		}
 	}
+	b.WriteString(now.ended + reportLines(now.reports))
+	wake = wake || now.ended != "" || slices.ContainsFunc(now.reports, toldReport.wakes)
 	if b.String() == "Changes in the Plans ref since your last turn:\n" {
 		b.WriteString("None.\n")
 	}
 	// With no prior snapshot, opening a clone establishes a baseline rather
-	// than treating every historical answer or Approval as a new trigger.
-	return b.String(), wake && old.taken()
+	// than treating every historical answer or Approval as a new trigger. A
+	// Crewmate that waits is none: nobody else goes on with it.
+	return b.String(), wake && old.taken() || slices.ContainsFunc(now.reports, func(r toldReport) bool { return r.waits })
 }

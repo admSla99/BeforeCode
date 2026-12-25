@@ -163,3 +163,120 @@ it("steers and stops a crewmate", async () => {
   bfc.run = async () => Promise.reject(new Error("bfc-1aaa/T-1 is completed"));
   await expect(service.SteerCrewmate(repo, "bfc-1aaa/T-1", "x")).rejects.toThrow("is completed");
 });
+
+// Plan bfc-g5ya AC-13 (#325): a crewmate that got stuck wakes the First mate.
+/** idAt is the ID of a report made ms after now. */
+const idAt = (ms: number, tail = "0") => {
+  let [time, id] = [Date.now() + ms, ""];
+  for (let i = 0; i < 10; i++, time = Math.floor(time / 32)) id = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[time % 32] + id;
+  return id + tail.repeat(16);
+};
+const reported = (n: number, state: string, kind: string, id = idAt(n), said = 0) =>
+  crewmate({ id: `bfc-1aaa/T-${n}`, task: `T-${n}`, state, report: { id, kind }, last_activity: new Date(Date.now() + said).toISOString().replace(/\.\d+/, "") });
+const answer = (crewmates: object[], finished: object[] = []) => ({ "crew_status_--json.json": JSON.stringify({ crewmates, finished }) });
+const woken = (repo: string) => lines(repo, "calls.log").filter((l) => l === "firstmate|wake|--json").length;
+
+/** opened is a repository that is open, after the wake of its opening. */
+async function opened(first: object[], timing: object) {
+  const repo = repoWith();
+  write(repo, answer(first));
+  const { service, sent } = newService({ autoWake: true, timing: { work: 50, ...timing } });
+  await service.OpenRepository(repo);
+  await looks(repo, 1);
+  await waitFor(() => woken(repo) === 1);
+  return { repo, service, sent };
+}
+
+it("wakes the First mate once for new reports, not for done, and not again when the turn fails", async () => {
+  const old = reported(1, "stuck", "stuck", idAt(-60_000), -60_000);
+  const { repo } = await opened([old, crewmate({ id: "bfc-1aaa/T-2", task: "T-2" })], {});
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1); // the opening told of the old one
+
+  write(repo, answer([old, reported(2, "completed", "done")]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+
+  write(repo, { "firstmate_wake_--json.err": "Error: claude exited with status 1\n" });
+  const stuck = [old, reported(2, "stuck", "stuck"), reported(3, "stuck", "decision")];
+  write(repo, answer(stuck));
+  await waitFor(() => woken(repo) === 2);
+  write(repo, answer([...stuck, crewmate({ id: "bfc-1aaa/T-4", task: "T-4" })]));
+  await looks(repo, 5);
+  expect(woken(repo)).toBe(2);
+
+  write(repo, answer([reported(2, "stuck", "stuck", idAt(9))]));
+  await waitFor(() => woken(repo) === 3);
+});
+
+// The session goes on for a moment after its report; bfc says "stuck" when it ended.
+it("wakes for a report only once the crewmate waits", async () => {
+  const { repo } = await opened([crewmate()], {});
+  const id = idAt(0);
+  write(repo, answer([reported(1, "working", "stuck", id)]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+  write(repo, answer([reported(1, "stopped", "stuck", id)])); // stopped as it ended: it waits for words
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+  write(repo, answer([reported(1, "stuck", "stuck", id)]));
+  await waitFor(() => woken(repo) === 2);
+});
+
+// The wake of the opening is not told of a report whose session still runs.
+it.each(["working", "gone before the first look"])("wakes for a report older than the opening whose session ended after it: %s", async (first) => {
+  const id = idAt(-5_000);
+  const { repo } = await opened(first === "working" ? [reported(1, "working", "stuck", id, -5_000)] : [], {});
+  await looks(repo, 2);
+  expect(woken(repo)).toBe(1);
+  write(repo, answer([reported(1, "stuck", "stuck", id)]));
+  await waitFor(() => woken(repo) === 2);
+  write(repo, answer([reported(1, "stuck", "stuck", id), crewmate({ id: "bfc-1aaa/T-2", task: "T-2" })]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(2);
+});
+
+it("wakes the First mate once for a plan that the runner finished", async () => {
+  const { repo } = await opened([reported(1, "completed", "done")], {});
+  const at = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+  write(repo, answer([reported(1, "completed", "done")], [{ short_id: "bfc-0000", at: "2026-01-01T00:00:00Z" }, { short_id: "bfc-1aaa", at }]));
+  await waitFor(() => woken(repo) === 2);
+  write(repo, answer([], [{ short_id: "bfc-1aaa", at }]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(2);
+});
+
+it("looks for reports without the focus, less often while nobody works", async () => {
+  const { repo, service } = await opened([crewmate()], { away: 50, idle: 3_600_000 });
+  await service.SetFocused(false);
+  await looks(repo, 3);
+  write(repo, answer([reported(1, "stuck", "stuck")]));
+  await waitFor(() => woken(repo) === 2);
+  await looks(repo, 3); // it is still stuck
+
+  write(repo, answer([reported(1, "completed", "done")])); // the Change review runs
+  await looks(repo, 3);
+  write(repo, answer([reported(1, "completed", "done")], [{ short_id: "bfc-1aaa", at: new Date().toISOString() }]));
+  await waitFor(() => woken(repo) === 3);
+  const before = asked(repo);
+  await new Promise((r) => setTimeout(r, 400));
+  expect(asked(repo)).toBeLessThanOrEqual(before + 1);
+});
+
+it("looks at last once a minute without the focus, as a runner may have started elsewhere", async () => {
+  const { repo, service } = await opened([], { away: 50, idle: 300 });
+  await service.SetFocused(false);
+  write(repo, answer([reported(1, "stuck", "decision")]));
+  await waitFor(() => woken(repo) === 2);
+});
+
+it("does not wake for the crewmates of a bfc that knows no reports", async () => {
+  const repo = repoWith(status(crewmate({ state: "paused" })));
+  const { service, sent } = newService({ autoWake: true, timing: { work: 50 } });
+  await service.OpenRepository(repo);
+  await looks(repo, 2);
+  write(repo, { "crew_status_--json.json": status(crewmate({ state: "completed" })) });
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+  expect(sent.crew).toHaveLength(2);
+});

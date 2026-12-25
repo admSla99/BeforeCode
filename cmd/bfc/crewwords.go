@@ -103,6 +103,8 @@ func (d runDir) locked(short, task string, f func() error) error {
 	return f()
 }
 
+// writeJSON writes a file that another process may read at any time: it finds
+// the old content or the new one, never a part.
 func writeJSON(path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -112,7 +114,18 @@ func writeJSON(path string, v any) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return whileInUse(func() error { return os.Rename(tmp, path) })
+}
+
+// whileInUse runs f again for a moment while it fails, as Windows refuses to
+// replace or open a file that another process has open or is replacing. A file
+// that is not there is no reason to wait.
+func whileInUse(f func() error) error {
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if err := f(); err == nil || errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
+			return err
+		}
+	}
 }
 
 func (d runDir) wordsFile(short, task, id string) string {
@@ -184,17 +197,6 @@ func (d runDir) stopped(v index.Plan, task string) (crewStop, bool) {
 	return st, ok && st.Claim == ts.Claim.Event.String()
 }
 
-// stoppedTasks are the Tasks of v whose Crewmate is stopped.
-func (d runDir) stoppedTasks(v index.Plan) []string {
-	var out []string
-	for _, t := range core.TaskViews(v.Status, v.Plan) {
-		if _, ok := d.stopped(v, t.ID); ok {
-			out = append(out, t.ID)
-		}
-	}
-	return out
-}
-
 // settleHalt makes the request to end the turn of the Task the mark that it is
 // stopped, once the turn ended. Words that came after the request win: they
 // start the Crewmate again.
@@ -260,7 +262,7 @@ func wordsRule(task string) string {
 func (m crewWords) prompt(task string) string {
 	name := senderName(m.From)
 	return strings.ToUpper(name[:1]) + name[1:] + " says to you about " + task + ":\n\n" + strings.TrimSpace(m.Text) +
-		"\n\n(bfc passed these words on. " + wordsRule(task) + ")"
+		"\n\n(bfc passed these words on. " + wordsRule(task) + " End the turn with a new report, also when you gave one before.)"
 }
 
 // writeWordsLine writes to the log that the words were read.

@@ -425,6 +425,31 @@ describe("steering", () => {
     expect(panel()).toBeNull();
   });
 
+  // Plan bfc-g5ya AC-13 (#325)
+  it("says of a stuck crewmate that it waits for the First mate, and takes words for it", async () => {
+    motion(false);
+    await showApp();
+    await crew(steered(2), steered(3));
+    const stuck = steered(2, { state: "stuck", last_report: "Which client?", report: { id: "01", kind: "stuck" } });
+    await crew(stuck, steered(3));
+    expect(fold().textContent).toContain("1 crewmate at work, 1 stuck");
+    expect(panel()!.querySelectorAll("[data-mark=back]")).toHaveLength(0);
+    expect(node(/Wire the flag/).textContent).toContain("Waits for the First mate");
+    expect(node(/Wire the flag/).querySelector("svg")!.getAttribute("class")).not.toContain("text-warning");
+    motion(true);
+    await crew(stuck, steered(3, { state: "completed" }));
+    expect(fold().textContent).toContain("1 crewmate stuck");
+    await click(node(/Wire the flag/));
+    await settle();
+    expect(sheet()!.textContent).toContain("Waits for the First mate.");
+    expect(sheet()!.textContent).toContain("Last report: Which client?");
+    expect(within(sheet()!).queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(box().placeholder).toBe("Say what it should do now");
+    await fireEvent.input(box(), { target: { value: "The old one." } });
+    await fireEvent.keyDown(box(), { key: "Enter" });
+    expect(calls.SteerCrewmate).toHaveBeenLastCalledWith("C:/work/shop", "bfc-aaaa/T-2", "The old one.");
+  });
+
   it("has neither the box nor Stop with a bfc that cannot steer", async () => {
     calls.CrewLog.mockImplementation((_dir: string, _id: string, after: number) => ({ id: "", ...log(after) }));
     await showApp();

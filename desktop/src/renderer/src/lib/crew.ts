@@ -23,9 +23,10 @@ export interface CrewTask extends LineTask {
 export interface CrewPlan {
   short_id: string;
   title: string;
-  /** How many crewmates are at work on it, and how many are stopped and wait for the developer. */
+  /** How many crewmates are at work on it, and how many are stopped and wait for the developer, and how many are stuck and wait for the First mate. */
   working: number;
   stopped: number;
+  stuck: number;
   tasks: CrewTask[];
 }
 
@@ -55,6 +56,8 @@ export const speaker = (from: string | null | undefined): string => (from === "f
 
 const stoppedWords = (c: Crewmate) => `Stopped by ${c.stopped_by === "firstmate" ? "the First mate" : "you"}`;
 
+const stuckWords = "Waits for the First mate";
+
 /** stateOf is the mark and the state of a Task; a crewmate knows it better than the plan, which is read less often. */
 function stateOf(task: WorkTask, crewmate: Crewmate | null, viewer: Person, mine: boolean, now: Date): Pick<CrewTask, "mark" | "state" | "step"> {
   const is = (mark: Mark, state: string, step = "") => ({ mark, state, step });
@@ -67,6 +70,8 @@ function stateOf(task: WorkTask, crewmate: Crewmate | null, viewer: Person, mine
       return is("stopped", task.holder ? `Claimed by ${nameOf(task.holder, viewer)}` : "Claimed");
     case "stopped":
       return is("needs", stoppedWords(crewmate!));
+    case "stuck":
+      return is("stopped", stuckWords);
     case "interrupted":
       return is("stopped", "Interrupted");
     case "paused":
@@ -94,6 +99,7 @@ export function crewPlans(work: Work | null, crewmates: Crewmate[], now: Date): 
       title: plan?.title ?? [...own.values()][0].title,
       working: [...own.values()].filter(works).length,
       stopped: [...own.values()].filter((c) => c.state === "stopped").length,
+      stuck: [...own.values()].filter((c) => c.state === "stuck").length,
       tasks: tasks.map((task, i) => {
         const crewmate = own.get(task.id) ?? null;
         const state = stateOf(task, crewmate, viewer, mine, now);
@@ -103,11 +109,11 @@ export function crewPlans(work: Work | null, crewmates: Crewmate[], now: Date): 
   });
 }
 
-/** atWork says how many crewmates work, and how many are stopped. */
-export function atWork(working: number, stopped = 0): string {
-  const crewmates = (count: number) => (count === 1 ? "1 crewmate" : `${count} crewmates`);
-  if (!stopped) return working ? `${crewmates(working)} at work` : "No crewmate at work";
-  return working ? `${crewmates(working)} at work, ${stopped} stopped` : `${crewmates(stopped)} stopped`;
+/** atWork says how many crewmates work, and how many are stopped or stuck. */
+export function atWork(working: number, stopped = 0, stuck = 0): string {
+  const parts = [[working, "at work"] as const, [stopped, "stopped"] as const, [stuck, "stuck"] as const].filter(([count]) => count);
+  if (!parts.length) return "No crewmate at work";
+  return parts.map(([count, what], i) => `${count}${i ? "" : count === 1 ? " crewmate" : " crewmates"} ${what}`).join(", ");
 }
 
 /** canSteer says whether bfc can say something to a crewmate and stop it. */
@@ -159,6 +165,7 @@ export function crewmateWords(c: Crewmate, now: Date): string {
   const state = {
     working: c.quiet ? `${quietWords(c, now)}, still at work${running}` : `At work${running}`,
     stopped: `${stoppedWords(c)}. Its work is kept, and it goes on when you say something to it`,
+    stuck: `${stuckWords}. It cannot go on; its work is kept, and it goes on when you say something to it`,
     interrupted: "Interrupted. It goes on when the runner starts again",
     paused: `Paused${ended}`,
     blocked: `Waits for an answer${ended}`,

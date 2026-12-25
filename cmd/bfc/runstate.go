@@ -29,7 +29,8 @@ import (
 //	<Short ID>/stop         asks the runner to stop the plan's sessions
 //	<Short ID>/T-<n>.json   the session of a Task, and its worktree
 //	<Short ID>/T-<n>.log    the whole output of the Task's sessions
-//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go)
+//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go) and what
+//	                        it reports (crewreport.go)
 //	<Short ID>/pull-request.log  the session that opens the pull request
 
 // runDirName is where the runner keeps its files, beneath the git common
@@ -292,11 +293,26 @@ type taskRecord struct {
 	Session  string    `json:"session,omitempty"`
 	Worktree string    `json:"worktree"`
 	Claimed  time.Time `json:"claimed"`
+	// SentBack says that the session got its one more turn for a report or a
+	// commit that was missing.
+	SentBack bool `json:"sent_back,omitempty"`
+	// Conflict is the last merge of the Task that conflicted, nil without one.
+	Conflict *mergeConflict `json:"conflict,omitempty"`
+}
+
+// mergeConflict is a merge into the plan branch that conflicted. ID is a ULID
+// of that moment: only a later reading is of the resolved work.
+type mergeConflict struct {
+	ID    string   `json:"id"`
+	Files []string `json:"files"`
 }
 
 func (d runDir) readRecord(short, task string) (taskRecord, bool) {
-	data, err := os.ReadFile(d.taskRecord(short, task))
-	if err != nil {
+	var data []byte
+	if whileInUse(func() (err error) {
+		data, err = os.ReadFile(d.taskRecord(short, task))
+		return err
+	}) != nil {
 		return taskRecord{}, false
 	}
 	var rec taskRecord
@@ -310,11 +326,7 @@ func (d runDir) writeRecord(short, task string, rec taskRecord) error {
 	if err := os.MkdirAll(d.plan(short), 0o755); err != nil {
 		return err
 	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(d.taskRecord(short, task), data, 0o600)
+	return writeJSON(d.taskRecord(short, task), rec)
 }
 
 // ours says whether the Claim on task in v is one this runner made: a record
@@ -331,7 +343,14 @@ func (d runDir) ours(v index.Plan, task string) (taskRecord, bool) {
 // were not read stay for the next one.
 func (d runDir) dropRecord(short, task string) {
 	_ = os.Remove(d.taskRecord(short, task))
+	d.dropMarks(short, task)
+}
+
+// dropMarks forgets why the Crewmate of an earlier Claim waited.
+func (d runDir) dropMarks(short, task string) {
 	_ = os.Remove(d.mark(short, task))
+	_ = os.Remove(d.stuckMark(short, task))
+	_ = os.Remove(d.helped(short, task))
 }
 
 // requestStop asks the runner to stop the plan.

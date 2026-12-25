@@ -239,7 +239,7 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onClose }: Props
       {steer && (
         <footer className="px-4 pt-2 pb-4">
           {stop.error && <ErrorMessage message={stop.error} className="mb-2" />}
-          {refusal ? <p className="px-1 text-xs text-muted-foreground">{refusal}</p> : <WordsBox box={words} stopped={crewmate.state === "stopped"} onSend={say} />}
+          {refusal ? <p className="px-1 text-xs text-muted-foreground">{refusal}</p> : <WordsBox box={words} stopped={crewmate.state === "stopped" || crewmate.state === "stuck"} onSend={say} />}
         </footer>
       )}
     </aside>

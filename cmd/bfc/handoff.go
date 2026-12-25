@@ -72,6 +72,9 @@ type handoffFlags struct {
 	// noReading is the reason recorded when --done has no reading and no
 	// --no-checks, for a Handoff that no person types: the run of the TUI.
 	noReading string
+	// question is asked in the same commit, and the note names it: the Handoff
+	// of a Crewmate that needs a decision.
+	question *core.Message
 }
 
 // handoffEvidence is the Evidence of the Handoff of task: the readings since
@@ -111,6 +114,9 @@ func handoffEvidence(ctx context.Context, s *store.Store, v index.Plan, task str
 
 func runHandoff(cmd *cobra.Command, query, task, note string, done, asJSON bool, flags handoffFlags) error {
 	ctx := cmd.Context()
+	if _, own, ok := crewSession(cmd); ok {
+		return fmt.Errorf("a crewmate does not hand its Task off: the runner does, by the report of %s. End your turn with `bfc crew report done`, `stuck` or `decision`", own)
+	}
 	s, err := openPlans(cmd, forWriting)
 	if err != nil {
 		return err
@@ -343,6 +349,12 @@ func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v inde
 			model = rec.Model
 		}
 	}
+	files := map[string][]byte{}
+	if q := flags.question; q != nil {
+		q.ID, q.Author, q.At, q.Agent = ids.Next(), actor, now, agent
+		files[core.MessagePath(v.ID, q.ID)] = core.EncodeMessage(*q)
+		note = strings.TrimSpace(note) + "\n\n## Questions\n" + q.ID.String()
+	}
 	h := core.Handoff{
 		ID: ids.Next(), Author: actor, At: now, Agent: agent, Model: model,
 		Task: task, Done: done, Note: note, Evidence: evidence,
@@ -354,10 +366,8 @@ func handoffTask(ctx context.Context, cmd *cobra.Command, s *store.Store, v inde
 	if done {
 		e.Type = core.Completed
 	}
-	files := map[string][]byte{
-		core.HandoffPath(v.ID, h.ID):                              core.EncodeHandoff(h),
-		core.PlanDir(v.ID) + "/events/" + e.ID.String() + ".yaml": core.EncodeEvent(e),
-	}
+	files[core.HandoffPath(v.ID, h.ID)] = core.EncodeHandoff(h)
+	files[core.PlanDir(v.ID)+"/events/"+e.ID.String()+".yaml"] = core.EncodeEvent(e)
 	if _, err := s.Write(ctx, fmt.Sprintf("bfc handoff %s %s", v.ShortID, task), files); err != nil {
 		return core.Handoff{}, ulid.ULID{}, err
 	}

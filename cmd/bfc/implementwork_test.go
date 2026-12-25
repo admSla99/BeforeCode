@@ -20,11 +20,13 @@ import (
 
 // sessionScript is what the fake Claude Code does as the session of a Task:
 // inside a Task's worktree it appends to a file named for the directory,
-// commits it and records where it ran. Anywhere else, such as the last
-// session in the developer's checkout, it only records.
-func sessionScript(record string) string {
+// commits it, records where it ran and reports that it is done (ADR 0058).
+// Anywhere else, such as the last session in the developer's checkout, it only
+// records.
+func sessionScript(t *testing.T, record string) string {
+	t.Helper()
 	// The reviewer of the Change review passes the plan branch (issue #231).
-	return `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=` + filepath.ToSlash(claudeFixture("review-pass.jsonl")) + `"; exit 0;; esac; case "$PWD" in */worktrees/*) n=$(basename "$PWD"); echo run >> "$n.txt"; git add "$n.txt"; git commit -qm "work on $n"; esac; echo "$PWD" >> '` + filepath.ToSlash(record) + `'`
+	return `case "$FAKECLAUDE_PROMPT" in "You review the change"*) echo "fixture=` + filepath.ToSlash(claudeFixture("review-pass.jsonl")) + `"; exit 0;; esac; case "$PWD" in */worktrees/*) n=$(basename "$PWD"); echo run >> "$n.txt"; git add "$n.txt"; git commit -qm "work on $n"; '` + filepath.ToSlash(bfcBinary(t)) + `' crew report done -m "Worked on $n." >/dev/null || exit 1; esac; echo "$PWD" >> '` + filepath.ToSlash(record) + `'`
 }
 
 // implementedRepo is implementRepo with a commit, as bfc worktree add needs
@@ -34,7 +36,7 @@ func implementedRepo(t *testing.T) (dir, short string, id ulid.ULID, argsFile, r
 	t.Helper()
 	dir, short, id, argsFile = implementRepo(t)
 	record = filepath.Join(t.TempDir(), "sessions")
-	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, record))
 	return dir, short, id, argsFile, record
 }
 
@@ -243,7 +245,7 @@ func TestImplementRunReleasesAConflictingTaskWithItsFiles(t *testing.T) {
 	// shared.txt, as a teammate's merge would.
 	setEnv(t, "FAKECLAUDE_EXEC", `echo task > shared.txt; git add shared.txt; git commit -qm task; export GIT_INDEX_FILE='`+idx+`'; git read-tree refs/heads/`+plan+`; `+
 		`b=$(echo other | git hash-object -w --stdin); git update-index --add --cacheinfo 100644,$b,shared.txt; tree=$(git write-tree); `+
-		`c=$(git commit-tree $tree -p refs/heads/`+plan+` -m other); git update-ref refs/heads/`+plan+` $c; echo "$PWD" >> '`+filepath.ToSlash(record)+`'`)
+		`c=$(git commit-tree $tree -p refs/heads/`+plan+` -m other); git update-ref refs/heads/`+plan+` $c; unset GIT_INDEX_FILE; '`+filepath.ToSlash(bfcBinary(t))+`' crew report done -m Done. >/dev/null; echo "$PWD" >> '`+filepath.ToSlash(record)+`'`)
 	before := checkoutOf(t, dir)
 
 	_, ev := prepareAndRun(t, dir, short)
@@ -398,7 +400,7 @@ func TestImplementRunPushesThePlanBranchAndOpensThePullRequest(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "sessions")
 	setEnv(t, "FAKECLAUDE_ARGS", argsFile)
 	setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
-	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(record))
+	setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, record))
 	before := checkoutOf(t, ana)
 
 	_, ev := prepareAndRun(t, ana, short)
@@ -440,7 +442,7 @@ func TestImplementRunPushesThePlanBranchAndOpensThePullRequest(t *testing.T) {
 func TestImplementRunRecordsTheEvidenceOfEachSession(t *testing.T) {
 	t.Parallel()
 	dir, short, id, _, record := implementedRepo(t)
-	script := `case "$PWD" in */T-1) '` + filepath.ToSlash(bfcBinary(t)) + `' evidence run -- git status >/dev/null; esac; ` + sessionScript(record)
+	script := `case "$PWD" in */T-1) '` + filepath.ToSlash(bfcBinary(t)) + `' evidence run -- git status >/dev/null; esac; ` + sessionScript(t, record)
 	setEnv(t, "FAKECLAUDE_EXEC", script)
 
 	if _, ev := prepareAndRun(t, dir, short); ev.Err != nil {

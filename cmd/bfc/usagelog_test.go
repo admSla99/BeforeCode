@@ -105,7 +105,7 @@ func TestEverySessionAppendsItsUsage(t *testing.T) {
 		writeFile(t, filepath.Join(ana, ".beforecode", "config.yaml"),
 			"version: 9\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
 		setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
-		setEnv(t, "FAKECLAUDE_EXEC", sessionScript(filepath.Join(t.TempDir(), "sessions")))
+		setEnv(t, "FAKECLAUDE_EXEC", sessionScript(t, filepath.Join(t.TempDir(), "sessions")))
 		if _, ev := prepareAndRun(t, ana, short); ev.Err != nil {
 			t.Fatalf("the run failed: %v", ev.Err)
 		}
