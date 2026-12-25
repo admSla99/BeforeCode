@@ -154,6 +154,21 @@ A working crewmate reads your words when the command it runs ends, and goes on i
 
 Stop ends the turn and the command it runs. The Task stays claimed, and the session and every change in the worktree stay. The other Tasks go on. Nothing but your next words starts it again, not even `bfc run <id>`; to give the Task back instead, use `bfc run stop <id>` or `x` in the TUI. In the Desktop app a crewmate's sheet has a text box and Stop, and you can ask the First mate to do either.
 
+## Ask something that needs a longer look
+
+"Look at why CI fails" or "can we drop this package?" needs commands, but no plan, because it changes nothing. Ask the First mate; it starts a crewmate for the question and tells you the answer and how sure it is when it has one. You can go on with something else meanwhile. Or start one yourself:
+
+```
+bfc crew spawn --goal "Find out why CI fails on main." --words "Look at why CI fails."
+bfc crew show crew-7k2m        # its question, state, cost and every report whole
+bfc crew steer crew-7k2m -m "Does it fail on Windows too?"
+bfc crew close crew-7k2m       # removes its worktree; the reports stay
+```
+
+It works in a worktree of its own at the newest commit of the default branch, or of the branch of `--plan <id>`. That is a laboratory: it may edit, build and run there, but it cannot commit, push, comment on GitHub or write a plan, and your checkout does not change. Each answer has its evidence and what was not checked. When something should change, the First mate offers a plan.
+
+An answered crewmate stays open so that you can ask further, and closes by itself after 7 days without activity. One that is stopped, stuck or interrupted waits for you; `bfc doctor` names it after 7 days.
+
 ## Limit what a crewmate may cost
 
 ```

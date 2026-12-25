@@ -25,7 +25,7 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 	reads := []string{"Bash", "Read", "Grep", "Glob"}
 	edits := []string{"Bash", "Read", "Edit", "Write", "Grep", "Glob"}
 	first := []string{"Read", "Grep", "Glob"}
-	for _, c := range []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync", "submit", "approve", "request-changes", "withdraw", "close", "done", "crew steer", "crew stop"} { // the last two from bfc-nkp3 AC-7
+	for _, c := range []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync", "submit", "approve", "request-changes", "withdraw", "close", "done", "crew steer", "crew stop", "crew spawn", "crew close"} { // the last four from bfc-nkp3 AC-7 and bfc-1716 AC-7
 		first = append(first, "Bash(bfc "+c+":*)")
 	}
 	for _, c := range readingCommands { // plan bfc-p4jw AC-3, AC-12

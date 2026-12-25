@@ -29,7 +29,9 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The sessions `bfc` starts (marked `BFC_RUN`) run their shell commands through the shell gate, which refuses fixed denials (force push, push to the default branch, writes to `refs/beforecode/` outside `bfc`, Gates, paths outside the worktree) and the table of ADR 0042, except what `gate.allow` lists, and asks no model. A developer's own Claude Code session keeps its permission settings (ADR 0042).
 - A Blocked Task is retried on a stronger model only by a person's press, at most two steps up the `claude.models` list in the config, never by the runner (ADR 0041).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
-- The developer talks to one agent, the First mate, in the Desktop app: each message is one turn of `bfc firstmate` on one kept Claude Code session per clone, which runs only `bfc`, reading and configured commands (ADR 0051), and reads code. It starts the runner once its developer's plan is approved, and helps a stuck Crewmate once (ADR 0058). It takes a Gate only when a message of its developer asks (ADR 0049). The Desktop app offers only submit and approve as Gates (ADR 0027, 0033, 0044).
+- The developer talks to one agent, the First mate, in the Desktop app: each message is one turn of `bfc firstmate` on one kept Claude Code session per clone, which runs only `bfc`, reading and configured commands (ADR 0051), and reads code. It starts the runner once its developer's plan is approved, and helps a stuck Crewmate once (ADR 0058). When its developer asks something that needs commands, it starts a Crewmate for the question, only in their words (ADR 0060). It takes a Gate only when a message of its developer asks (ADR 0049). The Desktop app offers only submit and approve as Gates (ADR 0027, 0033, 0044).
+- A Crewmate for a question (`bfc crew spawn`, ADR 0060) needs no plan because it changes nothing: its worktree has no branch, and nothing leaves it, whatever `gate.allow` lists. A change still needs an approved plan. An answered one closes by itself after 7 days, which removes only its worktree.
+- Each Crewmate has the cost limit `crewmate.max_cost`, a personal setting. Only the developer allows more (`bfc crew allow`), no agent.
 - Identity is the git commit author; no signing yet (`docs/design.md` §2).
 - Apache-2.0 (`docs/design.md` §2).
 
@@ -58,6 +60,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | Plan commands, `bfc prime` or the agent skills in `.beforecode/skills/` | `docs/design.md` §3, "Agents and the Current plan" |
 | Gates, the edit hook or `claude.exempt` | `docs/adr/0011-gates-for-people-and-the-edit-hook.md`, `docs/adr/0034-exempt-paths-of-the-edit-hook.md`, `docs/adr/0049-gates-in-the-developers-words.md` |
 | Shell commands of the sessions `bfc` starts | `docs/adr/0042-a-gate-on-shell-commands.md`, `docs/adr/0059-commands-behind-rtk.md` |
+| A Crewmate: its states, words, reports, questions or cost | `docs/adr/0055-crewmates.md`, `docs/adr/0057-steer-and-stop-a-crewmate.md`, `docs/adr/0058-crewmates-report.md`, `docs/adr/0060-a-question-without-a-plan-and-a-cost-limit.md` |
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
 | The package layout or a new package | `docs/design.md` §6 |

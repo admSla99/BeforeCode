@@ -314,7 +314,8 @@ agent.`,
 // spawnQuestion starts a Crewmate for the question and returns its ID.
 func spawnQuestion(cmd *cobra.Command, q crewQuestion) (string, error) {
 	ctx := cmd.Context()
-	if _, err := crewSender(cmd); err != nil {
+	from, err := crewSender(cmd)
+	if err != nil {
 		return "", err
 	}
 	q.Goal, q.Words = strings.TrimSpace(q.Goal), strings.TrimSpace(q.Words)
@@ -329,6 +330,11 @@ func spawnQuestion(cmd *cobra.Command, q crewQuestion) (string, error) {
 	s, err := openPlans(cmd, forReading)
 	if err != nil {
 		return "", err
+	}
+	if from == fromFirstmate {
+		if err := checkSpawnWords(ctx, s, q.Words); err != nil {
+			return "", err
+		}
 	}
 	if q.Plan != "" {
 		v, err := resolvePlan(ctx, s, q.Plan)
