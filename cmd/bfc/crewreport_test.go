@@ -289,6 +289,16 @@ func TestWordsStartAStuckCrewmateInTheSameRun(t *testing.T) {
 	if p := planWork(t, r.dir, r.short); p.Phase == nil || p.Phase.Name != core.PhaseWorking || strings.Contains(p.Phase.Message, "T-1") {
 		t.Errorf("phase while T-2 goes on = %+v", p.Phase)
 	}
+	// AC-14: the row of the Task says it also while the plan is worked on.
+	text := mustBfc(t, r.dir, "work")
+	i := strings.Index(text, "\n  T-1 ")
+	row, _, _ := strings.Cut(text[i+1:], "\n")
+	if want := "stuck, waits for the First mate; bfc crew steer " + r.short + "/T-1 says something to it"; !strings.Contains(row, want) {
+		t.Errorf("the row of T-1 = %q, want %q in it", row, want)
+	}
+	if strings.Count(text, "is stuck")+strings.Count(text, "stuck, ") != 1 || !strings.Contains(mustBfc(t, r.dir, "work", "--json"), `"stuck": true`) {
+		t.Errorf("bfc work:\n%s", text)
+	}
 
 	if got := r.steer("T-1", "The old one."); got.State != steerStarting {
 		t.Errorf("steer = %+v, want starting", got)

@@ -93,6 +93,8 @@ type workTaskJSON struct {
 	// an open Task, which has none.
 	Since    *string  `json:"since"`
 	WaitsFor []string `json:"waits_for"`
+	// Stuck says that its Crewmate in this clone waits for the First mate.
+	Stuck bool `json:"stuck,omitempty"`
 }
 
 type workStepJSON struct {
@@ -373,6 +375,7 @@ func toWorkPlanJSON(v index.Plan, in core.PhaseInput) workPlanJSON {
 			since := at.UTC().Format(time.RFC3339)
 			j.Since = &since
 		}
+		_, j.Stuck = in.Runner.Stuck[t.ID]
 		out.Tasks = append(out.Tasks, j)
 	}
 	for _, st := range core.StepsOf(in) {
@@ -412,7 +415,7 @@ func printWork(w io.Writer, in workJSON) error {
 		}
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, t := range p.Tasks {
-			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", t.ID, t.State, taskNote(t), firstLine(t.Text))
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", t.ID, t.State, taskNote(p.ShortID, t), firstLine(t.Text))
 		}
 		for _, st := range p.Steps {
 			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t\n", st.Step, st.State, stepNote(st))
@@ -424,8 +427,9 @@ func printWork(w io.Writer, in workJSON) error {
 	return nil
 }
 
-// taskNote says who holds the Task and since when, and what it waits for.
-func taskNote(t workTaskJSON) string {
+// taskNote says who holds the Task of the plan short and since when, and what it
+// or its stuck Crewmate waits for.
+func taskNote(short string, t workTaskJSON) string {
 	var out []string
 	if t.Holder != nil {
 		who := t.Holder.Email
@@ -441,6 +445,9 @@ func taskNote(t workTaskJSON) string {
 	}
 	if len(t.WaitsFor) > 0 {
 		out = append(out, "waits for "+strings.Join(t.WaitsFor, ", "))
+	}
+	if t.Stuck {
+		out = append(out, "stuck, waits for the First mate; "+steerCommand(short, t.ID)+" says something to it")
 	}
 	return orDash(strings.Join(out, ", "))
 }
