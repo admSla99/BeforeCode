@@ -6,6 +6,9 @@ import type { Emit } from "./emit";
 /** What a bfc without crew says: it reads the flags before the command. */
 const olderBfc = /^unknown (flag: --json|command "crew)/;
 
+/** The states of a crewmate whose report is for the First mate now: it waits, or its Task was given back. */
+const waits = new Set(["stuck", "paused", "blocked"]);
+
 /** atWork says whether a report can come: a crewmate works or is stuck, or the runner is at the steps after the last Task of a plan. */
 function atWork({ crewmates, finished }: Crew): boolean {
   if (!finished) return false; // no crewmate of this bfc reports
@@ -97,7 +100,7 @@ export class CrewReader {
     // The session of a working one goes on for a moment after its report, and
     // no wake is told of it before that ended. So what counts is when the
     // crewmate came to rest, its last activity, not when it reported.
-    const reports = crewmates.flatMap((c) => (c.state !== "working" && c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: c.last_activity }] : []));
+    const reports = crewmates.flatMap((c) => (waits.has(c.state) && c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: c.last_activity }] : []));
     const plans = (finished ?? []).map((f) => ({ key: f.short_id, at: f.at }));
     // bfc says both times in whole seconds.
     const fresh = [...reports, ...plans].filter((x) => (x.at === null || Date.parse(x.at) + 999 >= this.opened) && !this.told.has(x.key));

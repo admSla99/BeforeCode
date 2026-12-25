@@ -216,6 +216,9 @@ it("wakes for a report only once the crewmate waits", async () => {
   write(repo, answer([reported(1, "working", "stuck", id)]));
   await looks(repo, 3);
   expect(woken(repo)).toBe(1);
+  write(repo, answer([reported(1, "stopped", "stuck", id)])); // stopped as it ended: it waits for words
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
   write(repo, answer([reported(1, "stuck", "stuck", id)]));
   await waitFor(() => woken(repo) === 2);
 });
