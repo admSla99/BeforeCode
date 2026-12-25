@@ -35,6 +35,8 @@ type roleDefaults struct {
 	effort string
 	// skills are the skills it is told of.
 	skills string
+	// rtk is set for a session that may run its commands behind rtk too.
+	rtk bool
 }
 
 var (
@@ -53,16 +55,16 @@ const (
 // review think more, because a mistake there costs most later. The review and
 // the plan check get no skills, so that they judge by the plan alone.
 var roleTable = map[string]roleDefaults{
-	roleTask:        {offeredToEdit, effortMedium, config.SkillsProject},
-	roleReviewFix:   {offeredToEdit, effortMedium, config.SkillsProject},
-	roleReview:      {offeredToRead, effortHigh, config.SkillsOff},
-	roleGrill:       {offeredToRead, effortHigh, config.SkillsProject},
-	roleWritePlan:   {offeredToRead, effortHigh, config.SkillsProject},
-	roleFirstmate:   {offeredToRead, effortMedium, config.SkillsProject},
-	roleThread:      {offeredToRead, effortMedium, config.SkillsProject},
-	rolePlanCheck:   {offeredToRead, effortMedium, config.SkillsOff},
-	rolePullRequest: {[]string{"Bash"}, effortLow, config.SkillsOff},
-	roleDoctor:      {nil, effortLow, config.SkillsOff},
+	roleTask:        {offeredToEdit, effortMedium, config.SkillsProject, true},
+	roleReviewFix:   {offeredToEdit, effortMedium, config.SkillsProject, true},
+	roleReview:      {offeredToRead, effortHigh, config.SkillsOff, false},
+	roleGrill:       {offeredToRead, effortHigh, config.SkillsProject, false},
+	roleWritePlan:   {offeredToRead, effortHigh, config.SkillsProject, false},
+	roleFirstmate:   {offeredToRead, effortMedium, config.SkillsProject, true},
+	roleThread:      {offeredToRead, effortMedium, config.SkillsProject, false},
+	rolePlanCheck:   {offeredToRead, effortMedium, config.SkillsOff, false},
+	rolePullRequest: {[]string{"Bash"}, effortLow, config.SkillsOff, true},
+	roleDoctor:      {nil, effortLow, config.SkillsOff, false},
 }
 
 // layer is where a setting comes from.
@@ -79,6 +81,8 @@ type roleSettings struct {
 	config.Role
 	// offered are the built-in tools of the table; Role.Tools add to them.
 	offered []string
+	// rtk is that of the table.
+	rtk bool
 	// from is the layer of each key.
 	from map[string]layer
 	// servers are the MCP servers of .mcp.json, by name. It is read only for
@@ -93,7 +97,7 @@ func settingsOf(role string, team, personal map[string]config.Role) (roleSetting
 	if !ok {
 		return roleSettings{}, fmt.Errorf("bfc has no settings for the role %q", role)
 	}
-	r := roleSettings{Role: config.Role{Effort: d.effort, Skills: d.skills}, offered: d.tools, from: map[string]layer{}}
+	r := roleSettings{Role: config.Role{Effort: d.effort, Skills: d.skills}, offered: d.tools, rtk: d.rtk, from: map[string]layer{}}
 	for _, key := range config.RoleKeys {
 		r.from[key] = layerBuiltIn
 		if t := team[role]; t.Has(key) {
@@ -189,11 +193,38 @@ var notInToolName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 // bashPrefix allows the commands that start with prefix.
 func bashPrefix(prefix string) string { return "Bash(" + prefix + ":*)" }
 
+// withRtk adds to tools what allows each of their commands behind rtk (ADR
+// 0059): a hook of the developer may put it there, and Claude Code matches the
+// command that this leaves. rtk read is what it makes of cat, head and tail.
+func withRtk(tools []string) []string {
+	all := slices.Clone(tools)
+	add := func(command string) {
+		if tool := bashPrefix("rtk " + command); !slices.Contains(all, tool) {
+			all = append(all, tool)
+		}
+	}
+	for _, tool := range tools {
+		rest, isBash := strings.CutPrefix(tool, "Bash(")
+		command, isPrefix := strings.CutSuffix(rest, ":*)")
+		if !isBash || !isPrefix || strings.HasPrefix(command, "rtk ") {
+			continue
+		}
+		add(command)
+		if slices.Contains([]string{"cat", "head", "tail"}, command) {
+			add("read")
+		}
+	}
+	return all
+}
+
 // equip gives t the settings of its role. What the config adds is allowed too,
 // because a headless session cannot ask. An effort that the preset names
 // itself stays, as that of a wake of the First mate.
 func (r roleSettings) equip(t agent.Task) agent.Task {
 	t.Tools, t.AllowedTools = slices.Clone(r.offered), slices.Clone(t.AllowedTools)
+	if r.rtk {
+		t.AllowedTools = withRtk(t.AllowedTools)
+	}
 	for _, tool := range r.Tools {
 		if !slices.Contains(t.Tools, tool) {
 			t.Tools = append(t.Tools, tool)
@@ -205,6 +236,9 @@ func (r roleSettings) equip(t agent.Task) agent.Task {
 	}
 	for _, prefix := range r.Commands {
 		t.AllowedTools = append(t.AllowedTools, bashPrefix(prefix))
+	}
+	if r.rtk && len(r.Commands) > 0 {
+		t.AllowedTools = withRtk(t.AllowedTools)
 	}
 	switch {
 	case r.Skills == config.SkillsAll: // Claude Code's own tool, with the developer's and all plugins' skills

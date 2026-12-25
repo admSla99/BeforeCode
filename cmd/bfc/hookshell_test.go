@@ -838,3 +838,46 @@ func TestShellHookRunsABfcHeredocWhateverItsText(t *testing.T) {
 		}
 	}
 }
+
+// bfc-zb1v AC-1, AC-2, AC-7: the gate judges the command behind rtk, which
+// shortens its output, by every rule and without starting anything.
+func TestShellHookJudgesTheCommandBehindRtk(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "gate:\n  allow: [git push]\n")
+	answers(t, "ALLOW: fine")
+	for command, rule := range map[string]string{ // "": allowed
+		"rtk git push --force":                          "no force push",
+		"rtk proxy git push --force":                    "no force push",
+		`rtk proxy "git push --force"`:                  "no force push",
+		`rtk run -c "git push --force"`:                 "no force push",
+		"rtk err git push --force":                      "no force push",
+		"rtk -v git push --force":                       "no force push",
+		"rtk rtk git push --force":                      "no force push",
+		"rtk git push origin main":                      "no push to the default branch",
+		"rtk git update-ref refs/beforecode/plans HEAD": "no write to refs/beforecode/",
+		"rtk bfc approve " + e.short:                    "no Gate",
+		"rtk proxy curl x":                              `"curl" in gate.allow`,
+		`rtk sh -c "curl x"`:                            `"curl" in gate.allow`,
+		"rtk read ../x":                                 "no path outside the worktree",
+		"rtk proxy cat ../x":                            "no path outside the worktree",
+		`rtk run "cat ../x"`:                            "no path outside the worktree",
+		"rtk git status":                                "",
+		"rtk proxy git log":                             "",
+		"rtk go test ./...":                             "",
+		"rtk read a.txt":                                "",
+		"rtk gain":                                      "",
+		"rtk git push origin x":                         "",
+	} {
+		decision, reason := shell(t, e.wt, command).decision(t)
+		want := "deny"
+		if rule == "" {
+			want = "allow"
+		}
+		if decision != want || !strings.Contains(reason, rule) {
+			t.Errorf("%q: decision = %q, reason = %q; want %s with %q", command, decision, reason, want, rule)
+		}
+	}
+	if n := e.reviewed(t); n != 0 {
+		t.Errorf("Claude Code was started %d times", n)
+	}
+}

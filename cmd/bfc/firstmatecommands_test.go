@@ -156,3 +156,57 @@ func TestAGrillInsideTheFirstMateGetsNoMore(t *testing.T) {
 		}
 	}
 }
+
+// bfc-zb1v AC-3: the First mate runs behind rtk what it runs without it, also
+// the commands that the config adds, and its session is allowed the same.
+func TestTheFirstMateRunsItsCommandsBehindRtk(t *testing.T) {
+	t.Parallel()
+	const list = "It runs only bfc with prime"
+	dir, _, args := teamRepo(t, "roles:\n  firstmate:\n    commands: [go vet, cat]\n")
+	mayRun(t, dir, map[string]string{
+		"rtk git log":                        "",
+		"rtk proxy git log":                  "",
+		"rtk git log | rtk grep x | head -3": "",
+		"rtk read a.txt --max-lines 5":       "",
+		"rtk grep x a.txt":                   "",
+		"rtk gh pr view 4":                   "",
+		"rtk bfc list --json":                "",
+		"rtk go vet ./...":                   "",
+		"rtk git push":                       list,
+		"rtk proxy git push":                 list,
+		"rtk go test ./...":                  list,
+		"rtk gain":                           list,
+		"rtk":                                list,
+		`rtk run -c "git log"`:               list,
+		`rtk proxy "git log"`:                list,
+		"rtk err git log":                    list,
+		"rtk git log > x":                    list,
+		"rtk git diff --output=x":            list,
+		"rtk git log $(touch x)":             list,
+		"./rtk git log":                      list,
+	})
+	mayRun(t, dir, map[string]string{"rtk bfc acknowledge 01JA0000000000000000000000": list})
+	setEnv(t, runEnv, "")
+	setEnv(t, claude.StartedEnv, "")
+	got := tell(t, dir, args)["--allowedTools"]
+	for _, want := range []string{"Bash(rtk go vet:*)", "Bash(rtk cat:*)", "Bash(rtk read:*)", "Bash(rtk git log:*)"} {
+		if n := count(got, want); n != 1 {
+			t.Errorf("%s stands %d times in %q", want, n, got)
+		}
+	}
+	for _, tool := range got {
+		if strings.HasPrefix(tool, "Bash(rtk rtk ") {
+			t.Errorf("allowed %s", tool)
+		}
+	}
+}
+
+func count(all []string, one string) int {
+	n := 0
+	for _, s := range all {
+		if s == one {
+			n++
+		}
+	}
+	return n
+}
