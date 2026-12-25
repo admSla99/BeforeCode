@@ -565,3 +565,30 @@ func TestIntegrateRetriesConcurrentPlanWrite(t *testing.T) {
 		t.Fatalf("remote = %q", got)
 	}
 }
+
+// Git maintenance runs detached and outlives the push that starts it, so it
+// would change a repository while the test removes it (issue #338).
+func TestNoGitMaintenanceRunsAfterAPush(t *testing.T) {
+	t.Parallel()
+	_, ana, _ := team(t)
+	git(t, ana, "commit", "-q", "--allow-empty", "-m", "second")
+	trace := filepath.Join(t.TempDir(), "trace")
+	cmd := exec.Command("git", "push", "-q", "origin", "main")
+	cmd.Dir = ana
+	cmd.Env = append(os.Environ(), "GIT_TRACE="+trace)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git push: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "built-in: git receive-pack") {
+		t.Fatalf("the trace does not show the receiving side of the push:\n%s", data)
+	}
+	for line := range strings.Lines(string(data)) {
+		if strings.Contains(line, "git maintenance run") || strings.Contains(line, "git gc") {
+			t.Errorf("git started maintenance: %s", line)
+		}
+	}
+}
