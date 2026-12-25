@@ -217,3 +217,9 @@ roles:
 - A developer's own settings of the first four roles have the same form, without `version`, in `beforecode/config.yaml` of the common git directory. That file has no other section.
 - `bfc init` writes version 12 and no `roles` section, so a new repository has the built-in defaults.
 - A version 11 binary stops on a version 12 file with "update bfc".
+
+## Version 13 (2026-12-25, #326, [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md))
+
+- `roles` may name the role `crewmate`, that of a Crewmate for a question, with the keys of version 12. In an older file it is an error that names version 13; a file without it stays valid in its version.
+- `crewmate` can also be set in the developer's own file, and only there it has the key `max_cost`: what each Crewmate may cost, in dollars, a positive number with at most two decimals. In the team's file `max_cost` is an error.
+- `bfc init` writes version 13. A version 12 binary stops on it with "update bfc".

@@ -229,7 +229,7 @@ A session that `bfc` starts does not begin with everything your own Claude Code 
 bfc config                      # every role; --json for scripts
 ```
 
-The **team** sets any role in `.beforecode/config.yaml`, through a pull request. The section counts once it is on the default branch and needs config version 12, so everyone in the repository needs a `bfc` that reads it (`bfc update`):
+The **team** sets any role in `.beforecode/config.yaml`, through a pull request. The section counts once it is on the default branch and needs config version 12, so everyone in the repository needs a `bfc` that reads it (`bfc update`); the role `crewmate` needs version 13:
 
 ```yaml
 version: 12
@@ -244,7 +244,7 @@ roles:
     mcp: [playwright]       # servers of the repository's .mcp.json
 ```
 
-**You** set the roles that work for you, `firstmate`, `grill`, `write-plan` and `thread`, for this clone and all its worktrees. Your value replaces the team's from the next session, and nothing is committed:
+**You** set the roles that work for you, `firstmate`, `grill`, `write-plan`, `thread` and `crewmate` (a crewmate for a question), for this clone and all its worktrees. Your value replaces the team's from the next session, and nothing is committed:
 
 ```
 bfc config set firstmate.skills off

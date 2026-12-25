@@ -215,3 +215,27 @@ func TestTheCostLimitOfACrewmate(t *testing.T) {
 		t.Errorf("without a limit: %v", r.Value("max_cost"))
 	}
 }
+
+// Plan bfc-1716 AC-9: the team may set the role of a crewmate for a question
+// from version 13 on, but not what a developer spends; an older file without
+// the role stays valid.
+func TestTheRoleOfACrewmateNeedsVersion13(t *testing.T) {
+	t.Parallel()
+	section := rolesHead + "roles:\n  crewmate:\n    effort: high\n    tools: [WebSearch, Edit]\n"
+	c, err := config.Parse([]byte("version: 13\n" + section))
+	if err != nil || c.Roles["crewmate"].Effort != "high" {
+		t.Fatalf("version 13: %+v, %v", c.Roles, err)
+	}
+	if again, err := config.Parse(config.Render(c)); err != nil || !reflect.DeepEqual(again.Roles, c.Roles) {
+		t.Errorf("round trip = %+v, %v", again.Roles, err)
+	}
+	if _, err := config.Parse([]byte("version: 12\n" + section)); err == nil || !strings.Contains(err.Error(), "roles.crewmate needs version 13") {
+		t.Errorf("version 12: %v", err)
+	}
+	if _, err := config.Parse([]byte("version: 12\n" + rolesHead + "roles:\n  task:\n    effort: high\n")); err != nil {
+		t.Errorf("version 12 without the role: %v", err)
+	}
+	if _, err := config.Parse([]byte("version: 13\n" + rolesHead + "roles:\n  crewmate:\n    max_cost: 5\n")); err == nil || !strings.Contains(err.Error(), "personal setting") || !strings.Contains(err.Error(), "bfc config set crewmate.max_cost") {
+		t.Errorf("a limit of the team: %v", err)
+	}
+}

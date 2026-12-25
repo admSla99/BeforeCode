@@ -97,6 +97,7 @@ func doctorSelf(cmd *cobra.Command, version string) doctor.Self {
 		return sessionsOf(ctx, s).start(ctx, a, work{role: roleDoctor}, t)
 	}
 	self.Roles = checkRoles
+	self.Questions = checkQuestions
 	if exe, err := executable(cmd); err == nil {
 		self.Path = exe
 	}

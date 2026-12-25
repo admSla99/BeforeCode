@@ -1,5 +1,5 @@
 // Package config reads and writes .beforecode/config.yaml as specified in
-// docs/adr/0003-config-file-v1.md (versions 1 to 12). It works on bytes only.
+// docs/adr/0003-config-file-v1.md (versions 1 to 13). It works on bytes only.
 package config
 
 import (
@@ -20,7 +20,7 @@ const Path = ".beforecode/config.yaml"
 
 // Version is the config version this binary writes. It also reads every
 // older version.
-const Version = 12
+const Version = 13
 
 // The values of check.run (version 5, ADR 0035).
 const (
@@ -280,6 +280,9 @@ func Parse(data []byte) (Config, error) {
 	team, err := parseRoles(f.Roles, Path, false)
 	if err != nil {
 		return Config{}, err
+	}
+	if _, ok := team[CrewmateRole]; ok && *f.Version < 13 {
+		return Config{}, fmt.Errorf("%s: roles.%s needs version 13", Path, CrewmateRole)
 	}
 	c := Config{RequiredApprovals: *f.Approval.RequiredApprovals, SyncEnabled: *f.Sync.Enabled}
 	if f.Sync.Remote != nil {

@@ -32,6 +32,8 @@ type Self struct {
 	// Roles reads the settings of the roles. An error is one of a file that
 	// holds them.
 	Roles func(ctx context.Context, s *store.Store) (Roles, error)
+	// Questions reads the Crewmates for a question of the clone.
+	Questions func(ctx context.Context, s *store.Store) (Questions, error)
 }
 
 // DesktopFile is the per-user file in which the Desktop app records every

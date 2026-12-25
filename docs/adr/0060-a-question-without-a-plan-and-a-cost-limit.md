@@ -1,8 +1,10 @@
 # ADR 0060: A Crewmate answers a question without a plan, and each has a cost limit
 
-Date: 2026-12-25. Status: accepted. Decided by the maintainer in #312 and in plan bfc-1716 (#326), the last slice of #312 that adds something new. Amends [ADR 0051](0051-what-a-session-starts-with.md), decision 3 (a mistake in the personal file stops Crewmates), [ADR 0055](0055-crewmates.md), decision 2, [ADR 0057](0057-steer-and-stop-a-crewmate.md), decision 3 (words do not start one at its limit), and [ADR 0058](0058-crewmates-report.md), decision 7 (the report `limit`).
+Date: 2026-12-25. Status: accepted. Decided by the maintainer in #312 and in plan bfc-1716 (#326), the last slice of #312 that adds something new. Adds config version 13 to [ADR 0003](0003-config-file-v1.md). Amends [ADR 0036](0036-a-worktree-per-task.md) (a worktree without a branch), [ADR 0042](0042-a-gate-on-shell-commands.md) (a rule that no config lifts), [ADR 0051](0051-what-a-session-starts-with.md), decision 3 (the role `crewmate`, and a mistake in the personal file stops Crewmates), [ADR 0055](0055-crewmates.md), decision 2, [ADR 0057](0057-steer-and-stop-a-crewmate.md), decision 3 (words do not start one at its limit), and [ADR 0058](0058-crewmates-report.md), decision 7 (the report `limit`).
 
 ## Context
+
+"Look at why CI fails" or "can we drop this package?" needs commands and a longer look, which the First mate cannot do. The only way was a plan with an Approval, for something that changes nothing.
 
 Nothing limited what one Crewmate may cost: a session that goes round in circles is paid for until somebody looks.
 
@@ -15,6 +17,10 @@ Claude Code ends a process at `--max-budget-usd`. Tried with 2.1.358 (`internal/
 3. **At the limit the Crewmate is stopped, by `limit`.** That is no failure and not stuck: its Claim, session, worktree, changes and unread words stay, nothing is retried or Blocked, and the other Tasks go on. `bfc` writes a report of the kind `limit` with what it cost. It wakes nobody, because the First mate could do nothing; its next turn is told.
 4. **Only the developer allows more.** Words are refused while nothing is left, also from the developer, and name the way on. `bfc crew allow <ID> [<dollars>]` allows more, by default the limit once more, and starts the Crewmate again. It refuses to run in any agent, as `bfc config set` does. What is allowed counts from what the Crewmate cost, so that the last request over the limit does not eat it up. A higher `max_cost`, or none, frees it too: then words start it again.
 5. **When the personal file cannot be read, no Crewmate starts**, and `bfc run status` names the file and the mistake. ADR 0051 let no mistake in that file stop a Task. A limit that silently does not hold is worse.
+
+6. **A question gets a laboratory.** Its worktree is `crew/<ID>` under the worktrees root ([ADR 0048](0048-worktrees-outside-the-git-directory.md)) with a detached HEAD, so there is no branch. The edit hook lets it edit there without a plan, and only there, because nothing leaves it.
+7. **Nothing ships from it, and `gate.allow` cannot lift that.** The shell gate refuses a commit, a push, whatever makes or moves a branch of the clone, `gh` except to read, what publishes, and every `bfc` command but those that read and `bfc crew report`. HEAD stays detached, so that a merge to try something moves no branch. The session's own list of tools leaves the same out, for a repository without the hooks. As in ADR 0042 this stops mistakes, not a script that hides a command.
+8. **Its role is `crewmate`**: the tools of a Task, effort medium, the project's skills, `rtk` as for a Task and the first of `claude.models`. It works for one developer, so its keys can be personal. In the team's file the role needs config version 13; a file without it stays valid in its version.
 
 ## Considered options
 

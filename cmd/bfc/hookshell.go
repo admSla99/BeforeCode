@@ -48,6 +48,10 @@ A command runs unless one of these refuses it:
      except to list) or publishes (npm publish). The session that opens the
      pull request may run gh pr create.
 
+The session of a crewmate for a question may also not commit, push, make a
+branch, publish, run gh except to read or bfc except to read and to report,
+whatever gate.allow lists (ADR 0060).
+
 Each command of a line is judged, also in bash -c, behind bfc evidence run
 [--rejects] -- and behind rtk. gate.allow is read from the default branch's copy of the
 config, which the session cannot change. Each verdict is appended to
@@ -62,6 +66,9 @@ config, which the session cannot change. Each verdict is appended to
 // Change review holds no Task that it could release.
 func denialAdvice(mark string) string {
 	const noOtherWay = " Do not reach the same effect another way, with another command, option or path. If you cannot go on without it, "
+	if questionMark(mark) {
+		return noOtherWay + "say so under ## Not checked of bfc crew report answer, or report that you are stuck."
+	}
 	if fixMark(mark) {
 		return noOtherWay + "leave the finding as it is, and say in your last answer which command was refused and why."
 	}
@@ -125,7 +132,40 @@ func fixMark(mark string) bool {
 // allowedMark reports whether a command that passes is allowed to the session
 // with this BFC_RUN. Every kind of session that is not named here, also a new
 // one, keeps its own tool list.
-func allowedMark(mark string) bool { return taskMark.MatchString(mark) || fixMark(mark) }
+func allowedMark(mark string) bool {
+	return taskMark.MatchString(mark) || fixMark(mark) || questionMark(mark)
+}
+
+// questionMark reports whether mark is the BFC_RUN of a Crewmate for a
+// question (ADR 0060).
+func questionMark(mark string) bool {
+	dir, id, _ := strings.Cut(mark, "/")
+	return dir == store.CrewWorktreesDir && store.IsCrewID(id)
+}
+
+// questionBfc are the commands of bfc that a Crewmate for a question runs: they
+// read, and one reports.
+var questionBfc = []string{
+	"prime", "show", "list", "search", "inbox", "work", "ready", "usage", "run status",
+	"crew status", "crew log", "crew show", "crew report", "check find", "worktree list", "version", "help",
+}
+
+// questionTools are the commands that a Crewmate for a question may run
+// without asking, also in a repository without the hooks: none of them takes
+// anything out of its worktree.
+var questionTools = func() []string {
+	var all []string
+	for _, c := range questionBfc {
+		all = append(all, bashPrefix("bfc "+c))
+	}
+	for _, c := range []string{
+		"git status", "git log", "git diff", "git show", "git blame", "git grep", "git ls-files",
+		"gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh run view", "gh run list", "gh issue view", "gh issue list",
+	} {
+		all = append(all, bashPrefix(c))
+	}
+	return all
+}()
 
 // verdict is the decision on one command and what decided it.
 type verdict struct {
@@ -227,6 +267,11 @@ func (g *shellGate) judge() verdict {
 		return verdict{false, "error", err.Error()}
 	} else if d != nil {
 		return verdict{false, "fixed", d.Rule + ": " + d.Reason}
+	}
+	if questionMark(g.mark) {
+		if d := shellgate.Ships(line, questionBfc); d != nil {
+			return verdict{false, "fixed", d.Rule + ": " + d.Reason}
+		}
 	}
 
 	return g.table(line)
@@ -482,7 +527,7 @@ func (g *shellGate) log(v verdict) {
 		return
 	}
 	short := g.shortID()
-	if !shortIDName.MatchString(short) {
+	if !shortIDName.MatchString(short) && !questionMark(g.mark) {
 		short = "unknown"
 	}
 	line, err := json.Marshal(map[string]any{
