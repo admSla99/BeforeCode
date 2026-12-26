@@ -100,6 +100,8 @@ func TestTheFirstMateSpawnsOnlyInTheDevelopersWords(t *testing.T) {
 		"bfc crew work crew-ab12":                    "is not one of its commands",
 		"bfc config set crewmate.max_cost 100":       "is not one of its commands",
 		"bfc crew spawn --goal x --words y; go test": "is not one of its commands",
+		// With the real one the First mate offered a plan until the refusal named the way.
+		"./check.sh": "To find something out with another command, it starts a crewmate for the question: bfc crew spawn",
 	})
 }
 

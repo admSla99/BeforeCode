@@ -109,9 +109,8 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 				held = append(held, e)
 				continue
 			}
-			for _, h := range held {
-				send(h)
-			}
+			// Also after a cancel: they say what the turns before it cost.
+			offer(ctx, out, held, lastEventWait)
 			held = nil
 			if e.Kind == agent.Read {
 				// Also after a cancel: words that were read must not be

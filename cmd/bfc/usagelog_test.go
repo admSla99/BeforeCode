@@ -307,6 +307,47 @@ func TestTheLastEventWaitsForASlowCaller(t *testing.T) {
 	}
 }
 
+// scripted is an agent whose turn is f.
+type scripted func(out chan<- agent.Event)
+
+func (scripted) Name() string             { return "scripted" }
+func (scripted) Capabilities() agent.Caps { return agent.Caps{} }
+
+func (f scripted) Run(context.Context, agent.Task) (<-chan agent.Event, error) {
+	out := make(chan agent.Event)
+	go func() { defer close(out); f(out) }()
+	return out, nil
+}
+
+// Plan bfc-1716 AC-10: a session that hears words has several results. One that
+// ended before the stop reaches a caller that is still reading, or the cost of
+// the crewmate would lack it.
+func TestAStopLosesNoResultOfAnEarlierTurn(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	log := usageLog(filepath.Join(t.TempDir(), "usage.jsonl"))
+	events, err := log.start(ctx, scripted(func(out chan<- agent.Event) {
+		out <- agent.Event{Kind: agent.Result, Text: "first", Usage: &agent.Usage{}}
+		cancel()
+		out <- agent.Event{Kind: agent.Text, Text: "more"}
+		out <- agent.Event{Kind: agent.Error, Text: "stopped"}
+	}), work{role: roleTask}, agent.Task{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // the caller is busy while the stop comes
+	var got []string
+	for e := range events {
+		if e.Kind != agent.Text {
+			got = append(got, e.Text)
+		}
+	}
+	if !slices.Equal(got, []string{"first", "stopped"}) {
+		t.Errorf("the caller got %q, want both results", got)
+	}
+}
+
 // A line that a crash cut does not take the next one with it.
 func TestALineAfterACutOneIsKept(t *testing.T) {
 	t.Parallel()
