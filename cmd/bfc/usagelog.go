@@ -29,12 +29,13 @@ const (
 	roleWritePlan   = "write-plan"
 	roleThread      = "thread"
 	roleFirstmate   = "firstmate"
+	roleCrewmate    = "crewmate" // for a question; a crewmate of a Task is roleTask
 	roleDoctor      = "doctor"
 )
 
 // work says what a session is for: its role, the Short ID of its plan and
-// its Task, each "" when it has none.
-type work struct{ role, plan, task string }
+// its Task, each "" when it has none, or the ID of its Crewmate for a question.
+type work struct{ role, plan, task, crewmate string }
 
 // usageLine is one line of the usage log. It holds no prompt, command or
 // answer, and names no person.
@@ -45,6 +46,8 @@ type usageLine struct {
 	Role string    `json:"role"`
 	Plan string    `json:"plan,omitempty"`
 	Task string    `json:"task,omitempty"`
+	// Crewmate is the ID of a Crewmate for a question.
+	Crewmate string `json:"crewmate,omitempty"`
 	// DurationMS is what the harness reported, or else what bfc measured.
 	DurationMS int64 `json:"duration_ms"`
 	// Reported is false for a session that ended without saying what it
@@ -88,7 +91,7 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 	if err != nil {
 		return nil, err
 	}
-	line := usageLine{ID: ulid.Make().String(), At: began.UTC().Truncate(time.Second), Role: w.role, Plan: w.plan, Task: w.task}
+	line := usageLine{ID: ulid.Make().String(), At: began.UTC().Truncate(time.Second), Role: w.role, Plan: w.plan, Task: w.task, Crewmate: w.crewmate}
 	mark := l.open(line)
 	out := make(chan agent.Event)
 	go func() {
@@ -106,9 +109,8 @@ func (l usageLog) start(ctx context.Context, a agent.Agent, w work, t agent.Task
 				held = append(held, e)
 				continue
 			}
-			for _, h := range held {
-				send(h)
-			}
+			// Also after a cancel: they say what the turns before it cost.
+			offer(ctx, out, held, lastEventWait)
 			held = nil
 			if e.Kind == agent.Read {
 				// Also after a cancel: words that were read must not be

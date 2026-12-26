@@ -29,8 +29,9 @@ import (
 //	<Short ID>/stop         asks the runner to stop the plan's sessions
 //	<Short ID>/T-<n>.json   the session of a Task, and its worktree
 //	<Short ID>/T-<n>.log    the whole output of the Task's sessions
-//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go) and what
-//	                        it reports (crewreport.go)
+//	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go), what it
+//	                        reports (crewreport.go) and cost (crewcost.go)
+//	crew/<ID>.*             the same of a Crewmate for a question (crewquestion.go)
 //	<Short ID>/pull-request.log  the session that opens the pull request
 
 // runDirName is where the runner keeps its files, beneath the git common
@@ -298,6 +299,8 @@ type taskRecord struct {
 	SentBack bool `json:"sent_back,omitempty"`
 	// Conflict is the last merge of the Task that conflicted, nil without one.
 	Conflict *mergeConflict `json:"conflict,omitempty"`
+	// Question is that of a Crewmate without a Task (crewquestion.go).
+	Question *crewQuestion `json:"question,omitempty"`
 }
 
 // mergeConflict is a merge into the plan branch that conflicted. ID is a ULID

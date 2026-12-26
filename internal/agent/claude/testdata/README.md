@@ -59,6 +59,20 @@ the turn ended and what it used.
 | `usage-failed.jsonl` | `--model no-such-model` | a failed turn reports its usage too |
 | `usage-two-results.jsonl` | see "Words during a turn" | two turns in one process |
 
+`usage-limit.jsonl` has the two `result` lines of a process with
+`--max-budget-usd 0.0001`, cut in the same way, from Claude Code 2.1.358 on
+2026-12-25 (issue #326). What it showed:
+
+- The limit is looked at after a request to the model, so the last request
+  goes over it. The result has `subtype: error_max_budget_usd` and the usage of
+  the turn, and the process exits with 1.
+- It counts one process, not the session: a resumed one starts from 0.
+- With `--input-format stream-json` a message that comes after that gets a
+  `result` of the same subtype at once, with an empty
+  `model_usage_since_last_result`, and is never printed again with `isReplay`:
+  it was not read.
+- `--resume` with a higher limit goes on where the session stopped.
+
 ## Words during a turn
 
 Seen with Claude Code 2.1.356 on 2026-12-24 (issue #324), started with `-p

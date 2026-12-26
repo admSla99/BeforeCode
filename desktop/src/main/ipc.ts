@@ -6,6 +6,7 @@ const is: Record<ArgKind, (value: unknown) => boolean> = {
   strings: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
   boolean: (v) => typeof v === "boolean",
   number: (v) => Number.isSafeInteger(v),
+  dollars: (v) => Number.isFinite(v) && (v as number) > 0,
 };
 
 /** handleUpdates answers the calls of window.updates, which take no argument. */

@@ -24,15 +24,16 @@ import (
 const firstmateMark = "firstmate"
 
 // firstmateCommands are the bfc commands of ADR 0044, the Gates, which bfc
-// takes only on the developer's words (ADR 0049), and those of ADR 0057.
-var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, append(slices.Clone(core.Gates), "crew steer", "crew stop")...)
+// takes only on the developer's words (ADR 0049), and those of ADR 0057 and
+// ADR 0060. bfc crew allow is not among them: it spends the developer's money.
+var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, append(slices.Clone(core.Gates), "crew steer", "crew stop", "crew spawn", "crew close")...)
 
 // firstmateReads are the commands that only read (ADR 0051, 0055). The last
 // four cut a long output before it stays in the conversation.
 var firstmateReads = []string{
 	"git status", "git log", "git diff", "git show",
 	"gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh run view", "gh run list",
-	"bfc usage", "bfc crew status", "bfc crew log",
+	"bfc usage", "bfc crew status", "bfc crew log", "bfc crew show",
 	"head", "tail", "grep", "wc",
 }
 
@@ -78,10 +79,10 @@ func firstmateRefusal(line shellgate.Line, added []string) string {
 		return ""
 	}
 	return firstmateCannot + why + ".\n" +
-		"It runs only bfc with " + strings.Join(firstmateCommands, ", ") + " (ADR 0044, 0057), and to read " + strings.Join(append(slices.Clone(firstmateReads), added...), ", ") + " (ADR 0051), alone or joined with ;, &&, || or |.\n" +
+		"It runs only bfc with " + strings.Join(firstmateCommands, ", ") + " (ADR 0044, 0057, 0060), and to read " + strings.Join(append(slices.Clone(firstmateReads), added...), ", ") + " (ADR 0051), alone or joined with ;, &&, || or |.\n" +
 		"It gives a text on stdin in a heredoc: the end mark in quotes, and alone on the last line:\n" +
 		"bfc edit <id> --intent --stdin <<'EOF'\n<text>\nEOF\n" +
-		"It reads code with Read, Grep and Glob."
+		"It reads code with Read, Grep and Glob. To find something out with another command, it starts a crewmate for the question: bfc crew spawn (ADR 0060)."
 }
 
 // firstmateCannot starts every refusal of a line of the First mate.

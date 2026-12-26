@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { atWork, type CrewPlan, type CrewTask, type Mark } from "@/lib/crew";
+import { atWork, type AnyCrewmate, type CrewPlan, type CrewTask, type Mark, type QuestionLine } from "@/lib/crew";
 import { draw, path, sizes } from "@/lib/crewline";
 import { cn } from "@/lib/utils";
 import type { Crewmate } from "@shared/types";
@@ -7,11 +7,13 @@ import type { Crewmate } from "@shared/types";
 interface Props {
   /** The plans that have a crewmate of this clone. */
   plans: CrewPlan[];
+  /** The open crewmates for a question. */
+  questions: QuestionLine[];
   /** Whether the panel shows the line, or its head only. */
   open: boolean;
   onFold: (open: boolean) => void;
   /** Opens the session of a crewmate. */
-  onOpen: (crewmate: Crewmate) => void;
+  onOpen: (crewmate: AnyCrewmate) => void;
 }
 
 /** still says that nothing may move. */
@@ -124,9 +126,10 @@ function Line({ plan, width, back, onBack, onOpen }: { plan: CrewPlan; width: nu
  * crewmate ends, a mark goes back along the line to the First mate; the panel
  * waits for the mark of the last one and is gone after it. It also stays while
  * one is stopped, which waits for the developer (#324), or stuck, which waits
- * for the First mate (#325).
+ * for the First mate (#325). Under the plans is a line for each question that
+ * is open (#326), which has no place on a line of Tasks.
  */
-export function CrewPanel({ plans, open, onFold, onOpen }: Props) {
+export function CrewPanel({ plans, questions, open, onFold, onOpen }: Props) {
   const [back, setBack] = useState<{ plan: string; task: string }[]>([]);
   const before = useRef(new Set<string>());
   useLayoutEffect(() => {
@@ -142,24 +145,25 @@ export function CrewPanel({ plans, open, onFold, onOpen }: Props) {
   }, [open]);
 
   const shown = plans.filter((p) => p.working > 0 || p.stopped > 0 || p.stuck > 0 || back.some((x) => x.plan === p.short_id));
-  if (!shown.length) return null;
-  const count = (of: "working" | "stopped" | "stuck") => shown.reduce((n, p) => n + p[of], 0);
+  if (!shown.length && !questions.length) return null;
+  const asked = (state: string) => questions.filter((q) => q.question.state === state).length;
+  const count = (of: "working" | "stopped" | "stuck") => shown.reduce((n, p) => n + p[of], asked(of));
   const busy = shown.flatMap((p) => p.tasks.filter((t) => moves(t) || isKept(t.crewmate)));
-  const quiet = busy.filter((t) => t.mark === "quiet").length;
-  const about = open ? shown.map((p) => p.title) : [...(quiet ? [`${quiet} quiet`] : []), ...busy.map((t) => t.title)];
+  const quiet = [...busy, ...questions].filter((t) => t.mark === "quiet").length;
+  const about = open ? [...shown.map((p) => p.title), ...(questions.length ? [questions.length === 1 ? "1 question" : `${questions.length} questions`] : [])] : [...(quiet ? [`${quiet} quiet`] : []), ...busy.map((t) => t.title), ...questions.map((q) => q.question.goal)];
   return (
     // The gutter is that of the text box below, so that both line up.
     <section aria-label="Crewmates" className="flex-none overflow-y-hidden [scrollbar-gutter:stable]">
       <div className="mx-auto max-w-2xl px-7 pt-2">
         <div className="rounded-2xl border bg-card">
           <button type="button" className="flex h-9 w-full items-center gap-2.5 rounded-2xl px-4 text-left -outline-offset-2" aria-expanded={open} onClick={() => onFold(!open)}>
-            <span className="shrink-0 font-medium">{atWork(count("working"), count("stopped"), count("stuck"))}</span>{" "}
+            <span className="shrink-0 font-medium">{atWork(count("working"), count("stopped"), count("stuck"), asked("answered"), asked("interrupted"))}</span>{" "}
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{about.join(", ")}</span>
             <svg className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M2 8l4-4 4 4" />
             </svg>
           </button>
-          {open && <Lines plans={shown} back={back} onBack={(plan, task) => setBack((list) => list.filter((x) => x.plan !== plan || x.task !== task))} onOpen={onOpen} />}
+          {open && <Lines plans={shown} questions={questions} back={back} onBack={(plan, task) => setBack((list) => list.filter((x) => x.plan !== plan || x.task !== task))} onOpen={onOpen} />}
         </div>
       </div>
     </section>
@@ -167,7 +171,7 @@ export function CrewPanel({ plans, open, onFold, onOpen }: Props) {
 }
 
 /** Lines are the plans under each other, in a box that scrolls when they are high or wide. */
-function Lines({ plans, back, onBack, onOpen }: { plans: CrewPlan[]; back: { plan: string; task: string }[]; onBack: (plan: string, task: string) => void; onOpen: Props["onOpen"] }) {
+function Lines({ plans, questions, back, onBack, onOpen }: { plans: CrewPlan[]; questions: QuestionLine[]; back: { plan: string; task: string }[]; onBack: (plan: string, task: string) => void; onOpen: Props["onOpen"] }) {
   const { element, width } = useWidth();
   const scroller = useRef<HTMLDivElement>(null);
   // A line wider or higher than the box opens where the work is.
@@ -187,6 +191,24 @@ function Lines({ plans, back, onBack, onOpen }: { plans: CrewPlan[]; back: { pla
             <Line plan={p} width={width} back={back.filter((x) => x.plan === p.short_id && p.tasks.some((t) => t.id === x.task)).map((x) => x.task)} onBack={(task) => onBack(p.short_id, task)} onOpen={onOpen} />
           </div>
         ))}
+        {questions.length > 0 && (
+          <ul aria-label="Questions" className="flex flex-col">
+            {questions.map((q) => (
+              <li key={q.question.id}>
+                <button type="button" className="group flex h-8 w-full items-center gap-2.5 rounded-lg text-left text-xs -outline-offset-2" title={q.question.goal} onClick={() => onOpen(q.question)}>
+                  <span className="shrink-0">
+                    <TaskMark mark={q.mark} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium group-hover:underline">{q.question.goal}</span>{" "}
+                  <span className={cn("max-w-1/2 min-w-0 truncate", q.mark === "needs" ? "text-warning" : "text-muted-foreground")}>
+                    {q.mark === "works" && <span className="sr-only">Working: </span>}
+                    {q.state}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

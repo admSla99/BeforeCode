@@ -25,7 +25,7 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 	reads := []string{"Bash", "Read", "Grep", "Glob"}
 	edits := []string{"Bash", "Read", "Edit", "Write", "Grep", "Glob"}
 	first := []string{"Read", "Grep", "Glob"}
-	for _, c := range []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync", "submit", "approve", "request-changes", "withdraw", "close", "done", "crew steer", "crew stop"} { // the last two from bfc-nkp3 AC-7
+	for _, c := range []string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync", "submit", "approve", "request-changes", "withdraw", "close", "done", "crew steer", "crew stop", "crew spawn", "crew close"} { // the last four from bfc-nkp3 AC-7 and bfc-1716 AC-7
 		first = append(first, "Bash(bfc "+c+":*)")
 	}
 	for _, c := range readingCommands { // plan bfc-p4jw AC-3, AC-12
@@ -40,6 +40,20 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 		}
 	}
 	first = append(first, firstRtk...)
+	// bfc-1716 AC-3: a crewmate for a question edits and runs what reads, and no
+	// tool of its list commits, pushes or writes a plan.
+	lab := []string{}
+	for _, c := range []string{
+		"bfc prime", "bfc show", "bfc list", "bfc search", "bfc inbox", "bfc work", "bfc ready", "bfc usage", "bfc run status",
+		"bfc crew status", "bfc crew log", "bfc crew show", "bfc crew report", "bfc check find", "bfc worktree list", "bfc version", "bfc help",
+		"git status", "git log", "git diff", "git show", "git blame", "git grep", "git ls-files",
+		"gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh run view", "gh run list", "gh issue view", "gh issue list",
+	} {
+		lab = append(lab, "Bash("+c+":*)")
+	}
+	for _, tool := range lab {
+		lab = append(lab, strings.Replace(tool, "Bash(", "Bash(rtk ", 1))
+	}
 	tests := []struct {
 		name    string
 		role    string
@@ -54,6 +68,7 @@ func TestAgentPresetsCommandLine(t *testing.T) {
 		{"thread", roleThread, threadTask(ulid.MustParse("01JD3K8Q2W5V7X9Y0Z1A2B3C4D"), short, model, ""), reads, "medium", []string{"Bash(bfc prime:*)", "Bash(bfc show:*)", "Bash(bfc reply:*)", "Read", "Grep", "Glob"}, ""},
 		{"plan-check", rolePlanCheck, planCheckTask(short, 42, model, ""), reads, "medium", []string{"Bash(gh pr view:*)", "Bash(git fetch:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git cat-file:*)", "Bash(bfc prime:*)", "Bash(bfc pull:*)", "Bash(bfc bootstrap:*)", "Bash(bfc check record:*)", "Bash(bfc check find:*)", "Bash(bfc push:*)", "Read", "Grep", "Glob", "Bash(rtk gh pr view:*)", "Bash(rtk git fetch:*)", "Bash(RTK_DISABLED=1 git diff:*)", "Bash(RTK_DISABLED=1 git log:*)", "Bash(RTK_DISABLED=1 git show:*)", "Bash(rtk git cat-file:*)", "Bash(rtk bfc prime:*)", "Bash(rtk bfc pull:*)", "Bash(rtk bfc bootstrap:*)", "Bash(rtk bfc check record:*)", "Bash(rtk bfc check find:*)", "Bash(rtk bfc push:*)"}, "dontAsk"},
 		{"implementation", roleTask, su.sessionTask("T-1", ""), edits, "medium", []string{"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(rtk bfc:*)", "Bash(rtk git status:*)", "Bash(rtk git diff:*)", "Bash(rtk git log:*)", "Bash(rtk git show:*)", "Bash(rtk git add:*)", "Bash(rtk git commit:*)", "Bash(rtk git merge:*)"}, "acceptEdits"},
+		{"question", roleCrewmate, questionTask("go", "crew-7k2m", model, ""), edits, "medium", lab, "acceptEdits"},
 		{"Change-review", roleReview, changeReviewTask(short, "head", "base", nil, model, ""), reads, "high", []string{"Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git range-diff:*)", "Bash(bfc show:*)", "Bash(RTK_DISABLED=1 git diff:*)", "Bash(RTK_DISABLED=1 git log:*)", "Bash(RTK_DISABLED=1 git show:*)", "Bash(RTK_DISABLED=1 git range-diff:*)", "Bash(rtk bfc show:*)"}, "dontAsk"},
 		{"review-fix", roleReviewFix, reviewFixTask(short, 1, "fix", "plan", nil, model, ""), edits, "medium", []string{"Bash(bfc:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(rtk bfc:*)", "Bash(rtk git status:*)", "Bash(rtk git diff:*)", "Bash(rtk git log:*)", "Bash(rtk git show:*)", "Bash(rtk git add:*)", "Bash(rtk git commit:*)", "Bash(rtk git merge:*)"}, "acceptEdits"},
 		{"pull-request", rolePullRequest, pullRequestTask(short, "plan", model, ""), []string{"Bash"}, "low", []string{"Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(bfc show:*)", "Bash(rtk gh pr create:*)", "Bash(rtk gh pr view:*)", "Bash(rtk git log:*)", "Bash(rtk git diff:*)", "Bash(rtk bfc show:*)"}, ""},

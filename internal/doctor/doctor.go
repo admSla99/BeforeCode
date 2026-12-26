@@ -85,6 +85,7 @@ var checks = []check{
 	{name: "handoff files", run: checkHandoffFiles},
 	{name: "plans", run: checkPlans},
 	{name: "worktrees", run: checkWorktrees, fix: fixWorktrees},
+	{name: "questions", run: checkQuestions},
 	{name: "skipped events", run: checkSkippedEvents},
 	{name: "short IDs", run: checkShortIDs},
 	{name: "skills", run: checkSkills},

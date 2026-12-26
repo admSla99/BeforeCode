@@ -10,8 +10,9 @@ const olderBfc = /^unknown (flag: --json|command "crew)/;
 const waits = new Set(["stuck", "paused", "blocked"]);
 
 /** atWork says whether a report can come: a crewmate works or is stuck, or the runner is at the steps after the last Task of a plan. */
-function atWork({ crewmates, finished }: Crew): boolean {
+function atWork({ crewmates, finished, questions }: Crew): boolean {
   if (!finished) return false; // no crewmate of this bfc reports
+  if (questions?.some((q) => q.state === "working")) return true;
   if (crewmates.some((c) => c.state === "working" || c.state === "stuck")) return true;
   const open = (plan: string) => !finished.some((f) => f.short_id === plan);
   return crewmates.some((c) => open(c.short_id) && c.report && crewmates.every((o) => o.short_id !== c.short_id || o.state === "completed"));
@@ -32,7 +33,8 @@ export interface CrewReaderOptions {
  * event when they changed (#322). It is apart from WorkReader, because the
  * last activity of a crewmate changes all the time. When a crewmate got stuck
  * or needs a decision, or the runner finished a plan, it wakes the First mate
- * (#325), once for each report and plan, also when that turn fails.
+ * (#325), once for each report and plan, also when that turn fails, and so for
+ * a question that was answered or got stuck (#326).
  */
 export class CrewReader {
   /** The repository that the rest belongs to. */
@@ -86,7 +88,7 @@ export class CrewReader {
       const crew = decode.crew(JSON.parse(out));
       this.last = out;
       this.busy = atWork(crew);
-      this.emit("crew", { repository: dir, crewmates: crew.crewmates });
+      this.emit("crew", { repository: dir, crewmates: crew.crewmates, questions: crew.questions });
       if (this.news(crew)) this.options.wake(dir);
     } catch (e) {
       if (dir === this.dir && olderBfc.test((e as Error).message)) this.unknown = true;
@@ -96,14 +98,15 @@ export class CrewReader {
   }
 
   /** news says whether something came since dir opened that the First mate was not woken for. */
-  private news({ crewmates, finished }: Crew): boolean {
+  private news({ crewmates, finished, questions }: Crew): boolean {
     // The session of a working one goes on for a moment after its report, and
     // no wake is told of it before that ended. So what counts is when the
     // crewmate came to rest, its last activity, not when it reported.
-    const reports = crewmates.flatMap((c) => (waits.has(c.state) && c.report && c.report.kind !== "done" ? [{ key: c.report.id, at: c.last_activity }] : []));
+    const reports = crewmates.flatMap((c) => (waits.has(c.state) && c.report && c.report.kind !== "done" && c.report.kind !== "limit" ? [{ key: c.report.id, at: c.last_activity }] : []));
+    const answers = (questions ?? []).flatMap((q) => ((q.state === "answered" || q.state === "stuck") && q.report ? [{ key: q.report.id, at: q.last_activity }] : []));
     const plans = (finished ?? []).map((f) => ({ key: f.short_id, at: f.at }));
     // bfc says both times in whole seconds.
-    const fresh = [...reports, ...plans].filter((x) => (x.at === null || Date.parse(x.at) + 999 >= this.opened) && !this.told.has(x.key));
+    const fresh = [...reports, ...answers, ...plans].filter((x) => (x.at === null || Date.parse(x.at) + 999 >= this.opened) && !this.told.has(x.key));
     for (const x of fresh) this.told.add(x.key);
     return fresh.length > 0;
   }

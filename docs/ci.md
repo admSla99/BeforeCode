@@ -13,6 +13,8 @@ go build -ldflags "-X main.version=v0.1.0" ./cmd/bfc      # inject the version
 
 Run tests with `-count=1`: it turns off the test cache, whose bookkeeping (every file and variable a test reads, checked again after the test binary exits) takes longer than the `cmd/bfc` tests themselves on Windows.
 
+The fixtures that a test starts from are named in `AGENTS.md`. The plan-state helpers (`draftWithPlan`, `approvedTwoTasks`, `claimedPlan`, `approvedPlan`) start from fixtures too, built in `fixture_test.go` without running bfc in each test.
+
 The Desktop app is an npm package in `desktop/` (ADR 0052); see `desktop/README.md`. It needs Node.js 24.15 or newer, and Go for the `bfc` of its tests. The root `go.mod` ignores the folder, so the Go commands above do not look into it:
 
 ```

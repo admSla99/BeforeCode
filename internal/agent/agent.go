@@ -11,6 +11,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -61,6 +62,11 @@ type Task struct {
 	// Effort is how hard the model thinks, in the harness's own notation
 	// (Claude Code: "medium"). Empty keeps the developer's setting.
 	Effort string
+	// MaxCostUSD ends the turn once it cost this many dollars, with an Error
+	// whose Err is ErrMaxCost. The harness looks after each request to the
+	// model, so the last one may go over it. It counts this turn, not the
+	// earlier ones of the Session. 0 sets no limit.
+	MaxCostUSD float64
 	// Dir is the working directory of the agent.
 	Dir string
 	// Env is added, as NAME=value, to the environment of this turn after
@@ -81,6 +87,10 @@ type Words struct {
 	ID   string
 	Text string
 }
+
+// ErrMaxCost is the cause of the Error of a turn that reached
+// Task.MaxCostUSD. The session can go on in another turn.
+var ErrMaxCost = errors.New("the turn reached its cost limit")
 
 // NoTools are the Tools of a Task that offers no built-in tool.
 var NoTools = []string{""}

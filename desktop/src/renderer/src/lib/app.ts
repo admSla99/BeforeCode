@@ -1,7 +1,7 @@
 // The state of the window and what changes it. The view (App.tsx) only shows
 // it; the calls and events of the main process come in as a Backend.
 import type { Bridge, Calls } from "@shared/api";
-import type { BfcStatus, Crewmate, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
+import type { BfcStatus, Crewmate, CrewQuestion, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
 import type { UpdateBridge, UpdateState } from "@shared/update";
 import { errorText } from "./action";
 import { applyTurn, type Turn } from "./claude";
@@ -32,8 +32,10 @@ export interface State {
   workError: string;
   /** The crewmates of the clone, none with a bfc that does not know them. */
   crew: Crewmate[];
+  /** Its crewmates for a question. */
+  questions: CrewQuestion[];
   /** The crewmate whose session is open, as last heard of. */
-  crewmate: Crewmate | null;
+  crewmate: Crewmate | CrewQuestion | null;
   /** Where an update of the app is. */
   update: UpdateState | null;
 }
@@ -78,6 +80,7 @@ export class AppStore {
       work: null,
       workError: "",
       crew: [],
+      questions: [],
       crewmate: null,
       update: null,
     };
@@ -104,10 +107,10 @@ export class AppStore {
         if (r.changed) void this.reload();
       }),
       this.on("work", (w) => this.showWork(w)),
-      this.on("crew", ({ repository, crewmates }) => {
+      this.on("crew", ({ repository, crewmates, questions = [] }) => {
         if (repository !== this.state.repository) return;
         const { crewmate } = this.state;
-        this.set({ crew: crewmates, crewmate: crewmate && (crewmates.find((c) => c.id === crewmate.id) ?? crewmate) });
+        this.set({ crew: crewmates, questions, crewmate: crewmate && ([...crewmates, ...questions].find((c) => c.id === crewmate.id) ?? crewmate) });
       }),
       this.on("turn", (e) => {
         if (e.plan !== this.state.current?.short_id) return;
@@ -225,6 +228,7 @@ export class AppStore {
       work: null,
       workError: "",
       crew: [],
+      questions: [],
       crewmate: null,
       exchanges: [],
       conversation: [],
@@ -354,12 +358,16 @@ export class AppStore {
   };
 
   /** openCrewmate opens the session of a crewmate, closeCrewmate closes it. */
-  readonly openCrewmate = (crewmate: Crewmate) => this.set({ crewmate });
+  readonly openCrewmate = (crewmate: Crewmate | CrewQuestion) => this.set({ crewmate });
   readonly closeCrewmate = () => this.set({ crewmate: null });
   readonly readCrewLog = (id: string, after: number) => this.service.CrewLog(this.state.repository, id, after);
 
   readonly steerCrewmate = (id: string, text: string) => this.service.SteerCrewmate(this.state.repository, id, text);
   readonly stopCrewmate = (id: string) => this.service.StopCrewmate(this.state.repository, id);
+  readonly readCrewReports = (id: string) => this.service.CrewReports(this.state.repository, id);
+  readonly allowCrewmate = (id: string, dollars: number) => this.service.AllowCrewmate(this.state.repository, id, dollars);
+  /** endCrewmate closes a crewmate for a question, and its session with it. */
+  readonly endCrewmate = (id: string) => this.service.CloseCrewmate(this.state.repository, id);
 
   readonly openPullRequest = async (number: number) => {
     const repository = await this.service.RepositoryURL(this.state.repository);

@@ -46,6 +46,8 @@ type implementWork struct {
 	awaitsReply bool
 	// isStuck says that the Crewmate waits for the First mate.
 	isStuck bool
+	// question is that of a Crewmate without a Task, nil for a plan.
+	question *crewQuestion
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -401,6 +403,10 @@ func (w *implementWork) halted(task string) error {
 // again.
 func staysStopped(d runDir, v index.Plan, task string) string {
 	st, _ := d.stopped(v, task)
+	if st.By == byLimit {
+		id := v.ShortID + "/" + task
+		return fmt.Sprintf("%s reached its cost limit (%s) and stays stopped: %s allows more.", id, st.Cost, allowCommand(id))
+	}
 	return fmt.Sprintf("%s/%s stays stopped by %s; only words start it again: %s.", v.ShortID, task, senderName(st.By), steerCommand(v.ShortID, task))
 }
 
@@ -457,6 +463,10 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 	task := t.ID
 	if err := w.useLog(task); err != nil {
 		return true, err
+	}
+	if _, err := budgetOf(w.ctx, w.s, w.dir, v.ShortID, task); err != nil {
+		w.stop(runFailed, "%s does not start: %v", task, err)
+		return true, fmt.Errorf("%s: %w", task, err)
 	}
 	rec, have := w.dir.readRecord(v.ShortID, task)
 	if !resuming || !have {
@@ -598,6 +608,16 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 			return true, err
 		}
 		state := after.Status.Tasks[task].State
+		if errors.Is(sessErr, agent.ErrMaxCost) {
+			if state == core.TaskClaimed {
+				return true, w.atLimit(after, task)
+			}
+			sessErr = nil // somebody took its Task back: there is nothing to stop
+		}
+		if errors.Is(sessErr, errNoBudget) {
+			w.stop(runFailed, "%s does not go on: %v. Its worktree %s stays.", task, sessErr, osPath(wt.Path))
+			return true, fmt.Errorf("%s: %w", task, sessErr)
+		}
 		switch {
 		case sessErr != nil && state != core.TaskClaimed:
 			w.stop(runFailed, "%s failed after its Task was given back: %v.", task, sessErr)
@@ -669,6 +689,21 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 		w.say("%s reads the words that came as its turn ended", task)
 		more("")
 	}
+}
+
+// atLimit stops the Crewmate of the Task, which used up its cost limit, with
+// everything it has: that is no failure, and nothing starts it again until the
+// developer allows more.
+func (w *implementWork) atLimit(v index.Plan, task string) error {
+	b, err := budgetOf(w.ctx, w.s, w.dir, v.ShortID, task)
+	if err == nil {
+		err = w.dir.stopAtLimit(v.ShortID, task, v.Status.Tasks[task].Claim.Event.String(), b)
+	}
+	if err != nil {
+		return fmt.Errorf("%s reached its cost limit and could not be stopped: %w", task, err)
+	}
+	w.say("%s", staysStopped(w.dir, v, task))
+	return nil
 }
 
 // noteConflict keeps the merge conflict of the Task. again says that it is not
@@ -988,11 +1023,26 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		defer w.stateMu.Lock()
 	}
 	what := work{role: roleTask, plan: w.su.plan.ShortID, task: task}
-	if task == "" {
+	switch {
+	case w.question != nil:
+		what = work{role: roleCrewmate, plan: w.question.Plan, crewmate: task}
+	case task == "":
 		what.role = rolePullRequest
 	}
 	heard := &hearing{w: w, task: task}
+	short := w.su.plan.ShortID
 	if task != "" {
+		b, err := budgetOf(w.ctx, w.s, w.dir, short, task)
+		if err != nil {
+			return "", false, err
+		}
+		if b.used() {
+			return "", false, agent.ErrMaxCost
+		}
+		if b.Max > 0 {
+			t.MaxCostUSD = b.left()
+			t.Prompt = strings.TrimSpace(t.Prompt + "\n\n" + budgetPrompt)
+		}
 		if err := heard.begin(&t); err != nil {
 			return "", false, err
 		}
@@ -1019,6 +1069,16 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		if w.log != nil && (e.Kind != agent.Error || !errors.Is(context.Cause(w.ctx), errHalted)) {
 			writeLogLine(w.log, e)
 		}
+		if e.Usage != nil && task != "" {
+			// At once, so that a runner that dies forgets no turn that ended.
+			cost := 0.0
+			for _, m := range e.Usage.Models {
+				cost += m.CostUSD
+			}
+			if err := w.dir.addCost(short, task, cost); err != nil {
+				runErr = fmt.Errorf("%w: %w", errNoBudget, err)
+			}
+		}
 		if e.Session != "" && e.Session != kept && task != "" {
 			kept = e.Session
 			if rec, ok := w.dir.readRecord(w.su.plan.ShortID, task); ok {
@@ -1032,14 +1092,18 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		case agent.Result:
 			result = joinAnswers(result, e.Text)
 		case agent.Error:
-			if runErr == nil {
+			switch {
+			case errors.Is(e.Err, agent.ErrMaxCost) && !errors.Is(runErr, errNoBudget):
+				runErr = e.Err
+			case runErr == nil:
 				runErr = fmt.Errorf("%s", firstLine(e.Text))
 			}
 		}
 	}
 	// Only a resume that failed before the agent did anything starts a new
 	// session; otherwise its work would be done twice.
-	return result, t.Session != "" && runErr != nil && !acted && w.ctx.Err() == nil, runErr
+	limited := errors.Is(runErr, agent.ErrMaxCost) || errors.Is(runErr, errNoBudget)
+	return result, t.Session != "" && runErr != nil && !limited && !acted && w.ctx.Err() == nil, runErr
 }
 
 // hearing passes the words for the Crewmate of a Task to one session of it.

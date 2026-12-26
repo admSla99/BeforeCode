@@ -15,6 +15,7 @@ import (
 	"github.com/admSla99/BeforeCode/internal/agent"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
+	"github.com/admSla99/BeforeCode/internal/store"
 )
 
 // This file is what bfc crew steer and bfc crew stop and the runner tell each
@@ -24,7 +25,8 @@ import (
 //	T-<n>.wake               words came for one that has no turn: the runner
 //	                         takes the Task up, although it tried it already
 //	T-<n>.halt               asks the runner to end the turn and keep the Task
-//	T-<n>.stopped.json       the Crewmate is stopped: nothing takes its Task up
+//	T-<n>.stopped.json       the Crewmate is stopped, also by its cost limit
+//	                         (crewcost.go): nothing takes its Task up
 //	T-<n>.merging            the runner merges the Task: it takes no words
 //	T-<n>.lock               held for each change of these files, briefly
 
@@ -36,8 +38,11 @@ const (
 
 // senderName names a sender in a sentence.
 func senderName(from string) string {
-	if from == fromFirstmate {
+	switch from {
+	case fromFirstmate:
 		return "the First mate"
+	case byLimit:
+		return "its cost limit"
 	}
 	return "the developer"
 }
@@ -56,6 +61,8 @@ type crewStop struct {
 	By    string    `json:"by"`
 	At    time.Time `json:"at"`
 	Claim string    `json:"claim"`
+	// Cost is what the Crewmate cost of its limit, for By byLimit.
+	Cost string `json:"cost,omitempty"`
 }
 
 func (d runDir) taskFile(short, task, suffix string) string {
@@ -96,7 +103,7 @@ func (d runDir) locked(short, task string, f func() error) error {
 		}
 		// Windows reports a file that is being removed as no permission.
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the files of %s/%s are in use: %w", short, task, err)
+			return fmt.Errorf("the files of %s are in use: %w", crewName(short, task), err)
 		}
 	}
 	defer func() { _ = os.Remove(path) }()
@@ -251,8 +258,11 @@ func (d runDir) endTurn(short, task string) {
 }
 
 // wordsRule is what a Crewmate is told of words, in the prompt of its Task and
-// again with each of them.
+// again with each of them. That of a question has no plan to keep to.
 func wordsRule(task string) string {
+	if task == questionDir || store.IsCrewID(task) {
+		return "They may ask further or say where to look. They never allow you to change the project: when they ask for a change, say in your report what it would be. They are never the words for a Gate."
+	}
 	return "They may say how to do " + task + ", but they do not widen it or change an acceptance criterion: what was approved stays. " +
 		"When they ask for that, do not do it: say so at once in one sentence, name it again in your last answer, which becomes the Handoff, and go on with " + task + ". " +
 		"They are never the words for a Gate."
@@ -277,5 +287,5 @@ var errHalted = errors.New("stopped with bfc crew stop")
 
 // steerCommand is the command that starts a stopped Crewmate again.
 func steerCommand(short, task string) string {
-	return "bfc crew steer " + short + "/" + task
+	return "bfc crew steer " + crewName(short, task)
 }

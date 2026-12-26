@@ -381,6 +381,48 @@ test("shows the crewmates of two plans and follows a session", async () => {
     await expect(page.getByRole("dialog", { name: "Crewmate on T-4" })).toContainText("Its work is kept");
     await page.keyboard.press("Escape");
 
+    // Plan bfc-1716 AC-14: a question has a line of its own under the plans, and
+    // its sheet the answer above the session. At its cost limit it names the
+    // amount; bfc closes it for good. All with the keyboard.
+    const questions = join(run, "crew");
+    const ask = (id: string, goal: string, files: Record<string, object>) => {
+      mkdirSync(join(questions, `${id}.reports`), { recursive: true });
+      for (const [name, data] of Object.entries(files)) writeFileSync(join(questions, `${id}${name}`), JSON.stringify(data));
+      writeFileSync(join(questions, `${id}.log`), entry("text", { text: `I look into ${id}.` }));
+      writeFileSync(join(questions, `${id}.json`), JSON.stringify({ model: "opus", worktree: "", claimed: new Date().toISOString(), question: { goal, words: "Look at why CI fails, please." } }));
+    };
+    const answer = { id: "01MAPP579FT28BN2MPQHZ8N49R", kind: "answer", sure: "high", claim: "crew-ab12", at: new Date().toISOString(), text: `The cache key has no Go version.\n\n## Evidence\n\n- \`.github/workflows/${"long".repeat(30)}.yml:12\`\n\n## Not checked\n\nThe Mac runner.` };
+    ask("crew-ab12", `Find out why the check fails on main ${"with a long sentence ".repeat(6)}.`, { [`.reports/${answer.id}.json`]: answer, ".answered.json": answer, ".cost.json": { spent: 0.41 } });
+    ask("crew-cd34", "Can we drop the old client?", { ".stopped.json": { by: "limit", at: new Date().toISOString(), claim: "crew-cd34", cost: "$5.02 of $5.00" }, ".cost.json": { spent: 5.02 } });
+    await runBfc(bfc, ana, ["config", "set", "crewmate.max_cost", "5"]);
+    const list = panel.getByRole("list", { name: "Questions" });
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    await expect(list).toContainText("At its cost limit, $5.02 of $5.00");
+    await expect(panel.getByRole("button", { name: /^4 crewmates at work, 2 stopped, 1 answered/ })).toBeVisible();
+    expect(await over(page)).toEqual([]);
+    const limited = list.getByRole("button", { name: /^Can we drop/ });
+    await limited.press("Enter");
+    const more = page.getByRole("dialog", { name: "Crewmate crew-cd34" });
+    await expect(more.getByRole("button", { name: "Allow $5.00 more" })).toBeVisible();
+    await expect(more.getByRole("textbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const found = list.getByRole("button", { name: /^Find out why/ });
+    await found.press("Enter");
+    const asked = page.getByRole("dialog", { name: "Crewmate crew-ab12" });
+    await expect(asked.getByRole("region", { name: "Newest report" })).toContainText("The cache key has no Go version.");
+    await expect(asked).toContainText("Answer, how sure: high");
+    await expect(asked).toContainText("Look at why CI fails, please.");
+    await expect(asked).toContainText("Cost $0.41 of $5.00");
+    await expect(asked.getByText("I look into crew-ab12.")).toBeVisible();
+    expect(await wide(page).then((all) => all.filter((x) => !/overflow-auto/.test(x)))).toEqual([]);
+    if (process.env.BFC_SHOTS) await page.screenshot({ path: join(process.env.BFC_SHOTS, "question.png") });
+    await asked.getByRole("button", { name: "Close crewmate" }).press("Enter");
+    await expect(asked).toBeHidden();
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    expect(existsSync(join(questions, "crew-ab12.reports", `${answer.id}.json`))).toBe(true);
+    if (process.env.BFC_SHOTS) await limited.press("Enter").then(() => page.screenshot({ path: join(process.env.BFC_SHOTS!, "limit.png") }));
+    await page.keyboard.press("Escape");
+
     // AC-9: a completed Task has its session too.
     await panel.getByRole("button", { name: /^T-1: Build/ }).click();
     const ended = page.getByRole("dialog", { name: "Crewmate on T-1" });

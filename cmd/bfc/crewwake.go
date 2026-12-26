@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,8 +22,10 @@ import (
 // toldReport is a report that a turn of the First mate is told of.
 type toldReport struct {
 	crewReport
-	// Crewmate is <Short ID>/T-<n>.
+	// Crewmate is <Short ID>/T-<n>, or crew-<4 characters>.
 	Crewmate, short, task string
+	// goal is what a Crewmate for a question finds out.
+	goal string
 	// waits says that the Crewmate is stuck now and this is why.
 	waits bool
 	// over says that the Crewmate went on after it.
@@ -32,8 +35,9 @@ type toldReport struct {
 }
 
 // wakes reports whether the report starts a turn of its own: work that is done
-// and a Crewmate that went on need nobody.
-func (r toldReport) wakes() bool { return r.Kind != reportDone && !r.over }
+// and a Crewmate that went on need nobody, and one at its cost limit waits for
+// the developer.
+func (r toldReport) wakes() bool { return r.Kind != reportDone && r.Kind != reportLimit && !r.over }
 
 // gatherReports returns the reports of the Crewmates of v that came after
 // before, the ID of the last one told by Crewmate, and brings told up to date.
@@ -56,9 +60,12 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 		if stuck && !slices.ContainsFunc(reps, func(r crewReport) bool { return r.ID == mark.ID }) {
 			reps = append(reps, mark)
 		}
-		// The turn is over once the Crewmate is stuck or its Claim has ended.
+		st, stopped := d.stopped(v, t.ID)
+		atLimit := stopped && st.By == byLimit
+		// The turn is over once the Crewmate is stuck or at its cost limit, or
+		// its Claim has ended.
 		claim := ""
-		if t.State == core.TaskClaimed && !stuck {
+		if t.State == core.TaskClaimed && !stuck && !atLimit {
 			claim = v.Status.Tasks[t.ID].Claim.Event.String()
 		}
 		for i, rep := range reps {
@@ -78,6 +85,8 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 				r.now = "It waits for you: help it once, or say nothing to it and bfc makes its Task Blocked after this turn."
 			case rep.Kind == reportDone:
 				r.now = "Its work is merged."
+			case rep.Kind == reportLimit && atLimit && i == len(reps)-1:
+				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
 			case t.State == core.TaskPaused:
 				r.now = "Its Task is Blocked and in the Inbox."
 			default:
@@ -89,11 +98,65 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 	return out
 }
 
+// gatherQuestionReports is gatherReports for the open Crewmates for a question
+// (ADR 0060). Each report is told once, also one that a Crewmate still waits
+// with: nothing makes it Blocked, so the developer hears of it from this turn.
+// While one works nothing is told: the turn that its last report ends may not
+// be over.
+func gatherQuestionReports(d runDir, now time.Time, first bool, before, told map[string]string) []toldReport {
+	var out []toldReport
+	for _, id := range d.questionIDs() {
+		rec, ok := d.readQuestion(id)
+		if !ok || rec.Question.Closed != nil {
+			continue
+		}
+		last := before[id]
+		if last != "" {
+			told[id] = last
+		}
+		state, st := d.questionState(id, rec, now)
+		if state == crewWorking {
+			continue
+		}
+		reps := d.reports(questionDir, id, last)
+		for i, rep := range reps {
+			told[id] = rep.ID
+			if first {
+				continue
+			}
+			r := toldReport{crewReport: rep, Crewmate: id, short: questionDir, task: id, goal: rec.Question.Goal}
+			switch {
+			case i < len(reps)-1:
+				r.over, r.now = true, "Nothing to do: it went on."
+			case state == crewAnswered:
+				r.now = "Tell the developer the answer and how sure it is. It stays open: they can ask further."
+			case state == crewStuck && d.helpUsed(questionDir, id, id):
+				r.now = "You helped it once already: tell the developer why it is stuck. It stays as it is."
+			case state == crewStuck:
+				r.now = "Help it once, or tell the developer why it is stuck. It stays as it is."
+			case state == crewStopped && st.By == byLimit:
+				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
+			default:
+				r.over, r.now = true, "Nothing to do: it is "+state+"."
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // reportLines are the reports as a turn is told of them, "" without one.
 func reportLines(reports []toldReport) string {
 	var b strings.Builder
 	for _, r := range reports {
-		fmt.Fprintf(&b, "- Crewmate %s reports %s: %s", r.Crewmate, r.Kind, strings.ReplaceAll(r.Text, "\n", "\n  "))
+		about, kind := "", r.Kind
+		if r.goal != "" {
+			about = " (“" + r.goal + "”)"
+		}
+		if r.Sure != "" {
+			kind += ", how sure: " + r.Sure
+		}
+		fmt.Fprintf(&b, "- Crewmate %s%s reports %s: %s", r.Crewmate, about, kind, strings.ReplaceAll(r.Text, "\n", "\n  "))
 		if len(r.Options) > 0 {
 			fmt.Fprintf(&b, "\n  Options: %s.", strings.Join(r.Options, "; "))
 		}
@@ -158,6 +221,32 @@ func warn(w io.Writer, err error) {
 	}
 }
 
+// checkSpawnWords refuses a Crewmate that no message of the developer asks for:
+// words must be whole sentences of the message that this turn of the First mate
+// answers. So no wake starts one.
+func checkSpawnWords(ctx context.Context, s *store.Store, words string) error {
+	r, err := openWords(ctx, s, firstmateMark)
+	if err != nil {
+		return err
+	}
+	entries, err := r.read()
+	if err != nil {
+		return err
+	}
+	for _, e := range slices.Backward(entries) {
+		switch {
+		case e.Ask != "":
+			continue
+		case e.Wake:
+			return errors.New("no message of the developer started this turn, and only their words start a crewmate for a question; offer it to them")
+		case !quotes(e.Text, words):
+			return fmt.Errorf("the developer did not write %q in the message of this turn: quote one or more whole sentences of it, word for word", words)
+		}
+		return nil
+	}
+	return errors.New("bfc has no message of the developer for this turn, so it cannot check the words")
+}
+
 // inWake reports whether the turn of the First mate that runs answers no
 // message of its developer.
 func inWake(ctx context.Context, s *store.Store) (bool, error) {
@@ -177,10 +266,14 @@ func inWake(ctx context.Context, s *store.Store) (bool, error) {
 // refuseHelp says why the First mate may not say something to the Crewmate in
 // a wake, nil when it may: it helps a stuck one once (ADR 0058).
 func (c crewTarget) refuseHelp() error {
-	if c.State == crewStuck {
+	// A stuck Task that was helped is Blocked already; a question only stays
+	// stuck, so there bfc looks whether the attempt is used.
+	if c.State == crewStuck && (!c.isQuestion() || !c.d.helpUsed(c.ShortID, c.Task, c.claim())) {
 		return nil
 	}
-	if c.d.helpUsed(c.ShortID, c.Task, c.plan.Status.Tasks[c.Task].Claim.Event.String()) {
+	if used := c.d.helpUsed(c.ShortID, c.Task, c.claim()); used && c.isQuestion() {
+		return fmt.Errorf("you helped %s once already, and it is %s; tell the developer how it is", c.ID, c.State)
+	} else if used {
 		return fmt.Errorf("you helped %s once already, and it is %s; when it is stuck again, bfc asks the developer", c.ID, c.State)
 	}
 	return fmt.Errorf("%s is %s, not stuck; without a message of your developer you say something only to a stuck crewmate", c.ID, c.State)

@@ -26,6 +26,8 @@ import (
 // session does not listen to an interrupt either, and with "deaf-once" only the
 // first session of T-1 does that. $FAKECLAUDE_LINGER is how
 // long, such as 300ms, a turn takes from its command to its result.
+// With --max-budget-usd a turn whose results cost more than that in all ends
+// with the error of Claude Code, and messages after it are never read.
 // $FAKECLAUDE_STDIN_LOG is a file every line of the input is appended to.
 type session struct {
 	prompt string
@@ -36,6 +38,9 @@ type session struct {
 	id string
 	// interrupted is set by an interrupt and cleared when a turn begins.
 	interrupted bool
+	// budget is what --max-budget-usd allows this process, 0 without it, and
+	// cost what its results cost.
+	budget, cost float64
 	// ending is closed when the command of an interrupted turn has ended.
 	ending chan struct{}
 }
@@ -68,6 +73,9 @@ func newSession() *session {
 		_ = os.Setenv("FAKECLAUDE_HANG", hang)
 	}
 	s := &session{lines: make(chan message), id: "words"}
+	if i := slices.Index(os.Args, "--max-budget-usd"); i >= 0 {
+		s.budget, _ = strconv.ParseFloat(os.Args[i+1], 64)
+	}
 	if data, err := os.ReadFile(os.Getenv("FAKECLAUDE_FIXTURE")); err == nil {
 		first, _, _ := strings.Cut(string(data), "\n")
 		var l struct {
@@ -174,6 +182,12 @@ func (s *session) run() {
 			}
 		}
 		s.interrupted = false
+		if s.exhausted() {
+			s.queue = nil // unread
+			s.overBudget("{}")
+			code = 1
+			continue
+		}
 		prompt := s.queue[0].text()
 		s.read()
 		if interrupted {
@@ -188,7 +202,43 @@ func (s *session) run() {
 			fmt.Printf(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["[ede_diagnostic] stop_reason=tool_use"],"session_id":%q,"duration_ms":7,"modelUsage":{"m":{"outputTokens":7}},"model_usage_since_last_result":{"m":{"outputTokens":7}}}`+"\n", s.id)
 			code = 1
 		}
+		if s.exhausted() {
+			code = 1
+		}
 	}
+}
+
+func (s *session) exhausted() bool { return s.budget > 0 && s.cost > s.budget }
+
+// overBudget prints the result of a turn that --max-budget-usd ended.
+func (s *session) overBudget(usage string) {
+	fmt.Printf(`{"type":"result","subtype":"error_max_budget_usd","is_error":true,"errors":["Reached maximum budget ($%g)"],"session_id":%q,"duration_ms":7,"model_usage_since_last_result":%s}`+"\n", s.budget, s.id, usage)
+}
+
+// spend adds up what a result line costs and prints it, or the error of a
+// process that went over its budget with it.
+func (s *session) spend(result string) {
+	type usage map[string]struct {
+		CostUSD float64 `json:"costUSD"`
+	}
+	var l struct {
+		Turn json.RawMessage `json:"model_usage_since_last_result"`
+		All  json.RawMessage `json:"modelUsage"`
+	}
+	_ = json.Unmarshal([]byte(result), &l)
+	if l.Turn == nil {
+		l.Turn = l.All
+	}
+	var models usage
+	_ = json.Unmarshal(l.Turn, &models)
+	for _, m := range models {
+		s.cost += m.CostUSD
+	}
+	if s.exhausted() {
+		s.overBudget(string(l.Turn))
+		return
+	}
+	fmt.Print(result)
 }
 
 func (s *session) turn(prompt string, hang bool) {
@@ -266,7 +316,9 @@ func (s *session) turn(prompt string, hang bool) {
 		}
 	}
 	fmt.Fprint(os.Stderr, os.Getenv("FAKECLAUDE_STDERR"))
-	fmt.Print(strings.Join(results, ""))
+	for _, r := range results {
+		s.spend(r)
+	}
 	if len(results) == 0 {
 		// Without a result the session failed: it ends by itself, also while
 		// its input is open.

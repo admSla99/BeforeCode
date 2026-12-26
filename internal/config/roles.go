@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -39,6 +41,7 @@ var roles = []roleInfo{
 	{name: "grill", personal: true},
 	{name: "write-plan", personal: true},
 	{name: "thread", personal: true},
+	{name: CrewmateRole, personal: true, edits: true},
 	{name: "task", edits: true},
 	{name: "review-fix", edits: true},
 	{name: "review"},
@@ -70,14 +73,28 @@ const (
 	KeyTools    = "tools"
 	KeyMCP      = "mcp"
 	KeyCommands = "commands"
+	KeyMaxCost  = "max_cost"
 )
 
-// RoleKeys are the keys of a role in the order bfc shows them. KeyCommands is
-// one of the First mate only.
+// RoleKeys are the keys of a role that every file may have, in the order bfc
+// shows them. KeyCommands is one of the First mate only.
 var RoleKeys = []string{KeyEffort, KeySkills, KeyTools, KeyMCP, KeyCommands}
 
 // CommandsRole is the one role with KeyCommands.
 const CommandsRole = "firstmate"
+
+// CrewmateRole is the one role with KeyMaxCost, which only a personal file
+// has: it says what one developer wants to spend, not what the team relies on.
+const CrewmateRole = "crewmate"
+
+// KeysOf returns the keys of the role name.
+func KeysOf(name string) []string {
+	keys := slices.DeleteFunc(slices.Clone(RoleKeys), func(key string) bool { return key == KeyCommands && name != CommandsRole })
+	if name == CrewmateRole {
+		keys = append(keys, KeyMaxCost)
+	}
+	return keys
+}
 
 // Efforts are the values of effort, as Claude Code names them.
 var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -106,7 +123,12 @@ type Role struct {
 	// AllCommands is commands: all.
 	AllCommands bool
 	Commands    []string
+	// MaxCost is max_cost, what one crewmate may cost, in cents. 0 is no limit.
+	MaxCost int64
 }
+
+// MaxCostUSD is MaxCost in dollars.
+func (r Role) MaxCostUSD() float64 { return float64(r.MaxCost) / 100 }
 
 // Has reports whether the file has the key.
 func (r Role) Has(key string) bool {
@@ -121,6 +143,8 @@ func (r Role) Has(key string) bool {
 		return r.MCP != nil
 	case KeyCommands:
 		return r.AllCommands || r.Commands != nil
+	case KeyMaxCost:
+		return r.MaxCost != 0
 	}
 	return false
 }
@@ -138,11 +162,13 @@ func (r *Role) Take(key string, from Role) {
 		r.MCP = from.MCP
 	case KeyCommands:
 		r.AllCommands, r.Commands = from.AllCommands, from.Commands
+	case KeyMaxCost:
+		r.MaxCost = from.MaxCost
 	}
 }
 
 // Value returns the value of the key as the file writes it: a word, or a
-// list, which is never nil.
+// list, which is never nil. That of KeyMaxCost is a number, nil without one.
 func (r Role) Value(key string) any {
 	list := func(l []string) any { return append([]string{}, l...) }
 	switch {
@@ -156,6 +182,10 @@ func (r Role) Value(key string) any {
 		return list(r.Tools)
 	case key == KeyMCP:
 		return list(r.MCP)
+	case key == KeyMaxCost && r.MaxCost == 0:
+		return nil
+	case key == KeyMaxCost:
+		return r.MaxCostUSD()
 	case r.AllCommands:
 		return CommandsAll
 	}
@@ -196,10 +226,13 @@ func parseRoles(n yaml.Node, file string, personal bool) (map[string]Role, error
 		var r Role
 		if body.ShortTag() != "!!null" {
 			if body.Kind != yaml.MappingNode {
-				return nil, fmt.Errorf("%s: roles.%s must have keys: %s", file, name, strings.Join(RoleKeys, ", "))
+				return nil, fmt.Errorf("%s: roles.%s must have keys: %s", file, name, strings.Join(KeysOf(name), ", "))
 			}
 			for j := 0; j+1 < len(body.Content); j += 2 {
 				key := body.Content[j].Value
+				if key == KeyMaxCost && name == CrewmateRole && !personal {
+					return nil, fmt.Errorf("%s: roles.%s.%s is a personal setting: it says what one developer wants to spend; bfc config set %s.%s sets it in your clone", file, name, key, name, key)
+				}
 				if r.Has(key) {
 					return nil, fmt.Errorf("%s: roles.%s.%s stands there twice", file, name, key)
 				}
@@ -266,8 +299,15 @@ func (r *Role) set(name, key string, v *yaml.Node) error {
 			return nil
 		}
 		r.Commands, err = names(v, "command prefixes", nil)
+	case KeyMaxCost:
+		if name != CrewmateRole {
+			return fmt.Errorf("is a key of %s only", CrewmateRole)
+		}
+		if r.MaxCost, err = cents(v); err != nil {
+			return err
+		}
 	default:
-		return fmt.Errorf("is no key of a role; the keys are %s", strings.Join(RoleKeys, ", "))
+		return fmt.Errorf("is no key of a role; the keys are %s", strings.Join(KeysOf(name), ", "))
 	}
 	return err
 }
@@ -276,6 +316,25 @@ var (
 	nameForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	toolForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 )
+
+// ParseDollars reads an amount of dollars, such as 5 or 2.50, as cents.
+func ParseDollars(s string) (int64, error) {
+	if dollarsForm.MatchString(s) {
+		if d, err := strconv.ParseFloat(s, 64); err == nil && d > 0 {
+			return int64(math.Round(d * 100)), nil
+		}
+	}
+	return 0, fmt.Errorf("must be a positive number of dollars with at most two decimals, such as 5 or 2.50, not %q", s)
+}
+
+var dollarsForm = regexp.MustCompile(`^(0|[1-9][0-9]{0,6})(\.[0-9]{1,2})?$`)
+
+func cents(v *yaml.Node) (int64, error) {
+	if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!int" && v.ShortTag() != "!!float" {
+		return 0, fmt.Errorf("must be a positive number of dollars, such as 5 or 2.50, not %q", v.Value)
+	}
+	return ParseDollars(v.Value)
+}
 
 // names reads a list of strings, never nil. A nil form takes any that is not
 // empty.
@@ -353,8 +412,8 @@ func UnsetPersonal(data []byte, role, key string) ([]byte, error) {
 	if err := checkRole(role, true); err != nil {
 		return nil, fmt.Errorf("%s: %w", role, err)
 	}
-	if !slices.Contains(RoleKeys, key) {
-		return nil, fmt.Errorf("%s.%s: the keys of a role are %s", role, key, strings.Join(RoleKeys, ", "))
+	if !slices.Contains(KeysOf(role), key) && !slices.Contains(RoleKeys, key) {
+		return nil, fmt.Errorf("%s.%s: the keys of a role are %s", role, key, strings.Join(KeysOf(role), ", "))
 	}
 	return editPersonal(data, func(roles *yaml.Node) {
 		body := child(roles, role)
@@ -371,6 +430,12 @@ func UnsetPersonal(data []byte, role, key string) ([]byte, error) {
 // valueNode is the value of a key as written on a command line.
 func valueNode(key, value string) (*yaml.Node, error) {
 	value = strings.TrimSpace(value)
+	if key == KeyMaxCost {
+		if _, err := ParseDollars(value); err != nil {
+			return nil, err
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Value: value}, nil
+	}
 	word := key == KeyEffort ||
 		key == KeySkills && slices.Contains([]string{SkillsOff, SkillsProject, SkillsAll}, value) ||
 		key == KeyCommands && value == CommandsAll

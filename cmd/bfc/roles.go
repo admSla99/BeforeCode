@@ -70,6 +70,7 @@ const (
 // the plan check get no skills, so that they judge by the plan alone.
 var roleTable = map[string]roleDefaults{
 	roleTask:        {offeredToEdit, effortMedium, config.SkillsProject, rtkShort},
+	roleCrewmate:    {offeredToEdit, effortMedium, config.SkillsProject, rtkShort},
 	roleReviewFix:   {offeredToEdit, effortMedium, config.SkillsProject, rtkShort},
 	roleReview:      {offeredToRead, effortHigh, config.SkillsOff, rtkWhole},
 	roleGrill:       {offeredToRead, effortHigh, config.SkillsProject, rtkNone},
@@ -112,7 +113,7 @@ func settingsOf(role string, team, personal map[string]config.Role) (roleSetting
 		return roleSettings{}, fmt.Errorf("bfc has no settings for the role %q", role)
 	}
 	r := roleSettings{Role: config.Role{Effort: d.effort, Skills: d.skills}, offered: d.tools, rtk: d.rtk, from: map[string]layer{}}
-	for _, key := range config.RoleKeys {
+	for _, key := range append(slices.Clone(config.RoleKeys), config.KeyMaxCost) {
 		r.from[key] = layerBuiltIn
 		if t := team[role]; t.Has(key) {
 			r.Take(key, t)

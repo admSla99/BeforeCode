@@ -154,6 +154,29 @@ A working crewmate reads your words when the command it runs ends, and goes on i
 
 Stop ends the turn and the command it runs. The Task stays claimed, and the session and every change in the worktree stay. The other Tasks go on. Nothing but your next words starts it again, not even `bfc run <id>`; to give the Task back instead, use `bfc run stop <id>` or `x` in the TUI. In the Desktop app a crewmate's sheet has a text box and Stop, and you can ask the First mate to do either.
 
+## Ask something that needs a longer look
+
+"Look at why CI fails" or "can we drop this package?" needs commands, but no plan, because it changes nothing. Ask the First mate; it starts a crewmate for the question and tells you the answer and how sure it is when it has one. You can go on with something else meanwhile. Or start one yourself:
+
+```
+bfc crew spawn --goal "Find out why CI fails on main." --words "Look at why CI fails."
+bfc crew show crew-7k2m        # its question, state, cost and every report whole
+bfc crew steer crew-7k2m -m "Does it fail on Windows too?"
+bfc crew close crew-7k2m       # removes its worktree; the reports stay
+```
+
+It works in a worktree of its own at the newest commit of the default branch, or of the branch of `--plan <id>`. That is a laboratory: it may edit, build and run there, but it cannot commit, push, comment on GitHub or write a plan, and your checkout does not change. Each answer has its evidence and what was not checked. When something should change, the First mate offers a plan.
+
+An answered crewmate stays open so that you can ask further, and closes by itself after 7 days without activity. One that is stopped, stuck or interrupted waits for you; `bfc doctor` names it after 7 days.
+
+## Limit what a crewmate may cost
+
+```
+bfc config set crewmate.max_cost 5
+```
+
+No crewmate of this clone then costs more than 5 dollars, but for the last request to the model, which may go a little over it. `bfc` adds up all its sessions. At the limit it stops with its Task, its session and every change, and the other Tasks go on. `bfc crew allow bfc-5v7x/T-2` allows 5 dollars more and starts it again, and `bfc crew allow bfc-5v7x/T-2 2.50` another amount. Only you can do that, not an agent. The dollars are the list prices of the API, also when you pay a subscription. The setting is yours alone and is never committed.
+
 ## When a crewmate cannot go on
 
 A crewmate ends each turn with a report: done, stuck, or a decision it needs. When it forgot its commit or its report, `bfc` asks it once more. When two Tasks changed the same lines, the second crewmate gets the files, resolves them in its own worktree, runs its checks again, and the merge is tried again. Only a second conflict makes it stuck.
@@ -221,7 +244,7 @@ A session that `bfc` starts does not begin with everything your own Claude Code 
 bfc config                      # every role; --json for scripts
 ```
 
-The **team** sets any role in `.beforecode/config.yaml`, through a pull request. The section counts once it is on the default branch and needs config version 12, so everyone in the repository needs a `bfc` that reads it (`bfc update`):
+The **team** sets any role in `.beforecode/config.yaml`, through a pull request. The section counts once it is on the default branch and needs config version 12, so everyone in the repository needs a `bfc` that reads it (`bfc update`); the role `crewmate` needs version 13:
 
 ```yaml
 version: 12
@@ -236,7 +259,7 @@ roles:
     mcp: [playwright]       # servers of the repository's .mcp.json
 ```
 
-**You** set the roles that work for you, `firstmate`, `grill`, `write-plan` and `thread`, for this clone and all its worktrees. Your value replaces the team's from the next session, and nothing is committed:
+**You** set the roles that work for you, `firstmate`, `grill`, `write-plan`, `thread` and `crewmate` (a crewmate for a question), for this clone and all its worktrees. Your value replaces the team's from the next session, and nothing is committed:
 
 ```
 bfc config set firstmate.skills off

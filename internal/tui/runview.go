@@ -18,9 +18,10 @@ type TaskRuns interface {
 
 type TaskRun struct {
 	Task    string
-	Running bool // it holds the Task, so that x can give it back
-	Stopped bool // its crewmate is stopped (bfc crew stop)
-	Stuck   bool // its crewmate cannot go on and waits for the First mate
+	Running bool   // it holds the Task, so that x can give it back
+	Stopped bool   // its crewmate is stopped (bfc crew stop)
+	AtLimit string // what its stopped crewmate cost of its cost limit, "" when that did not stop it
+	Stuck   bool   // its crewmate cannot go on and waits for the First mate
 	Elapsed time.Duration
 	Lines   []string
 }
@@ -129,6 +130,9 @@ func (m PlanDetailScreen) pressRun(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, boo
 
 // state is what the crewmate of a running Task does.
 func (r TaskRun) state() string {
+	if r.AtLimit != "" {
+		return "at its cost limit"
+	}
 	if r.Stopped {
 		return "stopped"
 	}
@@ -139,9 +143,11 @@ func (r TaskRun) state() string {
 }
 
 // lastOutput is the line of the crewmate under a running Task of the plan
-// short: what a stuck one waits for, else the last output.
+// short: what one that is stuck or at its cost limit waits for, else the last output.
 func (r TaskRun) lastOutput(short string) string {
 	switch {
+	case r.AtLimit != "":
+		return "cost " + r.AtLimit + "; bfc crew allow " + short + "/" + r.Task + " allows more"
 	case r.Stuck:
 		return "waits for the First mate; bfc crew steer " + short + "/" + r.Task + " says something to it"
 	case len(r.Lines) > 0:

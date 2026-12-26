@@ -1,6 +1,6 @@
 # ADR 0050: The usage of the sessions bfc starts stays in the clone
 
-Date: 2026-12-23. Status: accepted. Decided by the maintainer with plan bfc-h5m2 (#301).
+Date: 2026-12-23. Status: accepted. Decided by the maintainer with plan bfc-h5m2 (#301). Amended by [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md) on 2026-12-25: a line names the Crewmate for a question that it is of.
 
 ## Context
 

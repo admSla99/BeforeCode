@@ -94,9 +94,13 @@ func newSyncCmd() *cobra.Command {
 ` + config.Path + `, bfc then marks done every in-progress plan whose pull
 requests are all merged, as gh reports them, and pushes it; it prints one line
 per such plan. A plan that a required plan check keeps back stays in-progress,
-with the problem named. Inside an agent, and without gh, it takes no done.`,
+with the problem named. Inside an agent, and without gh, it takes no done.
+
+It also closes each crewmate that answered a question and had no activity for
+7 days (bfc crew close), with one line for each; a failure stops nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			tidyQuestions(cmd)
 			s, remote, keep, err := prepareSync(cmd, f)
 			if err != nil {
 				return err
@@ -131,6 +135,20 @@ with the problem named. Inside an agent, and without gh, it takes no done.`,
 	f.addRemote(cmd)
 	f.addKeep(cmd)
 	return cmd
+}
+
+// tidyQuestions closes the old answered Crewmates of the clone, also in Local
+// mode and offline. It is no part of the sync, so nothing here stops it.
+func tidyQuestions(cmd *cobra.Command) {
+	s, err := openStore(cmd)
+	if err != nil {
+		return
+	}
+	if d, err := runDirOf(cmd.Context(), s); err == nil {
+		for _, line := range closeOldQuestions(cmd.Context(), s, d, time.Now()) {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+		}
+	}
 }
 
 // prepareSync opens the store and works out the remote and the keep side.

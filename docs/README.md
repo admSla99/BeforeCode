@@ -18,7 +18,7 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 
 - [`adr/0001-plans-in-a-hidden-git-ref.md`](adr/0001-plans-in-a-hidden-git-ref.md): plans live in a hidden git ref.
 - [`adr/0002-data-format-v1.md`](adr/0002-data-format-v1.md): the first data format of the plans ref.
-- [`adr/0003-config-file-v1.md`](adr/0003-config-file-v1.md): the `.beforecode/config.yaml` versions 1 to 12.
+- [`adr/0003-config-file-v1.md`](adr/0003-config-file-v1.md): the `.beforecode/config.yaml` versions 1 to 13.
 - [`adr/0004-sync-merge-and-retry.md`](adr/0004-sync-merge-and-retry.md): syncing the plans ref by merge, retry and conflicts.
 - [`adr/0005-index-cache.md`](adr/0005-index-cache.md): the SQLite index as a disposable cache.
 - [`adr/0006-doctor.md`](adr/0006-doctor.md): `bfc doctor` checks, severities and safe fixes.
@@ -75,3 +75,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0057-steer-and-stop-a-crewmate.md`](adr/0057-steer-and-stop-a-crewmate.md): the developer and the First mate say something to a Crewmate while it works, and stop it with its session and work kept.
 - [`adr/0058-crewmates-report.md`](adr/0058-crewmates-report.md): a Crewmate ends each turn with a report, and a stuck one is helped by the First mate once before its Task is Blocked.
 - [`adr/0059-commands-behind-rtk.md`](adr/0059-commands-behind-rtk.md): in the sessions `bfc` starts, `rtk <command>` is permitted and refused as `<command>` is.
+- [`adr/0060-a-question-without-a-plan-and-a-cost-limit.md`](adr/0060-a-question-without-a-plan-and-a-cost-limit.md): a Crewmate answers a question without a plan in a worktree from which nothing ships, and each Crewmate has a cost limit that only the developer lifts.

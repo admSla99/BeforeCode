@@ -36,7 +36,9 @@ every plan state. claude.enforce: false turns the hook off.
 
 In a worktree that bfc made for a Task or a review (ADR 0036), the hook also
 blocks an edit whose path, links followed, leads outside the worktree or into
-its .git, whatever the plan state and claude.exempt say.`,
+its .git, whatever the plan state and claude.exempt say. In one that it made
+for a question (ADR 0060) every other edit is allowed without a plan, because
+nothing leaves it.`,
 		Args: cobra.NoArgs,
 		RunE: runPreToolUse,
 	})
@@ -97,6 +99,9 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 		if reason := leavesWorktree(loc, extraEnv(cmd), cwd, path); reason != "" {
 			return deny(cmd, reason)
 		}
+		if path != "" && isCrewWorktree(realPath(loc.Root), loc.GitDir, extraEnv(cmd)) {
+			return nil // a laboratory: nothing leaves it (ADR 0060)
+		}
 		// The config is a file read, no git start, so an exempt path
 		// (claude.exempt, plan bfc-94vc) is allowed here too. A config that
 		// cannot be read exempts only .beforecode/ and .claude/.
@@ -119,8 +124,15 @@ func runPreToolUse(cmd *cobra.Command, _ []string) error {
 }
 
 // bfcWorktree matches the end of the root of a worktree that bfc made: a
-// Task's or the review's of a plan (ADR 0036, ADR 0040).
-var bfcWorktree = regexp.MustCompile(`(?i)/bfc-[0-9a-z]+/(T-[0-9]+|review)$`)
+// Task's or the review's of a plan (ADR 0036, ADR 0040), or that of a question
+// (ADR 0060).
+var bfcWorktree = regexp.MustCompile(`(?i)/(bfc-[0-9a-z]+/(T-[0-9]+|review)|` + store.CrewWorktreesDir + `/crew-[0-9a-z]{4})$`)
+
+// isCrewWorktree reports whether root, a worktree with the git directory
+// gitDir, is one that bfc made for a question.
+func isCrewWorktree(root, gitDir string, env []string) bool {
+	return store.IsCrewID(strings.ToLower(filepath.Base(root))) && isBfcWorktree(root, gitDir, env)
+}
 
 // commonOf returns the git common directory of a working tree whose git
 // directory is gitDir, without starting git: a linked worktree's names it in

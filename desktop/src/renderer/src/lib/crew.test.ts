@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as decode from "@shared/decode";
-import { afterOf, atWork, clock, crewmateWords, crewPlans } from "./crew";
+import { afterOf, atWork, clock, crewmateWords, crewPlans, dollars, isSpent, mayAllow, noWords, questionLine } from "./crew";
 
 // Plan bfc-hpc6: the words of the panel and the sheet.
 const ada = { name: "Ada", email: "ada@example.com" };
@@ -74,4 +74,47 @@ it("says who works, for how long and how it ended", () => {
   expect([atWork(0), atWork(2, 1), atWork(0, 2)]).toEqual(["No crewmate at work", "2 crewmates at work, 1 stopped", "2 crewmates stopped"]);
   expect([atWork(1, 0, 1), atWork(2, 1, 1), atWork(0, 0, 1)]).toEqual(["1 crewmate at work, 1 stuck", "2 crewmates at work, 1 stopped, 1 stuck", "1 crewmate stuck"]);
   expect(words({ state: "stuck" })).toBe("Crewmate on T-2 with opus. Waits for the First mate. It cannot go on; its work is kept, and it goes on when you say something to it.");
+});
+
+// Plan bfc-1716 (#326): a question in one line, and the cost limit of every crewmate.
+describe("a question and the cost limit", () => {
+  const cost = (spent: number, limit: number | null = 5) => ({ spent, limit, allow: limit && 5 });
+  const question = (over: object) => decode.crew({ crewmates: [], questions: [{ id: "crew-ab12", goal: "Why?", words: "x", state: "working", cost: cost(1), ...over }] }).questions![0];
+
+  it("has its state, and at work its last step", () => {
+    const line = (over: object) => {
+      const { mark, state } = questionLine(question(over), now);
+      return [mark, state];
+    };
+    expect(line({})).toEqual(["works", "Working"]);
+    expect(line({ last_entry: { kind: "tool_use", tool: "Bash", input: { command: "go test" } } })).toEqual(["works", "Runs go test"]);
+    expect(line({ quiet: true, last_activity: at(14, 5) })).toEqual(["quiet", `Quiet since ${clock(at(14, 5), now)}`]);
+    expect(line({ state: "answered" })).toEqual(["done", "Answered"]);
+    expect(line({ state: "stuck" })).toEqual(["stopped", "Stuck"]);
+    expect(line({ state: "interrupted" })).toEqual(["stopped", "Interrupted"]);
+    expect(line({ state: "stopped", stopped_by: "developer" })).toEqual(["needs", "Stopped by you"]);
+    expect(line({ state: "stopped", stopped_by: "limit", cost: cost(5.02) })).toEqual(["needs", "At its cost limit, $5.02 of $5.00"]);
+  });
+
+  it("takes no words while nothing is left, and offers the limit once more", () => {
+    const spent = question({ state: "stopped", stopped_by: "limit", cost: cost(5.02) });
+    expect([isSpent(spent), mayAllow(spent), noWords(spent) !== ""]).toEqual([true, 5, true]);
+    // The developer raised the limit since: words start it, and so does the button.
+    const raised = question({ state: "stopped", stopped_by: "limit", cost: cost(5.02, 9) });
+    expect([isSpent(raised), mayAllow(raised), noWords(raised)]).toEqual([false, 5, ""]);
+    const none = question({ state: "stopped", stopped_by: "limit", cost: cost(5.02, null) });
+    expect([isSpent(none), mayAllow(none), noWords(none)]).toEqual([false, 0, ""]);
+    expect(mayAllow(question({ state: "answered" }))).toBe(0);
+    expect(mayAllow(question({ cost: cost(6) }))).toBe(0); // it works on what its process got
+    const [task] = crewmates({ task: "T-1", text: "One.", state: "stopped", stopped_by: "limit", cost: cost(5.02) });
+    expect(crewPlans(null, [task], now)[0].tasks[0]).toMatchObject({ mark: "needs", state: "At its cost limit, $5.02 of $5.00" });
+    expect(crewmateWords(task, now)).toBe("Crewmate on T-1. At its cost limit, $5.02 of $5.00. Its work is kept, and it goes on when you allow more.");
+    expect(mayAllow(task)).toBe(5);
+    expect(mayAllow(crewmates({ task: "T-1", state: "completed", cost: cost(9) })[0])).toBe(0);
+  });
+
+  it("writes dollars as bfc does", () => {
+    expect([5, 0.05, 0.0012, 0, 12.345].map(dollars)).toEqual(["$5.00", "$0.05", "$0.0012", "$0.00", "$12.35"]);
+    expect(atWork(1, 0, 0, 2, 1)).toBe("1 crewmate at work, 1 interrupted, 2 answered");
+  });
 });

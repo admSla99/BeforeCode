@@ -95,6 +95,9 @@ type workTaskJSON struct {
 	WaitsFor []string `json:"waits_for"`
 	// Stuck says that its Crewmate in this clone waits for the First mate.
 	Stuck bool `json:"stuck,omitempty"`
+	// AtLimit is what its Crewmate in this clone cost of its limit when it was
+	// used up, such as "$5.02 of $5.00".
+	AtLimit string `json:"at_limit,omitempty"`
 }
 
 type workStepJSON struct {
@@ -332,7 +335,7 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 		queued := d.queued()
 		out := map[ulid.ULID]core.RunnerView{}
 		for _, v := range plans {
-			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}, Stuck: map[string]string{}}
+			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}, AtLimit: map[string]string{}, Stuck: map[string]string{}}
 			if st, ok := d.readState(v.ShortID); ok {
 				r.State, r.Step, r.Message, r.At = st.State, st.Step, st.Message, st.At
 			}
@@ -342,6 +345,9 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 				}
 				if by, ok := d.stopped(v, id); ok {
 					r.Stopped[id] = senderName(by.By)
+					if by.By == byLimit {
+						r.AtLimit[id] = by.Cost
+					}
 				}
 				if rep, ok := d.stuck(v, id); ok {
 					r.Stuck[id] = firstLine(rep.Text)
@@ -376,6 +382,7 @@ func toWorkPlanJSON(v index.Plan, in core.PhaseInput) workPlanJSON {
 			j.Since = &since
 		}
 		_, j.Stuck = in.Runner.Stuck[t.ID]
+		j.AtLimit = in.Runner.AtLimit[t.ID]
 		out.Tasks = append(out.Tasks, j)
 	}
 	for _, st := range core.StepsOf(in) {
@@ -448,6 +455,9 @@ func taskNote(short string, t workTaskJSON) string {
 	}
 	if t.Stuck {
 		out = append(out, "stuck, waits for the First mate; "+steerCommand(short, t.ID)+" says something to it")
+	}
+	if t.AtLimit != "" {
+		out = append(out, "at its cost limit ("+t.AtLimit+"); "+allowCommand(short+"/"+t.ID)+" allows more")
 	}
 	return orDash(strings.Join(out, ", "))
 }

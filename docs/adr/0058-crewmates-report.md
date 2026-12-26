@@ -1,6 +1,6 @@
 # ADR 0058: A Crewmate reports, and stuck work goes to the First mate before the developer
 
-Date: 2026-12-24. Status: accepted. Decided by the maintainer in #312 and in plan bfc-g5ya (#325), the fourth slice of #312. Amends [ADR 0036](0036-a-worktree-per-task.md) (a conflict goes back to its session), [ADR 0037](0037-the-runner.md) and [ADR 0047](0047-a-blocked-task-waits-for-its-answer.md) for the sessions of Tasks, [ADR 0044](0044-the-first-mate.md), decisions 3 and 6, [ADR 0055](0055-crewmates.md), decision 2, [ADR 0056](0056-the-first-mate-wakes-when-nobody-else-goes-on.md), decision 1, and [ADR 0057](0057-steer-and-stop-a-crewmate.md), decision 5.
+Date: 2026-12-24. Status: accepted. Decided by the maintainer in #312 and in plan bfc-g5ya (#325), the fourth slice of #312. Amends [ADR 0036](0036-a-worktree-per-task.md) (a conflict goes back to its session), [ADR 0037](0037-the-runner.md) and [ADR 0047](0047-a-blocked-task-waits-for-its-answer.md) for the sessions of Tasks, [ADR 0044](0044-the-first-mate.md), decisions 3 and 6, [ADR 0055](0055-crewmates.md), decision 2, [ADR 0056](0056-the-first-mate-wakes-when-nobody-else-goes-on.md), decision 1, and [ADR 0057](0057-steer-and-stop-a-crewmate.md), decision 5. Amended by [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md) on 2026-12-25: `bfc` writes a report `limit`, which wakes nobody (decision 7).
 
 ## Context
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
@@ -115,6 +116,7 @@ func gatherFirstmateSnapshot(cmd *cobra.Command, previous firstmateSnapshot) (fi
 		}
 		out.Plans[p.ShortID] = entry
 	}
+	out.reports = append(out.reports, gatherQuestionReports(d, time.Now(), !previous.taken(), previous.Crew, out.Crew)...)
 	waiting := gatherWaiting(cmd.Context(), s, extraEnv(cmd), &mergeCache{}, me, views)
 	inbox := newInboxJSON(me, waiting, selfApproval(s))
 	inbox.Work = toInboxWorkJSON(gatherWork(cmd.Context(), s, me, views))

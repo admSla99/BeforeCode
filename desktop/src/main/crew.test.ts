@@ -280,3 +280,58 @@ it("does not wake for the crewmates of a bfc that knows no reports", async () =>
   expect(woken(repo)).toBe(1);
   expect(sent.crew).toHaveLength(2);
 });
+
+// Plan bfc-1716 (#326): a crewmate for a question.
+const question = (over: object = {}) => ({ id: "crew-ab12", goal: "Why does CI fail?", words: "Look at why CI fails.", state: "working", stopped_by: null, start: "2026-12-25T09:00:00Z", last_activity: new Date().toISOString(), cost: { spent: 0.4, limit: 5, allow: 5 }, ...over });
+const asking = (...questions: object[]) => ({ "crew_status_--json.json": JSON.stringify({ crewmates: [], finished: [], questions }) });
+
+// AC-8, AC-14
+it("sends the questions, and wakes the First mate once for an answer and for a stuck one", async () => {
+  const { repo, sent, service } = await opened([], { away: 50, idle: 3_600_000 });
+  write(repo, asking(question()));
+  await waitFor(() => sent.crew.at(-1)?.questions?.length);
+  expect(sent.crew.at(-1)!.questions![0]).toMatchObject({ id: "crew-ab12", state: "working", report: null, model: null, last_entry: null, cost: { spent: 0.4, limit: 5, allow: 5 } });
+  const report = { id: idAt(0), kind: "answer", sure: "high" };
+  write(repo, asking(question({ report }))); // its session goes on for a moment
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+
+  await service.SetFocused(false); // while one works it looks without the focus too
+  write(repo, asking(question({ state: "answered", report })));
+  await waitFor(() => woken(repo) === 2);
+  await service.SetFocused(true);
+  write(repo, asking(question({ state: "answered", report, last_report: "x" })));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(2);
+
+  write(repo, asking(question({ state: "stopped", stopped_by: "limit", report: { id: idAt(5), kind: "limit" } })));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(2);
+  write(repo, asking(question({ state: "stuck", report: { id: idAt(9), kind: "stuck" } })));
+  await waitFor(() => woken(repo) === 3);
+});
+
+it("does not wake for a Task whose crewmate is at its cost limit", async () => {
+  const { repo } = await opened([crewmate()], {});
+  write(repo, answer([reported(1, "paused", "limit")]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+});
+
+it("reads the reports of a question, allows more and closes it", async () => {
+  const runs: string[][] = [];
+  const bfc = fakeBfc();
+  bfc.run = async (_dir, args) => {
+    runs.push([...args]);
+    return JSON.stringify({ id: "crew-ab12", reports: [{ id: "01", kind: "answer", sure: "low", text: "Yes.", at: "2026-12-25T09:00:00Z", claim: "crew-ab12" }] });
+  };
+  const { service } = newService({ bfc });
+  expect(await service.CrewReports("x", "crew-ab12")).toEqual([{ id: "01", kind: "answer", sure: "low", text: "Yes.", at: "2026-12-25T09:00:00Z" }]);
+  await service.AllowCrewmate("x", "bfc-1aaa/T-1", 2.5);
+  await service.CloseCrewmate("x", "crew-ab12");
+  expect(runs.filter((r) => r[1] !== "status")).toEqual([
+    ["crew", "show", "crew-ab12", "--json"],
+    ["crew", "allow", "bfc-1aaa/T-1", "2.50", "--json"],
+    ["crew", "close", "crew-ab12"],
+  ]);
+});

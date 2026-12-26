@@ -259,6 +259,49 @@ export interface Crew {
   crewmates: Crewmate[];
   /** The plans that the runner finished; undefined with a bfc whose crewmates do not report. */
   finished?: { short_id: string; at: string }[];
+  /** The open crewmates for a question (#326), oldest first; undefined with a bfc that has none. */
+  questions?: CrewQuestion[];
+}
+
+/** CrewCost is what a crewmate cost, in dollars, over all its sessions. */
+export interface CrewCost {
+  spent: number;
+  /** All that it may cost, null without a limit. */
+  limit: number | null;
+  /** The limit once more, which one press allows; null without a limit. */
+  allow: number | null;
+}
+
+/** CrewQuestion is a crewmate that answers a question and has no plan (#326). What is not known is null. */
+export interface CrewQuestion {
+  /** crew-<4 characters> */
+  id: string;
+  /** What it finds out, in one sentence. */
+  goal: string;
+  /** The words with which the developer asked. */
+  words: string;
+  /** "working", "stopped", "stuck", "interrupted", "answered" or "closed". */
+  state: string;
+  /** Who stopped it, "developer", "firstmate" or "limit", else null. */
+  stopped_by: string | null;
+  model: string | null;
+  start: string | null;
+  last_activity: string | null;
+  quiet: boolean;
+  last_report: string | null;
+  /** Its newest report: "answer", "stuck" or "limit". */
+  report: { id: string; kind: string } | null;
+  cost: CrewCost;
+  last_entry: CrewEntry | null;
+}
+
+/** CrewReport is a report of a crewmate for a question, whole; sure is "high", "medium" or "low" for an answer. */
+export interface CrewReport {
+  id: string;
+  kind: string;
+  sure: string;
+  text: string;
+  at: string;
 }
 
 /** Crewmate is the session of one Task that the runner of this clone started. What is not known is null. */
@@ -271,7 +314,7 @@ export interface Crewmate {
   text: string;
   /** "working", "stopped", "stuck", "interrupted", "paused", "blocked" or "completed". */
   state: string;
-  /** Who stopped it, "developer" or "firstmate", else null; undefined with a bfc that cannot steer and stop one. */
+  /** Who stopped it, "developer", "firstmate" or, at its cost limit, "limit", else null; undefined with a bfc that cannot steer and stop one. */
   stopped_by?: string | null;
   model: string | null;
   start: string | null;
@@ -280,8 +323,10 @@ export interface Crewmate {
   /** It works and said nothing for 20 minutes. */
   quiet: boolean;
   last_report: string | null;
-  /** Its newest report (#325): "done", "stuck" or "decision"; null or undefined without one. */
+  /** Its newest report (#325): "done", "stuck", "decision" or "limit"; null or undefined without one. */
   report?: { id: string; kind: string } | null;
+  /** What it cost; undefined with a bfc that has no limit. */
+  cost?: CrewCost;
   /** The last text or tool call of a working one, cut to a line. */
   last_entry: CrewEntry | null;
 }

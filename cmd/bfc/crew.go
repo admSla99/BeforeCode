@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -48,10 +47,10 @@ const crewCommand = "bfc crew status"
 func newCrewCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "crew",
-		Short: "Show, steer and stop the crewmates of this clone: the sessions its runner started for Tasks",
+		Short: "Show, steer and stop the crewmates of this clone: one for each Task its runner started, and one for each question",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewReportCmd())
+	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewAllowCmd(), newCrewReportCmd(), newCrewSpawnCmd(), newCrewShowCmd(), newCrewCloseCmd(), newCrewWorkCmd())
 	return cmd
 }
 
@@ -61,6 +60,9 @@ type crewJSON struct {
 	Crewmates []crewmateJSON `json:"crewmates"`
 	// Finished are the plans that the runner finished.
 	Finished []finishedPlanJSON `json:"finished"`
+	// Questions are the Crewmates for a question. They stand apart, so that an
+	// older Desktop app does not take them for those of Tasks.
+	Questions []questionJSON `json:"questions"`
 }
 
 // finishedPlanJSON is a plan whose Tasks are all merged, after its Change
@@ -75,6 +77,8 @@ type finishedPlanJSON struct {
 type crewReportJSON struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
+	// Sure is how sure an answer is.
+	Sure string `json:"sure,omitempty"`
 }
 
 // crewmateJSON is one Crewmate. What is not known is null.
@@ -86,7 +90,7 @@ type crewmateJSON struct {
 	Task         string     `json:"task"`
 	Text         string     `json:"text"`
 	State        string     `json:"state"`
-	StoppedBy    *string    `json:"stopped_by"` // developer or firstmate
+	StoppedBy    *string    `json:"stopped_by"` // developer, firstmate or limit
 	Model        *string    `json:"model"`
 	Start        *time.Time `json:"start"`
 	End          *time.Time `json:"end"`
@@ -95,6 +99,8 @@ type crewmateJSON struct {
 	LastReport   *string    `json:"last_report"`
 	// Report is the newest report, nil before the first one.
 	Report *crewReportJSON `json:"report"`
+	// Cost is what all its sessions cost.
+	Cost crewCostJSON `json:"cost"`
 	// LastEntry is the last text or tool call of a working Crewmate.
 	LastEntry *crewEntryJSON `json:"last_entry"`
 }
@@ -123,15 +129,17 @@ type crewEntryJSON struct {
 }
 
 func newCrewStatusCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, all bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "List the crewmates: what each works on, its state and its last activity",
 		Long: `Lists the crewmates of this clone: each Task that its runner started a session
 for, of the plans bfc work shows. A crewmate is working, stopped (bfc crew stop
-ended its turn), stuck (it cannot go on and waits for the First mate),
+ended its turn, or it used up its cost limit), stuck (it cannot go on and waits for the First mate),
 interrupted (its Claim is held and no runner works on it), paused, blocked or
-completed. A working one whose session said nothing for 20 minutes is marked quiet; nothing
+completed. After them come the crewmates for a question (bfc crew spawn), which
+are working, stopped, stuck, interrupted or answered; --all lists the closed
+ones too. A working one whose session said nothing for 20 minutes is marked quiet; nothing
 stops it. It reads only this clone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -143,13 +151,23 @@ stops it. It reads only this clone.`,
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew, Finished: finished})
+			questions, err := gatherQuestions(cmd.Context(), s, time.Now(), all)
+			if err != nil {
+				return err
 			}
-			return printCrew(cmd.OutOrStdout(), crew)
+			if asJSON {
+				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew, Finished: finished, Questions: questions})
+			}
+			if len(crew) > 0 || len(questions) == 0 {
+				if err := printCrew(cmd.OutOrStdout(), crew); err != nil {
+					return err
+				}
+			}
+			return printQuestions(cmd.OutOrStdout(), questions)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
+	cmd.Flags().BoolVar(&all, "all", false, "list the closed crewmates for a question too")
 	return cmd
 }
 
@@ -157,7 +175,7 @@ func newCrewLogCmd() *cobra.Command {
 	var asJSON bool
 	var after int64
 	cmd := &cobra.Command{
-		Use:   "log <Short ID>/T-<n>",
+		Use:   "log <Short ID>/T-<n> | <crew-ID>",
 		Short: "Print the session of a crewmate",
 		Long: `Prints the session of a crewmate: its texts, tool calls, results, errors,
 what was said to it and the notes of bfc. A long session starts at its last 256 KiB. With --json, next
@@ -176,14 +194,14 @@ was written since.`,
 			if !cmd.Flags().Changed("after") {
 				after = -1
 			}
-			m := crewmateID.FindStringSubmatch(args[0])
-			if m == nil {
-				return fmt.Errorf("%q is not the ID of a crewmate, such as bfc-5v7x/T-2; `%s` lists them", args[0], crewCommand)
+			short, task, err := parseCrewID(args[0])
+			if err != nil {
+				return err
 			}
 			// Before the log: words that are read in between are in both, not
 			// in neither.
-			unread := d.unread(m[1], m[2])
-			entries, next, err := readRunLog(d.taskLog(m[1], m[2]), after)
+			unread := d.unread(short, task)
+			entries, next, err := readRunLog(d.taskLog(short, task), after)
 			if errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("this clone has no session log of %s: the log is gone, or no crewmate worked on it here; `%s` lists the crewmates", args[0], crewCommand)
 			}
@@ -208,15 +226,15 @@ was written since.`,
 	return cmd
 }
 
-// crewmateID is the ID of a Crewmate; it keeps any other name out of the path
-// of the log.
-var crewmateID = regexp.MustCompile(`^(bfc-[0-9a-z]+)/(T-[0-9]+)$`)
-
 func printIndented(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
+
+// atLimit reports whether the Crewmate is stopped because it used up its cost
+// limit.
+func (c crewmateJSON) atLimit() bool { return c.StoppedBy != nil && *c.StoppedBy == byLimit }
 
 // gatherCrew reads the Crewmates of the clone at the time now, in the order of
 // bfc work.
@@ -245,6 +263,9 @@ func gatherCrewAndPlans(ctx context.Context, s *store.Store, now time.Time) (cre
 		return nil, nil, err
 	}
 	runner := runnerViews(d, shown)
+	// Without the developer's file the limit is not known; what starts a
+	// Crewmate says so (budgetOf).
+	limit, _ := maxCrewCost(ctx, s)
 	for _, v := range shown {
 		f := files[v.ID]
 		events := parsed(f.files["events"], core.ParseEvent)
@@ -255,7 +276,7 @@ func gatherCrewAndPlans(ctx context.Context, s *store.Store, now time.Time) (cre
 			finished = append(finished, finishedPlanJSON{Plan: v.ID.String(), ShortID: v.ShortID, At: *crewTime(at)})
 		}
 		in := crewPlan{
-			Plan: v, now: now, dir: d, runner: runner[v.ID], events: events,
+			Plan: v, now: now, dir: d, runner: runner[v.ID], events: events, limit: limit,
 			since:    core.TaskSince(v.ID, events, f.planBlob),
 			handoffs: parsed(f.files["handoff"], core.ParseHandoff),
 		}
@@ -283,6 +304,7 @@ type crewPlan struct {
 	since    map[string]time.Time
 	handoffs []core.Handoff
 	blocked  map[string][]core.Message
+	limit    float64
 }
 
 // crewmate returns the Crewmate of the Task t; ok is false when it has none:
@@ -328,6 +350,8 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 	default:
 		return c, false, nil // the runner is about to claim it
 	}
+	cost, _ := p.dir.readCost(p.ShortID, t.ID)
+	c.Cost = crewBudget{crewCost: cost, Max: p.limit}.json()
 	status := p.Status.Tasks[t.ID]
 	model := rec.Model
 	for _, h := range p.handoffs {
@@ -342,7 +366,7 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 	}
 	if rep, ok := p.dir.newestReport(p.ShortID, t.ID); ok {
 		c.Report = &crewReportJSON{ID: rep.ID, Kind: rep.Kind}
-		if c.State == crewStuck {
+		if c.State == crewStuck || c.atLimit() {
 			line := firstLine(rep.Text)
 			c.LastReport = &line
 		}
@@ -522,7 +546,7 @@ func (e logLine) lines() []string {
 
 func printCrew(w io.Writer, crew []crewmateJSON) error {
 	if len(crew) == 0 {
-		_, err := fmt.Fprintln(w, "No crewmates: the runner of this clone started no session for a Task of an open plan.")
+		_, err := fmt.Fprintln(w, "No crewmates: the runner of this clone started no session for a Task of an open plan, and no question is open.")
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -534,11 +558,17 @@ func printCrew(w io.Writer, crew []crewmateJSON) error {
 		if c.StoppedBy != nil {
 			note = "by " + senderName(*c.StoppedBy)
 		}
+		if c.atLimit() {
+			note += "; " + allowCommand(c.ID) + " allows more"
+		}
 		if c.State == crewStuck {
 			note = "waits for the First mate; " + steerCommand(c.ShortID, c.Task) + " says something to it"
 		}
 		if c.Quiet {
 			note = "quiet since " + formatTime(*c.LastActivity)
+		}
+		if cost := c.Cost.text(); cost != "" {
+			note += ", cost " + cost
 		}
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.ID, c.State, note, firstLine(c.Text))
 		if c.LastReport != nil {

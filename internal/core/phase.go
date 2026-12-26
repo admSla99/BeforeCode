@@ -75,6 +75,9 @@ type RunnerView struct {
 	// Stopped are the Tasks of Claims whose Crewmate was stopped, each with
 	// who stopped it: nothing takes them up until someone steers it.
 	Stopped map[string]string
+	// AtLimit are those of Stopped that used up their cost limit, each with
+	// what it cost, such as "$5.02 of $5.00": only the developer allows more.
+	AtLimit map[string]string
 	// Stuck are the Tasks of Claims whose Crewmate cannot go on and waits for
 	// the First mate, each with the first line of its report.
 	Stuck map[string]string
@@ -160,7 +163,11 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		return Phase{Name: PhaseQueued, Message: "In the queue: the runner takes the plan up next."}, true
 	}
 	if stopped, stuck := onlyWaiting(st, tasks, run); len(stopped)+len(stuck) > 0 {
-		p := Phase{Name: PhaseStuck, Message: waitingLine(stopped, stuck, run), Command: "bfc crew steer " + st.ShortID + "/" + append(stopped, stuck...)[0]}
+		first, command := append(stopped, stuck...)[0], "bfc crew steer "
+		if run.AtLimit[first] != "" {
+			command = "bfc crew allow "
+		}
+		p := Phase{Name: PhaseStuck, Message: waitingLine(stopped, stuck, run), Command: command + st.ShortID + "/" + first}
 		if len(stopped) > 0 {
 			p.Name, p.WaitsOn = PhaseStopped, author
 		}
@@ -270,13 +277,23 @@ func (r RunnerView) isStuck(task string) bool {
 // waitingLine says why each Crewmate of onlyWaiting does not go on.
 func waitingLine(stopped, stuck []string, run RunnerView) string {
 	var out []string
+	steered := len(stuck) > 0
 	for _, id := range stopped {
+		if cost := run.AtLimit[id]; cost != "" {
+			out = append(out, id+" reached its cost limit ("+cost+")")
+			continue
+		}
 		out = append(out, id+" was stopped by "+run.Stopped[id])
+		steered = true
 	}
 	for _, id := range stuck {
 		out = append(out, fmt.Sprintf("%s is stuck and waits for the First mate: “%s”", id, run.Stuck[id]))
 	}
-	return strings.Join(out, ", ") + "; words to the crewmate start it again."
+	line := strings.Join(out, ", ")
+	if !steered {
+		return line + "; bfc crew allow lets it go on."
+	}
+	return line + "; words to the crewmate start it again."
 }
 
 // holdersLine names the claimed Tasks that someone works on with their

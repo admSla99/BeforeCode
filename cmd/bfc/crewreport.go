@@ -36,6 +36,10 @@ const (
 	reportDone     = "done"
 	reportStuck    = "stuck"
 	reportDecision = "decision"
+	// reportAnswer is that of a Crewmate for a question (ADR 0060).
+	reportAnswer = "answer"
+	// reportLimit is only written by bfc: the Crewmate used up its cost limit.
+	reportLimit = "limit"
 )
 
 // byBfc marks a report that bfc wrote because the Crewmate did not.
@@ -51,16 +55,18 @@ type crewReport struct {
 	Options     []string `json:"options,omitempty"`
 	Recommended string   `json:"recommended,omitempty"`
 	// NoChecks is why done has no reading of its checks.
-	NoChecks string    `json:"no_checks,omitempty"`
-	Claim    string    `json:"claim"`
-	At       time.Time `json:"at"`
+	NoChecks string `json:"no_checks,omitempty"`
+	// Sure is how sure an answer is: high, medium or low.
+	Sure  string    `json:"sure,omitempty"`
+	Claim string    `json:"claim"`
+	At    time.Time `json:"at"`
 }
 
 func newCrewReportCmd() *cobra.Command {
 	var rep crewReport
 	cmd := &cobra.Command{
-		Use:   "report <done|stuck|decision> [-m <text>]",
-		Short: "For a crewmate: say at the end of its turn that it is done, is stuck or needs a decision",
+		Use:   "report <done|stuck|decision|answer> [-m <text>]",
+		Short: "For a crewmate: say at the end of its turn that it is done, is stuck, needs a decision or has the answer",
 		Long: `For a crewmate, as the last command of its turn:
 
   done      the Task is finished and committed: bfc merges it
@@ -68,14 +74,19 @@ func newCrewReportCmd() *cobra.Command {
   decision  only a person can decide; the text is the Question, with likely
             answers in --option and the best one in --recommend, as in bfc ask
 
+A crewmate for a question reports stuck or
+
+  answer    with --sure high, medium or low: the answer first, then the
+            headings ## Evidence and ## Not checked, each on its own line
+
 After a merge conflict, done counts only with a reading that bfc evidence run
 made since, or with --no-checks and the reason.
 
 The text comes from -m or, without it, from stdin. The last report of a turn
-counts. It finds the Task from its own session and refuses to run anywhere
+counts. It finds the Task or the question from its own session and refuses to run anywhere
 else.`,
 		Args:      cobra.ExactArgs(1),
-		ValidArgs: []string{reportDone, reportStuck, reportDecision},
+		ValidArgs: []string{reportDone, reportStuck, reportDecision, reportAnswer},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rep.Kind = args[0]
 			if cmd.Flags().Changed("no-checks") && (rep.Kind != reportDone || strings.TrimSpace(rep.NoChecks) == "") {
@@ -91,6 +102,7 @@ else.`,
 	cmd.Flags().StringVarP(&rep.Text, "message", "m", "", "the text of the report (default: read from stdin)")
 	cmd.Flags().StringArrayVar(&rep.Options, "option", nil, "with decision: a likely answer (repeat for 2 to 5 options)")
 	cmd.Flags().StringVar(&rep.Recommended, "recommend", "", "with decision: the option you recommend")
+	cmd.Flags().StringVar(&rep.Sure, "sure", "", "with answer: how sure it is, high, medium or low")
 	cmd.Flags().StringVar(&rep.NoChecks, "no-checks", "", "with done: the reason there is no reading of bfc evidence run")
 	return cmd
 }
@@ -99,11 +111,47 @@ else.`,
 // ok is false in every other session and in a terminal.
 func crewSession(cmd *cobra.Command) (short, task string, ok bool) {
 	mark, _ := lookupEnv(cmd, runEnv)
-	m := crewmateID.FindStringSubmatch(mark)
+	if questionMark(mark) {
+		return questionDir, strings.TrimPrefix(mark, questionDir+"/"), true
+	}
+	m := taskCrewID.FindStringSubmatch(mark)
 	if m == nil {
 		return "", "", false
 	}
 	return m[1], m[2], true
+}
+
+// The headings that an answer has after the answer itself.
+var answerHeadings = []string{"## Evidence", "## Not checked"}
+
+// checkAnswer says what the report of a Crewmate for a question lacks.
+func checkAnswer(rep crewReport) error {
+	if rep.Kind != reportAnswer && rep.Kind != reportStuck {
+		return fmt.Errorf("%q is no report of a crewmate for a question; it is %s or %s", rep.Kind, reportAnswer, reportStuck)
+	}
+	if rep.Kind == reportStuck {
+		if rep.Sure != "" {
+			return fmt.Errorf("--sure goes with %s", reportAnswer)
+		}
+		return nil
+	}
+	var missing []string
+	if !slices.Contains([]string{"high", "medium", "low"}, rep.Sure) {
+		missing = append(missing, "--sure with high, medium or low")
+	}
+	lines := strings.Split(strings.ReplaceAll(rep.Text, "\r", ""), "\n")
+	for _, h := range answerHeadings {
+		if !slices.ContainsFunc(lines, func(l string) bool { return strings.EqualFold(strings.TrimSpace(l), h) }) {
+			missing = append(missing, "the heading "+h)
+		}
+	}
+	if strings.HasPrefix(strings.TrimSpace(rep.Text), "#") {
+		missing = append(missing, "the answer itself, before the first heading")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("the answer lacks %s; nothing was reported", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 // writeReport checks the report of the Crewmate that runs the command and
@@ -111,7 +159,13 @@ func crewSession(cmd *cobra.Command) (short, task string, ok bool) {
 func writeReport(cmd *cobra.Command, rep crewReport) error {
 	short, task, ok := crewSession(cmd)
 	if !ok {
-		return errors.New("only a crewmate reports, in the session that the runner started for its Task")
+		return errors.New("only a crewmate reports, in the session that bfc started for it")
+	}
+	if short == questionDir {
+		return writeAnswer(cmd, task, rep)
+	}
+	if rep.Kind == reportAnswer || rep.Sure != "" {
+		return fmt.Errorf("%s and --sure are for a question; the report of a Task is %s, %s or %s", reportAnswer, reportDone, reportStuck, reportDecision)
 	}
 	if !slices.Contains([]string{reportDone, reportStuck, reportDecision}, rep.Kind) {
 		return fmt.Errorf("%q is no report; it is %s, %s or %s", rep.Kind, reportDone, reportStuck, reportDecision)
@@ -150,6 +204,34 @@ func writeReport(cmd *cobra.Command, rep crewReport) error {
 	}
 	rep.Claim = ts.Claim.Event.String()
 	_, err = d.addReport(short, task, rep)
+	return err
+}
+
+// writeAnswer is writeReport for the Crewmate id, which has a question.
+func writeAnswer(cmd *cobra.Command, id string, rep crewReport) error {
+	if len(rep.Options) > 0 || rep.Recommended != "" || rep.NoChecks != "" {
+		return errors.New("--option, --recommend and --no-checks are for a Task")
+	}
+	var err error
+	if rep.Text, err = messageText(cmd, rep.Text); err != nil {
+		return err
+	}
+	rep.Text, rep.Claim = strings.TrimSpace(rep.Text), id
+	if err := checkAnswer(rep); err != nil {
+		return err
+	}
+	s, err := openPlans(cmd, forReading)
+	if err != nil {
+		return err
+	}
+	d, err := runDirOf(cmd.Context(), s)
+	if err != nil {
+		return err
+	}
+	if rec, ok := d.readQuestion(id); !ok || rec.Question.Closed != nil {
+		return fmt.Errorf("%s is closed, so nothing reads a report; end your turn", id)
+	}
+	_, err = d.addReport(questionDir, id, rep)
 	return err
 }
 
