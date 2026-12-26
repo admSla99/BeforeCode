@@ -69,7 +69,7 @@ func gitShips(words []string) string {
 		return "git " + sub + " sends, and nothing is sent from here"
 	case "update-ref", "symbolic-ref", "fast-import", "filter-branch", "replace", "rebase":
 	case "checkout":
-		reads = flag("--detach", "--")
+		reads = flag("--detach") || restoresFiles(args)
 	case "switch":
 		reads = flag("--detach", "-d")
 	case "branch":
@@ -99,6 +99,15 @@ func gitShips(words []string) string {
 		return "git " + sub + " could work on a branch of the clone; use git switch --detach <commit>, or git checkout <commit> -- <file>"
 	}
 	return "git " + sub + " changes what the clone shares with the developer"
+}
+
+// restoresFiles says that git checkout with args takes files after --, and
+// neither makes a branch nor goes to one, as `git checkout main --` does.
+func restoresFiles(args []string) bool {
+	end := slices.Index(args, "--")
+	return end >= 0 && end < len(args)-1 && !slices.ContainsFunc(args[:end], func(a string) bool {
+		return strings.HasPrefix(a, "-b") || strings.HasPrefix(a, "-B") || strings.HasPrefix(a, "--orphan")
+	})
 }
 
 func readsWithBfc(args, reads []string) bool {
