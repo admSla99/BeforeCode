@@ -28,7 +28,18 @@ it("returns an error as a value with bfc's text", async () => {
   expect(await call("Submit", "repo", "bfc-1aaa")).toEqual({ ok: false, error: "bfc-1aaa cannot be submitted:\n  no plan.md" });
 });
 
+// Plan bfc-1716 AC-14: the amount of the button has cents.
+it.each([0.01, 2.5, 5])("allows a crewmate %d dollars more", async (dollars) => {
+  const AllowCrewmate = vi.fn(async () => {});
+  expect(await handled({ AllowCrewmate }).call("AllowCrewmate", "repo", "bfc-1aaa/T-1", dollars)).toMatchObject({ ok: true });
+  expect(AllowCrewmate).toHaveBeenCalledWith("repo", "bfc-1aaa/T-1", dollars);
+});
+
 it.each([
+  ["AllowCrewmate", ["repo", "bfc-1aaa/T-1", "5"]],
+  ["AllowCrewmate", ["repo", "bfc-1aaa/T-1", 0]],
+  ["AllowCrewmate", ["repo", "bfc-1aaa/T-1", Infinity]],
+  ["CrewLog", ["repo", "bfc-1aaa/T-1", 0.5]],
   ["Plan", ["repo"]],
   ["Plan", ["repo", 1]],
   ["Plan", ["repo", "x", "y"]],

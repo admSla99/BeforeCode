@@ -70,8 +70,8 @@ export interface Calls {
 
 export type CallName = keyof Calls;
 
-/** ArgKind is the type of an argument, checked where a call arrives. */
-export type ArgKind = "string" | "strings" | "boolean" | "number";
+/** ArgKind is the type of an argument, checked where a call arrives: a number is whole, and dollars are above 0 and may have cents. */
+export type ArgKind = "string" | "strings" | "boolean" | "number" | "dollars";
 
 /** The calls with the types of their arguments. */
 export const calls: Record<CallName, readonly ArgKind[]> = {
@@ -91,7 +91,7 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   SteerCrewmate: ["string", "string", "string"],
   StopCrewmate: ["string", "string"],
   CrewReports: ["string", "string"],
-  AllowCrewmate: ["string", "string", "number"],
+  AllowCrewmate: ["string", "string", "dollars"],
   CloseCrewmate: ["string", "string"],
   Comment: ["string", "string", "string", "string"],
   Ask: ["string", "string", "strings", "string", "string"],
