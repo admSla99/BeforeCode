@@ -301,7 +301,7 @@ func (w *implementWork) questionWorktree(id, plan string) (wt store.CrewWorktree
 		if b.kind == newBranch {
 			what += ", because the plan " + plan + " has no branch yet"
 		} else {
-			name, what = b.name, "the branch "+b.name+" of the plan "+plan
+			what = "the branch "+b.name+" of the plan "+plan
 			if ref, err = w.newest("refs/heads/"+b.name, "refs/remotes/"+remote+"/"+b.name); err != nil {
 				return wt, "", err
 			}

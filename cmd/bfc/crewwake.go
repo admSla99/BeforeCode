@@ -268,7 +268,7 @@ func inWake(ctx context.Context, s *store.Store) (bool, error) {
 func (c crewTarget) refuseHelp() error {
 	// A stuck Task that was helped is Blocked already; a question only stays
 	// stuck, so there bfc looks whether the attempt is used.
-	if c.State == crewStuck && !(c.isQuestion() && c.d.helpUsed(c.ShortID, c.Task, c.claim())) {
+	if c.State == crewStuck && (!c.isQuestion() || !c.d.helpUsed(c.ShortID, c.Task, c.claim())) {
 		return nil
 	}
 	if used := c.d.helpUsed(c.ShortID, c.Task, c.claim()); used && c.isQuestion() {
