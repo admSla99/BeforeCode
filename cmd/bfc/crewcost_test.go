@@ -161,6 +161,13 @@ func TestACrewmateStopsAtItsCostLimit(t *testing.T) {
 	if len(starts) != 2 || !resumes(starts[1]) || starts[1].dir != first.dir || budgetGiven(starts[1]) != "0.2" {
 		t.Fatalf("starts = %+v, want the session resumed in %s with $0.20", starts, first.dir)
 	}
+	// Claude Code shows the session its budget: one that saves it would stop
+	// itself as stuck, which waits for the First mate, not for the developer.
+	for _, s := range starts {
+		if strings.Count(s.prompt, budgetPrompt) != 1 {
+			t.Errorf("the prompt does not say once that the limit is no reason to stop:\n%s", s.prompt)
+		}
+	}
 	if got := taskStates(t, r.dir, r.id)["T-1"]; got != core.TaskCompleted || claimsOf(t, r.dir, r.id)["T-1"] != 1 {
 		t.Errorf("T-1 is %s with %d Claims", got, claimsOf(t, r.dir, r.id)["T-1"])
 	}
@@ -180,8 +187,8 @@ func TestTheLimitCountsEverySessionOfACrewmate(t *testing.T) {
 	r.firstTurns(`$BFC crew report stuck -m 'Which client?'`) // Blocked: there is no First mate
 	r.start()
 	r.wait()
-	if got := budgetGiven(r.starts("T-1")[0]); got != "" {
-		t.Errorf("without a limit the session got the budget %q", got)
+	if first := r.starts("T-1")[0]; budgetGiven(first) != "" || strings.Contains(first.prompt, budgetPrompt) {
+		t.Errorf("without a limit the session got the budget %q and the prompt\n%s", budgetGiven(first), first.prompt)
 	}
 	if c := r.crewmate("T-1"); c.Cost.Spent != microDollars(turnCost) || c.Cost.Limit != nil || c.Cost.Allow != nil {
 		t.Errorf("cost without a limit = %+v", c.Cost)

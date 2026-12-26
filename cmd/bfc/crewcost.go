@@ -156,6 +156,11 @@ func (c crewCostJSON) text() string {
 	return ""
 }
 
+// budgetPrompt goes into the prompt of a session with a limit. Claude Code
+// shows the session its budget, and near its end a crewmate stopped itself as
+// stuck: then it waits for the First mate, which cannot allow more.
+const budgetPrompt = "This session has a cost limit. That is no reason to stop, to do less or to report `stuck`: work on as if there were none, also when little is left. At the limit bfc itself stops you, keeps this session, the worktree and every change, and asks the developer for more; then you go on here."
+
 // allowCommand is the command that lets a Crewmate at its limit go on.
 func allowCommand(id string) string { return "bfc crew allow " + id }
 

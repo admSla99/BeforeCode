@@ -1041,6 +1041,7 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		}
 		if b.Max > 0 {
 			t.MaxCostUSD = b.left()
+			t.Prompt = strings.TrimSpace(t.Prompt + "\n\n" + budgetPrompt)
 		}
 		if err := heard.begin(&t); err != nil {
 			return "", false, err
