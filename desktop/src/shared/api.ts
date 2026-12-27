@@ -47,7 +47,7 @@ export interface Calls {
   CloseCrewmate(dir: string, id: string): Promise<void>;
   /** Starts everything in the clone that waits at the limit of the Claude subscription (#323). */
   ResumeCrew(dir: string): Promise<void>;
-  /** Turns auto resume on or off for the developer, in every repository. */
+  /** Turns auto resume on or off for the developer, in this clone. */
   SetAutoResume(dir: string, on: boolean): Promise<void>;
   Comment(dir: string, id: string, ref: string, body: string): Promise<Message>;
   Ask(dir: string, id: string, to: string[], ref: string, body: string): Promise<Message>;

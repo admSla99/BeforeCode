@@ -252,12 +252,19 @@ func TestATaskWaitsForRoom(t *testing.T) {
 	if err != nil || len(runs) != 1 || runs[0].Task != "T-1" || runs[0].Queued != waitsForRoom || runs[0].Running {
 		t.Errorf("runs of the TUI = %+v, %v", runs, err)
 	}
-	refusedWith(t, r.dir, []string{"crew", "stop", r.short + "/T-1"}, "no crewmate")
+	refusedWith(t, r.dir, []string{"crew", "stop", r.short + "/T-1"}, "has not begun")
+	// It reads words when it starts.
+	if out := r.steer("T-1", "Use tabs."); out.State != steerWaiting || !strings.Contains(out.Message, waitsForRoom) {
+		t.Errorf("words = %+v", out)
+	}
 
 	works.Store(true)
 	r.wait()
 	if got := taskStates(t, r.dir, r.id); got["T-1"] != core.TaskCompleted || got["T-2"] != core.TaskCompleted {
 		t.Errorf("states = %v", got)
+	}
+	if s := r.starts("T-1"); len(s) != 1 || !strings.Contains(s[0].prompt, "Use tabs.") {
+		t.Errorf("T-1 did not start with the words: %+v", s)
 	}
 	if l := d.readRoom(); len(l.Working) != 1 || len(l.Line) != 0 {
 		t.Errorf("after the run: %+v", l)
@@ -391,5 +398,56 @@ func TestAQuestionWaitsForRoom(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(string(d), "room.lock")); err == nil {
 		t.Error("the lock was left")
+	}
+}
+
+// Plan bfc-8dfc AC-9: the limit that is reached while a question waits for room
+// keeps it from starting, also when there is room then.
+func TestTheLimitHoldsAQuestionInTheLine(t *testing.T) {
+	t.Parallel()
+	r := newQuestionRepo(t, reportsAnswer)
+	d := r.runDir()
+	holdRoom(t, d)
+	var has atomic.Int32
+	setRoom(t, func() (room.Reading, error) { return roomFor(int(has.Load())) })
+	id, err := d.newQuestion(crewQuestion{Goal: "Why?", Words: "Why?"}, "haiku")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(inPlace(t, r.dir))
+	done := make(chan error, 1)
+	go func() { done <- workQuestion(context.Background(), cmd, id) }()
+	if q := r.becomes(id, crewQueued); q.Wait == nil || q.Wait.Reason != "room" {
+		t.Fatalf("before the limit = %+v", q)
+	}
+	if err := d.changeLimit(func(m *limitMark) bool {
+		m.refuse("bfc-aaaa/T-1", time.Now().Add(time.Hour), time.Now())
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	has.Store(2)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(r.argLog); err == nil {
+		t.Error("a session started at the limit")
+	}
+	if q := r.show(id); q.State != crewQueued || q.Wait == nil || q.Wait.Reason != "limit" {
+		t.Errorf("at the limit = %+v", q)
+	}
+	if l := d.readRoom(); len(l.Line) != 0 {
+		t.Errorf("it is still in the line: %v", l.Line)
+	}
+}
+
+// The First mate hears why each one waits.
+func TestTheFirstMateHearsWhyTasksWait(t *testing.T) {
+	t.Parallel()
+	p := statusPlan{State: runRunning, Tasks: []statusTask{{Task: "T-1", Running: true}, {Task: "T-2", Queued: &crewWait{Reason: "limit"}}, {Task: "T-3", Queued: &crewWait{Reason: "room"}}}}
+	got := crewmatesAt(p)
+	if !strings.Contains(got, "T-2 waits at the limit of the Claude subscription") || !strings.Contains(got, "T-3 "+waitsForRoom) {
+		t.Errorf("got %q", got)
 	}
 }

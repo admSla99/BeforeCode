@@ -108,13 +108,16 @@ func workQuestion(ctx context.Context, cmd *cobra.Command, id string) error {
 			return nil
 		}
 		if err == nil {
-			err = w.waitForRoom(id, w.token)
+			held, err = w.waitForRoom(id, w.token)
 		}
 		if w.ctx.Err() != nil {
 			return w.questionInterrupted(id)
 		}
 		if err != nil {
 			return err
+		}
+		if held {
+			continue // the limit was reached meanwhile
 		}
 		w.limited = false
 		if err := w.runQuestion(id); err != nil || !w.limited || !d.autoResume() {

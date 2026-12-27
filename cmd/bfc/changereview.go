@@ -505,11 +505,15 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 		// The next call goes on with this session and what it changed.
 		return "", errors.Join(err, writeJSON(r.waitingFixFile(), refused))
 	}
+	if err != nil && r.ctx.Err() != nil {
+		if isFile(r.waitingFixFile()) {
+			// Interrupted while it waited or went on: it is not finished yet.
+			_ = writeJSON(r.waitingFixFile(), refused)
+		}
+		return "", r.ctx.Err()
+	}
 	_ = os.Remove(r.waitingFixFile())
 	if err != nil {
-		if r.ctx.Err() != nil {
-			return "", r.ctx.Err()
-		}
 		return "", fmt.Errorf("the fix session of round %d failed: %w; its worktree %s stays", rev.Round, err, osPath(wt.Path))
 	}
 	changes, err := s.HasChanges(r.ctx, wt)

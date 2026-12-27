@@ -173,7 +173,9 @@ func openCrew(cmd *cobra.Command, id string) (*store.Store, runDir, string, stri
 	}
 	d, err := runDirOf(cmd.Context(), s)
 	if err == nil && !isFile(d.taskLog(short, task)) && !isFile(d.taskRecord(short, task)) {
-		err = noCrewmate(id) // before the lock, which is a file too
+		if _, queued := d.waiting()[id]; !queued { // one that has not begun has no files
+			err = noCrewmate(id) // before the lock, which is a file too
+		}
 	}
 	return s, d, short, task, err
 }

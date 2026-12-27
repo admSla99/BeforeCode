@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -307,15 +308,20 @@ func (d runDir) queuedTask(waiting map[string]crewWait, v index.Plan, task strin
 }
 
 // waitForRoom waits until the Crewmate for a question may start, or ctx ends.
-func (w *implementWork) waitForRoom(id, token string) error {
+// held says that the limit of the subscription keeps it from starting, also
+// when that was reached while it waited here: then it is not in the line.
+func (w *implementWork) waitForRoom(id, token string) (held bool, err error) {
 	said := false
 	for {
+		if held, err = w.dir.holdAtLimit(id, token); err != nil || held {
+			return held, errors.Join(err, w.dir.leaveRoom(id))
+		}
 		starts, err := w.dir.askRoom(id, token)
 		if err != nil || starts {
 			if said {
 				w.say("%s has room now.", id)
 			}
-			return err
+			return false, err
 		}
 		if !said {
 			said = true
@@ -323,14 +329,14 @@ func (w *implementWork) waitForRoom(id, token string) error {
 		}
 		problem, err := w.dir.lookAround(w.ctx, readRoomOf(placeOf(w.cmd)))
 		if err != nil {
-			return err
+			return false, err
 		}
 		if problem != "" {
 			w.say("%s", unreadRoom(problem))
 		}
 		select {
 		case <-w.ctx.Done():
-			return w.ctx.Err()
+			return false, w.ctx.Err()
 		case <-time.After(stopPoll):
 		}
 	}

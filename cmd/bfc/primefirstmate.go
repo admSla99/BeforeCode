@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -272,7 +273,8 @@ func crewmatesAt(p statusPlan) string {
 	if p.State != runRunning {
 		return ""
 	}
-	var ids, stopped, stuck, queued, parts []string
+	var ids, stopped, stuck, parts []string
+	queued := map[string][]string{} // by why they wait
 	for _, t := range p.Tasks {
 		if t.Running {
 			ids = append(ids, t.Task)
@@ -284,7 +286,7 @@ func crewmatesAt(p statusPlan) string {
 			stuck = append(stuck, t.Task)
 		}
 		if t.Queued != nil {
-			queued = append(queued, t.Task)
+			queued[t.Queued.text()] = append(queued[t.Queued.text()], t.Task)
 		}
 	}
 	switch len(ids) {
@@ -300,8 +302,8 @@ func crewmatesAt(p statusPlan) string {
 	if len(stuck) > 0 {
 		parts = append(parts, "the one of "+strings.Join(stuck, ", ")+" is stuck")
 	}
-	if len(queued) > 0 {
-		parts = append(parts, strings.Join(queued, ", ")+" "+waitsForRoom)
+	for _, why := range slices.Sorted(maps.Keys(queued)) {
+		parts = append(parts, strings.Join(queued[why], ", ")+" "+why)
 	}
 	return strings.Join(parts, ", ")
 }

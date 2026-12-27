@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -254,4 +255,57 @@ func TestTheFirstMateResumesOnlyInTheDevelopersWords(t *testing.T) {
 		`bfc crew resume --words "Go on."`:       "",
 		"bfc config set crewmate.auto_resume on": "is not one of its commands",
 	})
+}
+
+// AC-10: a run that is interrupted while a step waits with auto resume loses
+// nothing: after a resume the fix session goes on with its changes, and the plan
+// ends in one pull request.
+func TestAStepIsInterruptedWhileItWaits(t *testing.T) {
+	t.Parallel()
+	ana, short := stepsRepo(t)
+	log := reviewSessions(t, blockAnswer, passAnswer)
+	gates := filepath.ToSlash(t.TempDir())
+	refused := refusal(t, "five_hour", time.Now().Add(time.Hour))
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in
+"You review the change"*) [ -f '`+gates+`/review' ] && { `+refused+`; exit 0; };;
+"A Change review"*) echo begun > begun.txt; `+refused+`; exit 0;;
+"This session was interrupted before the Review"*) git add -A; git commit -qm "fix it"; exit 0;;
+"Every Task of the plan"*) [ -f '`+gates+`/pr' ] && { `+refused+`; exit 0; };;
+esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
+	mustBfc(t, ana, "config", "set", autoOn, "on")
+	d := runDirIn(t, ana)
+	for _, gate := range []string{"review", "pr"} {
+		writeFile(t, gates+"/"+gate, "")
+	}
+	for _, step := range []string{"review", "fix", "pr"} {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := goRunner(ctx, t, ana, short)
+		eventually(t, step+" at the limit", func() bool { l := statusOf(t, ana).Limit; return l != nil && l.AutoResume && l.Next != nil })
+		time.Sleep(3 * stopPoll)
+		cancel()
+		<-done
+		_ = os.Remove(gates + "/" + step)
+		resumeIn(t, ana)
+	}
+	if out, err := bfcIn(t, ana, "run", short); err != nil {
+		t.Fatalf("the last run: %v\n%s", err, out)
+	}
+	if st, _ := d.readState(short); st.State != runFinished {
+		t.Errorf("state = %+v", st)
+	}
+	if got := verdictsOf(shownReviews(t, ana, short)); !slices.Equal(got, []string{"1:blocking", "2:pass"}) {
+		t.Errorf("rounds = %q", got)
+	}
+	if files := planFiles(t, ana, short+"-payments"); !slices.Contains(files, "begun.txt") {
+		t.Errorf("the changes of the refused fix session are lost: %q", files)
+	}
+	prs := 0
+	for _, s := range startsOf(t, log) {
+		if strings.HasPrefix(s.prompt, "Every Task of the plan") {
+			prs++
+		}
+	}
+	if prs != 2 {
+		t.Errorf("%d sessions for the pull request, want the refused one and one more", prs)
+	}
 }

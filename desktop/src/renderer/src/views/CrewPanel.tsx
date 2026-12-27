@@ -146,7 +146,7 @@ function LimitLine({ limit, now, onResume, onAutoResume, onDone }: Pick<Props, "
         <p className="min-w-0 flex-1 wrap-anywhere">
           {words.limit} <span className="text-muted-foreground">{words.next}</span>
         </p>
-        <label className="flex shrink-0 items-center gap-1.5" title="Goes on by itself after the limit, in every repository">
+        <label className="flex shrink-0 items-center gap-1.5" title="Goes on by itself after the limit, in this clone of the repository">
           <input
             type="checkbox"
             role="switch"
