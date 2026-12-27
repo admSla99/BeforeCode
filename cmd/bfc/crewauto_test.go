@@ -52,13 +52,12 @@ func TestOneTriesAtATime(t *testing.T) {
 		t.Errorf("after a second refusal the next try is after %v", got)
 	}
 	m.refuse("a", reset, now)
-	alive := func(is bool) func(roomEntry) bool { return func(roomEntry) bool { return is } }
-	if !m.next().Equal(reset) || m.free(alive(true), reset.Add(-time.Second)) || !m.free(alive(true), reset) {
+	if !m.next().Equal(reset) || m.free(reset.Add(-time.Second)) || !m.free(reset) {
 		t.Errorf("a known reset does not count: next %v", m.next())
 	}
 	m.Trying = &roomEntry{ID: "a"}
-	if m.free(alive(true), reset) || !m.free(alive(false), reset) {
-		t.Error("a second one may try, or none after the first died")
+	if m.free(reset) {
+		t.Error("a second one may try")
 	}
 	// Also what is new waits for the answer, although the reset is over.
 	if later := reset.Add(time.Minute); m.holds("a", true, later) || !m.holds("b", true, later) || !m.holds("new", true, later) || m.holds("new", false, later) {
@@ -349,5 +348,106 @@ esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 	}
 	if files := planFiles(t, ana, short+"-payments"); !slices.Contains(files, "fixed.txt") {
 		t.Errorf("the fix session did not run: %q", files)
+	}
+}
+
+// deadTry leaves a mark whose reset is over and whose try has no process.
+func deadTry(t *testing.T, d runDir, id string, others ...string) {
+	t.Helper()
+	if err := d.changeLimit(func(m *limitMark) bool {
+		at := time.Now().UTC().Add(-time.Hour)
+		m.refuse(id, at.Add(time.Minute), at)
+		for _, other := range others {
+			m.add(other, at)
+		}
+		m.Trying = &roomEntry{ID: id, At: at, Token: "gone"}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// AC-12, AC-14: a try whose process died is none. Its Crewmate waits like the
+// rest: for the developer, or with auto resume for its turn.
+func TestATryEndsWithItsProcess(t *testing.T) {
+	t.Parallel()
+	r := newCrewRun(t, "T-1", "T-2")
+	r.independentTasks()
+	d := runDirIn(t, r.dir)
+	both := []string{r.short + "/T-1", r.short + "/T-2"}
+	deadTry(t, d, both[0], both[1])
+	if in := inboxOf(t, r.dir); in.Limit == nil || !slices.Equal(in.Limit.Waiting, both) {
+		t.Errorf("the Inbox has %+v", in.Limit)
+	}
+	if out, err := bfcIn(t, r.dir, "run", r.short); err != nil || !strings.Contains(out, resumeCommand) || isFile(r.argsLog) {
+		t.Errorf("bfc run started it without a resume: %v\n%s", err, out)
+	}
+
+	deadTry(t, d, both[0], both[1])
+	mustBfc(t, r.dir, "config", "set", autoOn, "on")
+	r.start()
+	r.eventually("the first session", func() bool { return isFile(r.argsLog) })
+	time.Sleep(5 * stopPoll)
+	if n := len(r.starts("T-1")) + len(r.starts("T-2")); n != 1 {
+		t.Errorf("%d try at once", n)
+	}
+	r.open("T-1")
+	r.open("T-2")
+	r.wait()
+	if got := taskStates(t, r.dir, r.id); got["T-1"] != core.TaskCompleted || got["T-2"] != core.TaskCompleted {
+		t.Errorf("states = %v", got)
+	}
+}
+
+// AC-12: the same for a question.
+func TestAQuestionGoesOnAfterItsTryDied(t *testing.T) {
+	t.Parallel()
+	r := newQuestionRepo(t, `if [ -f "$GATES/limit" ]; then `+refusal(t, "seven_day", time.Time{})+`; else `+reportsAnswer+`; fi`)
+	r.open("limit")
+	one := r.spawn()
+	eventually(t, one, func() bool {
+		_, alive, _ := r.runDir().questionRun(one).readLock(staleAfter)
+		return !alive && r.show(one).State == crewQueued
+	})
+	if err := os.Remove(filepath.Join(r.gates, "limit")); err != nil {
+		t.Fatal(err)
+	}
+	deadTry(t, r.runDir(), one)
+	r.must("config", "set", autoOn, "on")
+	r.becomes(one, crewAnswered)
+}
+
+// AC-12: a try of the pull request step whose push fails is over, so that what
+// else waits tries next.
+func TestAFailedPushEndsTheTry(t *testing.T) {
+	t.Parallel()
+	ana, short := stepsRepo(t)
+	log := reviewSessions(t, passAnswer)
+	d := runDirIn(t, ana)
+	mark, other := filepath.Join(t.TempDir(), "limit.json"), "bfc-aaaa/T-1"
+	var m limitMark
+	m.refuse(other, time.Time{}, time.Now().UTC().Add(-time.Hour))
+	if err := writeJSON(mark, m); err != nil {
+		t.Fatal(err)
+	}
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in
+"You review the change"*) mv '`+filepath.ToSlash(mark)+`' '`+filepath.ToSlash(d.limitFile())+`';;
+esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
+	hook := filepath.Join(gitIn(t, ana, "remote", "get-url", "origin"), "hooks", "update")
+	writeFile(t, hook, "#!/bin/sh\ncase \"$1\" in refs/heads/*) exit 1;; esac\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustBfc(t, ana, "config", "set", autoOn, "on")
+	if out, err := bfcIn(t, ana, "run", short); err == nil || !strings.Contains(out+err.Error(), "pushing") {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	if m := d.readLimit(); len(m.Waiting) != 1 || m.Waiting[0].ID != other {
+		t.Errorf("the mark after the failed push = %+v", m)
+	}
+	for _, s := range startsOf(t, log) {
+		if strings.HasPrefix(s.prompt, "Every Task of the plan") {
+			t.Error("a session for the pull request ran")
+		}
 	}
 }

@@ -54,7 +54,8 @@ type limitEntry struct {
 
 func (d runDir) limitFile() string { return filepath.Join(string(d), "limit.json") }
 
-// readLimit returns the mark, the zero mark when nothing waits.
+// readLimit returns the mark, the zero mark when nothing waits. A try whose
+// process is gone is none: its work waits like the rest.
 func (d runDir) readLimit() (m limitMark) {
 	var data []byte
 	if whileInUse(func() (err error) {
@@ -62,6 +63,9 @@ func (d runDir) readLimit() (m limitMark) {
 		return err
 	}) != nil || json.Unmarshal(data, &m) != nil {
 		return limitMark{}
+	}
+	if m.Trying != nil && !d.holds(*m.Trying) {
+		m.Trying = nil
 	}
 	return m
 }
@@ -119,11 +123,8 @@ func (m limitMark) next() time.Time {
 	return m.Last.Add(autoEvery)
 }
 
-// free reports whether auto resume may try now. alive says whether a process
-// still runs: a try ends with its own.
-func (m limitMark) free(alive func(roomEntry) bool, now time.Time) bool {
-	return !now.Before(m.next()) && (m.Trying == nil || !alive(*m.Trying))
-}
+// free reports whether auto resume may try now.
+func (m limitMark) free(now time.Time) bool { return !now.Before(m.next()) && m.Trying == nil }
 
 func (m *limitMark) add(id string, now time.Time) {
 	if !m.waits(id) {
@@ -164,7 +165,7 @@ func (d runDir) holdAtLimit(id, token string) (held bool, err error) {
 		}
 		waited := m.waits(id)
 		m.add(id, now)
-		if auto && m.free(d.holds, now) {
+		if auto && m.free(now) {
 			m.Trying, held = &roomEntry{ID: id, At: now, Token: token}, false
 			return true
 		}
@@ -251,7 +252,7 @@ func (d runDir) lifted(ids []string) bool {
 		return false
 	}
 	m, now, auto := d.readLimit(), time.Now(), d.autoResume()
-	return auto && len(m.Waiting) > 0 && m.free(d.holds, now) || slices.ContainsFunc(ids, func(id string) bool { return !m.holds(id, auto, now) })
+	return auto && len(m.Waiting) > 0 && m.free(now) || slices.ContainsFunc(ids, func(id string) bool { return !m.holds(id, auto, now) })
 }
 
 func isStep(name string) bool {

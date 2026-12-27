@@ -278,7 +278,7 @@ func (d runDir) waiting() map[string]crewWait {
 	}
 	m := d.readLimit()
 	for _, e := range m.Waiting {
-		if m.tries(e.ID) && d.holds(*m.Trying) {
+		if m.tries(e.ID) {
 			continue
 		}
 		w := crewWait{Reason: core.WaitsLimit, Since: *crewTime(e.At), auto: d.goesOn(e.ID)}

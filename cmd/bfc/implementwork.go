@@ -1513,6 +1513,12 @@ func (w *implementWork) finish() error {
 	if err := w.useLog("pull-request"); err != nil {
 		return err
 	}
+	defer func() {
+		// Also after a push that failed: another one tries then.
+		if err := w.dir.endTry(v.ShortID + "/" + core.StepPullRequest); err != nil {
+			w.say("%v", err)
+		}
+	}()
 	if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
 		return err
 	}
@@ -1537,9 +1543,6 @@ func (w *implementWork) finish() error {
 				return err
 			}
 		}
-	}
-	if terr := w.dir.endTry(v.ShortID + "/" + core.StepPullRequest); terr != nil {
-		w.say("%v", terr)
 	}
 	if err != nil {
 		w.stop(runFailed, "opening the pull request failed: %v", err)
