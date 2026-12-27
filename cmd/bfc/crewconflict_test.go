@@ -13,7 +13,7 @@ import (
 // Issue #325, plan bfc-g5ya T-2: a merge conflict goes back to its crewmate.
 
 // newConflict is a run whose Tasks both write shared.txt: T-2 commits only
-// after T-1 is merged, so its merge conflicts. In its next turns it runs the
+// after T-1 is merged, and T-1 waits until T-2 began, so its merge conflicts. In its next turns it runs the
 // scripts.
 func newConflict(t *testing.T, scripts ...string) *crewRun {
 	t.Helper()
@@ -31,6 +31,7 @@ func newConflict(t *testing.T, scripts ...string) *crewRun {
 	setEnv(t, "FAKECLAUDE_EXEC", `case "$PWD" in */T-[12])
 n=$(basename "$PWD"); printf x >> '`+gates+`/turns-'$n
 case $n$(cat '`+gates+`/turns-'$n) in T-1x|T-2x)
+ [ $n = T-2 ] || until [ -f '`+gates+`/turns-T-2' ]; do sleep 0.05; done
  [ $n = T-1 ] || until git cat-file -e $PLAN:shared.txt 2>/dev/null; do sleep 0.05; done
  echo $n > shared.txt; git add shared.txt; git commit -qm "$n"
  $BFC evidence run --task $n -- git status >/dev/null || exit 1

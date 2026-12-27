@@ -233,9 +233,8 @@ func TestReplyWakesALiveRunnerThatStillWorksOtherTasks(t *testing.T) {
 		}
 		return false
 	})
-	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
-		t.Fatalf("T-2 = %q, want it still running", got)
-	}
+	// It starts once the computer was read, and waits for the file.
+	waitFor(t, "T-2 at work", func() bool { return taskStates(t, dir, id)["T-2"] == core.TaskClaimed })
 
 	mustBfc(t, dir, "reply", q.ID.String(), "-m", "Use JSON.")
 
@@ -375,9 +374,8 @@ func personCompletesStoppedTask(t *testing.T, paused, merged, broken, locked boo
 			t.Fatal(err)
 		}
 	}
-	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
-		t.Fatalf("T-2 = %q, want it still running", got)
-	}
+	// It starts once the computer was read, and waits for the file.
+	waitFor(t, "T-2 at work", func() bool { return taskStates(t, dir, id)["T-2"] == core.TaskClaimed })
 	if err := os.WriteFile(goFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -444,9 +442,8 @@ func TestRunKeepsTheStopOfATaskWhenAnotherCompletesLater(t *testing.T) {
 		b, _ := os.ReadFile(log)
 		return strings.Contains(string(b), "T-1 is Paused")
 	})
-	if got := taskStates(t, dir, id)["T-2"]; got != core.TaskClaimed {
-		t.Fatalf("T-2 = %q, want it still running", got)
-	}
+	// It starts once the computer was read, and waits for the file.
+	waitFor(t, "T-2 at work", func() bool { return taskStates(t, dir, id)["T-2"] == core.TaskClaimed })
 
 	if err := os.WriteFile(goFile, nil, 0o600); err != nil {
 		t.Fatal(err)
