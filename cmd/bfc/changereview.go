@@ -476,7 +476,7 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 		Log:      r.log(fmt.Sprintf("review-fix-%d", rev.Round)),
 	}
 	refused := waitingFix{Review: rev.ID.String(), Session: session}
-	acted := false
+	began, acted := false, false
 	var heard func(agent.Event)
 	look := func(e agent.Event) {
 		if e.Session != "" {
@@ -489,7 +489,7 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 	}
 	r.tell("fix round %d on %s in %s", rev.Round, wt.Branch, osPath(wt.Path))
 	if err = r.allowed(); err == nil {
-		heard = r.heard()
+		began, heard = true, r.heard()
 		first := turn
 		if session != "" {
 			first.task.Session = session
@@ -506,7 +506,7 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 		return "", errors.Join(err, writeJSON(r.waitingFixFile(), refused))
 	}
 	if err != nil && r.ctx.Err() != nil {
-		if isFile(r.waitingFixFile()) {
+		if !began || isFile(r.waitingFixFile()) {
 			// Interrupted while it waited or went on: it is not finished yet.
 			_ = writeJSON(r.waitingFixFile(), refused)
 		}

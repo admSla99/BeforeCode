@@ -309,3 +309,40 @@ esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 		t.Errorf("%d sessions for the pull request, want the refused one and one more", prs)
 	}
 }
+
+// AC-10: the same for a fix session that waits before it began, because another
+// Crewmate reached the limit during the review.
+func TestAFixIsInterruptedBeforeItBegins(t *testing.T) {
+	t.Parallel()
+	ana, short := stepsRepo(t)
+	reviewSessions(t, blockAnswer, passAnswer)
+	d := runDirIn(t, ana)
+	mark := filepath.Join(t.TempDir(), "limit.json")
+	var m limitMark
+	m.refuse("bfc-aaaa/T-1", time.Now().Add(time.Hour), time.Now())
+	if err := writeJSON(mark, m); err != nil {
+		t.Fatal(err)
+	}
+	setEnv(t, "FAKECLAUDE_EXEC", `case "$FAKECLAUDE_PROMPT" in
+"You review the change"*) [ -f '`+filepath.ToSlash(mark)+`' ] && mv '`+filepath.ToSlash(mark)+`' '`+filepath.ToSlash(d.limitFile())+`';;
+"A Change review"*) echo fixed > fixed.txt; git add -A; git commit -qm "fix it"; exit 0;;
+esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
+	mustBfc(t, ana, "config", "set", autoOn, "on")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := goRunner(ctx, t, ana, short)
+	eventually(t, "the fix session at the limit", func() bool { return d.readLimit().waits(short + "/" + core.StepChangeReview) })
+	cancel()
+	<-done
+	if err := os.Remove(d.limitFile()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := bfcIn(t, ana, "run", short); err != nil {
+		t.Fatalf("the last run: %v\n%s", err, out)
+	}
+	if got := verdictsOf(shownReviews(t, ana, short)); !slices.Equal(got, []string{"1:blocking", "2:pass"}) {
+		t.Errorf("rounds = %q", got)
+	}
+	if files := planFiles(t, ana, short+"-payments"); !slices.Contains(files, "fixed.txt") {
+		t.Errorf("the fix session did not run: %q", files)
+	}
+}
