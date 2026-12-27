@@ -113,7 +113,7 @@ func settingsOf(role string, team, personal map[string]config.Role) (roleSetting
 		return roleSettings{}, fmt.Errorf("bfc has no settings for the role %q", role)
 	}
 	r := roleSettings{Role: config.Role{Effort: d.effort, Skills: d.skills}, offered: d.tools, rtk: d.rtk, from: map[string]layer{}}
-	for _, key := range append(slices.Clone(config.RoleKeys), config.KeyMaxCost) {
+	for _, key := range append(slices.Clone(config.RoleKeys), config.CrewmateKeys...) {
 		r.from[key] = layerBuiltIn
 		if t := team[role]; t.Has(key) {
 			r.Take(key, t)

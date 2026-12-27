@@ -99,19 +99,32 @@ func workQuestion(ctx context.Context, cmd *cobra.Command, id string) error {
 		return err
 	}
 	defer w.closeLog()
-	if held, err := d.holdAtLimit(id); err != nil {
-		return err
-	} else if held {
-		w.say("%s", d.limitLine(id))
-		return nil
+	w.token = lock.token
+	defer func() { _ = errors.Join(d.leaveRoom(id), d.endTry(id)) }()
+	for {
+		held, err := w.waitAtLimit(id)
+		if held {
+			w.say("%s", d.limitLine(id))
+			return nil
+		}
+		if err == nil {
+			err = w.waitForRoom(id, w.token)
+		}
+		if w.ctx.Err() != nil {
+			return w.questionInterrupted(id)
+		}
+		if err != nil {
+			return err
+		}
+		w.limited = false
+		if err := w.runQuestion(id); err != nil || !w.limited || !d.autoResume() {
+			return err
+		}
+		// It waits for its turn again, with the room given back.
+		if err := d.leaveRoom(id); err != nil {
+			return err
+		}
 	}
-	defer func() { _ = d.leaveRoom(id) }()
-	if err := w.waitForRoom(id, lock.token); w.ctx.Err() != nil {
-		return w.questionInterrupted(id)
-	} else if err != nil {
-		return err
-	}
-	return w.runQuestion(id)
 }
 
 // runQuestion is runTask for a question: there is no Claim to take, nothing to
@@ -208,6 +221,7 @@ func (w *implementWork) runQuestion(id string) error {
 			if halted {
 				_, _, err = w.dir.settleHalt(questionDir, id, id)
 			}
+			w.limited = !halted
 			return err
 		case errors.Is(err, errNoBudget):
 			// No process may start: it is interrupted, and words start it again

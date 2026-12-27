@@ -193,6 +193,8 @@ type changeReviewRun struct {
 	// mayStart is asked before each session, nil for a review by hand. Its error
 	// ends the call.
 	mayStart func() error
+	// answers makes what gets each Event of a session, nil for a review by hand.
+	answers func() func(agent.Event)
 	// say gets each line of progress; nil prints nothing.
 	say func(format string, a ...any)
 }
@@ -381,7 +383,7 @@ func (r *changeReviewRun) reviewOnce(round int, prev *core.ChangeReview, wt stor
 	if err := r.allowed(); err != nil {
 		return core.ChangeReview{}, err
 	}
-	result, runErr := turn.run(r.ctx, nil)
+	result, runErr := turn.run(r.ctx, r.heard())
 	if r.ctx.Err() != nil {
 		return core.ChangeReview{}, r.ctx.Err()
 	}
@@ -475,14 +477,19 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 	}
 	refused := waitingFix{Review: rev.ID.String(), Session: session}
 	acted := false
+	var heard func(agent.Event)
 	look := func(e agent.Event) {
 		if e.Session != "" {
 			refused.Session = e.Session
+		}
+		if heard != nil {
+			heard(e)
 		}
 		acted = acted || e.Kind == agent.ToolUse || e.Kind == agent.Result
 	}
 	r.tell("fix round %d on %s in %s", rev.Round, wt.Branch, osPath(wt.Path))
 	if err = r.allowed(); err == nil {
+		heard = r.heard()
 		first := turn
 		if session != "" {
 			first.task.Session = session
@@ -494,7 +501,7 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 			_, err = turn.run(r.ctx, look)
 		}
 	}
-	if limited(err) != nil {
+	if limited(err) != nil || errors.Is(err, errHeld) {
 		// The next call goes on with this session and what it changed.
 		return "", errors.Join(err, writeJSON(r.waitingFixFile(), refused))
 	}
@@ -528,6 +535,13 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 	}
 	r.tell("the fixes of round %d are merged into %s", rev.Round, plan)
 	return "", nil
+}
+
+func (r *changeReviewRun) heard() func(agent.Event) {
+	if r.answers == nil {
+		return nil
+	}
+	return r.answers()
 }
 
 func (r *changeReviewRun) allowed() error {

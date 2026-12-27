@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/agent"
+	"github.com/admSla99/BeforeCode/internal/config"
 	"github.com/admSla99/BeforeCode/internal/core"
 	"github.com/admSla99/BeforeCode/internal/index"
 	"github.com/admSla99/BeforeCode/internal/store"
@@ -27,14 +28,21 @@ import (
 //	            it goes when nothing waits any more
 //
 // Without auto resume the processes end then, as nothing is left to run, and
-// bfc crew resume starts what waited. It changes under room.lock.
+// bfc crew resume starts what waited. With it they stay, and one of what waits
+// tries again: its first answer ends the limit for all. It changes under
+// room.lock.
 
 // limitMark is the content of limit.json.
 type limitMark struct {
 	Since time.Time `json:"since"`
 	// Reset is when the limit resets, nil when Claude Code did not say.
-	Reset   *time.Time   `json:"reset,omitempty"`
+	Reset *time.Time `json:"reset,omitempty"`
+	// Last is when it refused a turn last.
+	Last    time.Time    `json:"last"`
 	Waiting []limitEntry `json:"waiting"`
+	// Trying is the one of Waiting that asks Claude Code again, with the lock of
+	// its process, nil without one. It counts as no longer waiting.
+	Trying *roomEntry `json:"trying,omitempty"`
 }
 
 // limitEntry is work that waits: a Crewmate by its ID, or a step of the runner
@@ -69,6 +77,9 @@ func (d runDir) changeLimit(f func(m *limitMark) (changed bool)) error {
 		if !f(&m) {
 			return nil
 		}
+		if m.Trying != nil && !m.waits(m.Trying.ID) {
+			m.Trying = nil
+		}
 		if len(m.Waiting) == 0 {
 			if err := os.Remove(d.limitFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
@@ -89,9 +100,30 @@ func (m limitMark) usedUp(now time.Time) bool {
 	return len(m.Waiting) > 0 && (m.Reset == nil || now.Before(*m.Reset))
 }
 
+// tries reports whether the work asks Claude Code again for all that waits.
+func (m limitMark) tries(id string) bool { return m.Trying != nil && m.Trying.ID == id }
+
 // holds reports whether the work must not start: it waited already and nobody
-// resumed it, or the limit did not reset yet.
-func (m limitMark) holds(id string, now time.Time) bool { return m.waits(id) || m.usedUp(now) }
+// resumed it, or the limit did not reset yet. With auto resume nothing but the
+// one that tries starts until that got an answer.
+func (m limitMark) holds(id string, auto bool, now time.Time) bool {
+	return !m.tries(id) && (m.waits(id) || m.usedUp(now) || auto && len(m.Waiting) > 0)
+}
+
+// next is when auto resume tries again: at the known reset, else autoEvery
+// after the last refusal.
+func (m limitMark) next() time.Time {
+	if m.Reset != nil {
+		return *m.Reset
+	}
+	return m.Last.Add(autoEvery)
+}
+
+// free reports whether auto resume may try now. alive says whether a process
+// still runs: a try ends with its own.
+func (m limitMark) free(alive func(roomEntry) bool, now time.Time) bool {
+	return !now.Before(m.next()) && (m.Trying == nil || !alive(*m.Trying))
+}
 
 func (m *limitMark) add(id string, now time.Time) {
 	if !m.waits(id) {
@@ -103,6 +135,10 @@ func (m *limitMark) add(id string, now time.Time) {
 // zero time for none. Two limits may be used up at once: the later reset
 // counts.
 func (m *limitMark) refuse(id string, reset, now time.Time) {
+	if m.tries(id) {
+		m.Trying = nil
+	}
+	m.Last = now
 	if !m.usedUp(now) {
 		m.Since, m.Reset = now, nil
 	}
@@ -114,21 +150,69 @@ func (m *limitMark) refuse(id string, reset, now time.Time) {
 }
 
 // holdAtLimit reports whether the work must wait at the limit, and notes then
-// that it does. Nothing that asks for it starts otherwise.
-func (d runDir) holdAtLimit(id string) (held bool, err error) {
+// that it does. Nothing that asks for it starts otherwise. With auto resume it
+// may be the one that tries again; token is that of the lock of its process.
+func (d runDir) holdAtLimit(id, token string) (held bool, err error) {
 	if !isFile(d.limitFile()) {
 		return false, nil
 	}
+	auto := d.autoResume()
 	err = d.changeLimit(func(m *limitMark) bool {
 		now := time.Now().UTC()
-		held = m.holds(id, now)
-		if !held || m.waits(id) {
+		if held = m.holds(id, auto, now); !held {
 			return false
 		}
+		waited := m.waits(id)
 		m.add(id, now)
-		return true
+		if auto && m.free(d.holds, now) {
+			m.Trying, held = &roomEntry{ID: id, At: now, Token: token}, false
+			return true
+		}
+		return !waited
 	})
 	return held, err
+}
+
+// endTry takes the work out of the mark that tried and ended with neither an
+// answer nor a refusal. Another one tries then.
+func (d runDir) endTry(id string) error {
+	if !d.readLimit().tries(id) {
+		return nil
+	}
+	return d.leaveLimit(func(e string) bool { return e == id && d.readLimit().tries(id) })
+}
+
+// answers looks for the first answer of the work that tries again. That ends the
+// limit: everything else that waited starts too.
+func (w *implementWork) answers(id string) func(agent.Event) {
+	tries := w.dir.readLimit().tries(id)
+	return func(e agent.Event) {
+		if !tries || e.Kind != agent.ToolUse && e.Kind != agent.Result {
+			return
+		}
+		tries = false
+		var m limitMark
+		err := w.dir.changeLimit(func(now *limitMark) bool {
+			if !now.tries(id) {
+				return false
+			}
+			m = *now
+			now.Waiting = nil
+			return true
+		})
+		own, _, _ := strings.Cut(id, "/")
+		m.Waiting = slices.DeleteFunc(m.Waiting, func(e limitEntry) bool {
+			of, _, _ := strings.Cut(e.ID, "/")
+			return of == own
+		})
+		if err == nil {
+			w.say("the limit of the Claude subscription is over: %s got an answer.", id)
+			_, err = startWaiting(w.cmd, w.s, w.dir, m)
+		}
+		if err != nil {
+			w.say("%v", err)
+		}
+	}
 }
 
 // refusedAtLimit notes that the session of the work was refused.
@@ -166,8 +250,8 @@ func (d runDir) lifted(ids []string) bool {
 	if len(ids) == 0 {
 		return false
 	}
-	m, now := d.readLimit(), time.Now()
-	return slices.ContainsFunc(ids, func(id string) bool { return !m.holds(id, now) })
+	m, now, auto := d.readLimit(), time.Now(), d.autoResume()
+	return auto && len(m.Waiting) > 0 && m.free(d.holds, now) || slices.ContainsFunc(ids, func(id string) bool { return !m.holds(id, auto, now) })
 }
 
 func isStep(name string) bool {
@@ -190,11 +274,24 @@ func limitText(reset *time.Time) string {
 func (d runDir) limitLine(id string) string {
 	m := d.readLimit()
 	// A plan waits when something of it does.
-	waits := slices.ContainsFunc(m.Waiting, func(e limitEntry) bool { return e.ID == id || strings.HasPrefix(e.ID, id+"/") })
+	waits := slices.ContainsFunc(m.Waiting, func(e limitEntry) bool {
+		return !m.tries(e.ID) && (e.ID == id || strings.HasPrefix(e.ID, id+"/"))
+	})
 	if !waits && !m.usedUp(time.Now()) {
 		return ""
 	}
+	if d.autoResume() {
+		return id + " waits at " + limitText(m.Reset) + autoText(m) + "."
+	}
 	return id + " waits at " + limitText(m.Reset) + "; " + resumeCommand + " starts it."
+}
+
+// autoText says how the work goes on by itself.
+func autoText(m limitMark) string {
+	if m.Reset != nil || m.Trying != nil {
+		return ", and goes on by itself"
+	}
+	return ", and goes on by itself; the next try is at " + formatTime(m.next())
 }
 
 // limitJSON is the limit in bfc crew status and bfc inbox.
@@ -205,6 +302,10 @@ type limitJSON struct {
 	// Waiting are the IDs of the Crewmates, and <Short ID>/<step> for a step
 	// of the runner.
 	Waiting []string `json:"waiting"`
+	// AutoResume says that all of it goes on by itself, Next when auto resume
+	// tries again, null without it and while one tries.
+	AutoResume bool       `json:"auto_resume"`
+	Next       *time.Time `json:"next"`
 }
 
 // limitOf returns the limit with what still waits at it, nil when nothing does:
@@ -223,13 +324,18 @@ func limitOf(ctx context.Context, s *store.Store, d runDir) (*limitJSON, error) 
 		out.Reset = crewTime(*m.Reset)
 	}
 	waiting := d.waiting()
+	out.AutoResume = d.autoResume()
 	for _, e := range m.Waiting {
-		if d.stillWaits(e.ID, waiting, views) {
+		if !m.tries(e.ID) && d.stillWaits(e.ID, waiting, views) {
 			out.Waiting = append(out.Waiting, e.ID)
+			out.AutoResume = out.AutoResume && waiting[e.ID].auto
 		}
 	}
 	if len(out.Waiting) == 0 {
 		return nil, nil
+	}
+	if out.AutoResume && m.Trying == nil {
+		out.Next = crewTime(m.next())
 	}
 	return out, nil
 }
@@ -290,29 +396,59 @@ func (d runDir) stopAtSpend(short, task, claim string, limit *agent.LimitError) 
 		steerCommand(short, task) + " starts it again."}, crewStop{By: bySpend, Claim: claim})
 }
 
+// waitAtLimit waits with auto resume until the work may start. Without it the
+// work does not start (held), and its process has nothing left to do.
+func (w *implementWork) waitAtLimit(id string) (held bool, err error) {
+	for said := ""; ; {
+		if held, err = w.dir.holdAtLimit(id, w.token); err != nil || !held {
+			return false, err
+		}
+		if !w.dir.autoResume() {
+			return true, nil
+		}
+		if line := w.dir.limitLine(id); line != said {
+			said = line
+			w.say("%s", line)
+		}
+		select {
+		case <-w.ctx.Done():
+			return false, w.ctx.Err()
+		case <-time.After(stopPoll):
+		}
+	}
+}
+
+// errHeld ends a step of the runner whose next session must not start.
+var errHeld = errors.New("the limit of the Claude subscription is used up")
+
 // stepAtLimit ends the work on the plan when the limit keeps the step of the
 // runner from its session.
 func (w *implementWork) stepAtLimit(step string) (stop bool, err error) {
-	short := w.su.plan.ShortID
-	held, err := w.dir.holdAtLimit(short + "/" + step)
-	if err == nil && held {
-		w.stop(runLimit, "%s", w.dir.limitLine(short))
+	held, err := w.waitAtLimit(w.su.plan.ShortID + "/" + step)
+	switch {
+	case w.ctx.Err() != nil:
+		return true, w.interrupted("")
+	case held:
+		w.stop(runLimit, "%s", w.dir.limitLine(w.su.plan.ShortID))
 	}
 	return held || err != nil, err
 }
 
 // stepRefused ends the work on the plan after a limit refused the session of
-// the step. what names it.
-func (w *implementWork) stepRefused(step, what string, limit *agent.LimitError) error {
+// the step. what names it. With auto resume the step begins again when it may.
+func (w *implementWork) stepRefused(step, what string, limit *agent.LimitError) (again bool, err error) {
 	if errors.Is(limit, agent.ErrSpendLimit) {
 		w.stop(runStopped, "%s stopped, because Claude Code was refused: %s. The credits are used up or a spending cap is reached; once it is solved, bfc run %s goes on.", what, strings.TrimSuffix(limit.Message, "."), w.su.plan.ShortID)
-		return nil
+		return false, nil
 	}
 	if err := w.dir.refusedAtLimit(w.su.plan.ShortID+"/"+step, limit); err != nil {
-		return err
+		return false, err
+	}
+	if w.dir.autoResume() {
+		return true, nil
 	}
 	w.stop(runLimit, "%s", w.dir.limitLine(w.su.plan.ShortID))
-	return nil
+	return false, nil
 }
 
 // resumeJSON is what bfc crew resume did.
@@ -324,6 +460,7 @@ type resumeJSON struct {
 
 func newCrewResumeCmd() *cobra.Command {
 	var asJSON bool
+	var words string
 	cmd := &cobra.Command{
 		Use:   "resume",
 		Short: "Start everything in this clone that waits at the limit of the subscription",
@@ -332,11 +469,14 @@ subscription, each crewmate in its session and as the computer has room. When
 the limit is still used up, the first refusal makes everything wait again, and
 nothing is lost.
 
-It is for people and refuses to run inside an agent.`,
+With bfc config set crewmate.auto_resume on the work goes on by itself instead.
+
+It is for people. The First mate may run it when the message of its developer
+asks for it, with whole sentences of that message as --words.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !byPerson(cmd) {
-				return errors.New("bfc crew resume is for people and refuses to run inside an agent; the developer runs it")
+			if err := mayResume(cmd, words); err != nil {
+				return err
 			}
 			out, err := resumeWork(cmd)
 			if err != nil {
@@ -349,8 +489,28 @@ It is for people and refuses to run inside an agent.`,
 			return err
 		},
 	}
+	cmd.Flags().StringVar(&words, "words", "", "for the First mate: the sentences with which the developer asked for it")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
 	return cmd
+}
+
+// mayResume refuses every agent but the First mate whose developer asks for it
+// in the message that its turn answers.
+func mayResume(cmd *cobra.Command, words string) error {
+	if byPerson(cmd) {
+		return nil
+	}
+	if by, _ := sessionKind(cmd); by != firstmateMark {
+		return errors.New("bfc crew resume is for people and refuses to run inside an agent; the developer runs it")
+	}
+	if strings.TrimSpace(words) == "" {
+		return errors.New("--words is missing: the words with which the developer asked to go on; without them tell the developer that work waits at the limit")
+	}
+	s, err := openPlans(cmd, forReading)
+	if err != nil {
+		return err
+	}
+	return checkTurnWords(cmd.Context(), s, strings.TrimSpace(words), "resume the work; tell them that it waits")
 }
 
 // resumeWork takes the mark away and starts what waited.
@@ -402,7 +562,7 @@ func startWaiting(cmd *cobra.Command, s *store.Store, d runDir, m limitMark) (st
 		if err != nil {
 			errs = append(errs, d.changeLimit(func(now *limitMark) bool {
 				if len(now.Waiting) == 0 {
-					now.Since, now.Reset = m.Since, m.Reset
+					now.Since, now.Reset, now.Last = m.Since, m.Reset, m.Last
 				}
 				now.add(e.ID, e.At)
 				return true
@@ -419,6 +579,9 @@ func startOne(cmd *cobra.Command, s *store.Store, d runDir, of string) (starts b
 		rec, ok := d.readQuestion(of)
 		if !ok || rec.Question.Closed != nil || isFile(d.mark(questionDir, of)) {
 			return false, nil
+		}
+		if d.goesOn(of) {
+			return true, nil // its process waits
 		}
 		// It says for a moment that the process is on its way.
 		if err := os.WriteFile(d.wake(questionDir, of), nil, 0o600); err != nil {
@@ -438,4 +601,68 @@ func startOne(cmd *cobra.Command, s *store.Store, d runDir, of string) (starts b
 		_, err = startRunner(cmd, d, v.ShortID)
 	}
 	return err == nil, err
+}
+
+// autoEvery is how long auto resume waits after a refusal when nobody knows the
+// reset.
+const autoEvery = 30 * time.Minute
+
+// autoResume reports whether the developer turned on auto resume. A file that
+// cannot be read turns it off: then a person resumes, and nothing is lost.
+func (d runDir) autoResume() bool {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(string(d)), filepath.Base(config.PersonalPath)))
+	if err != nil {
+		return false
+	}
+	personal, err := config.ParsePersonal(data)
+	return err == nil && personal[config.CrewmateRole].AutoResume == config.On
+}
+
+// goesOn reports whether the plan, the step or the Crewmate goes on by itself:
+// auto resume is on and the process that waits is alive. After a restart of the
+// computer none is, and a person resumes.
+func (d runDir) goesOn(id string) bool {
+	if !d.autoResume() {
+		return false
+	}
+	if store.IsCrewID(id) {
+		d = d.questionRun(id)
+	}
+	_, alive, err := d.readLock(staleAfter)
+	return err == nil && alive
+}
+
+// turnOnAutoResume starts a process for the work that waits already, and says
+// what goes on by itself now.
+func turnOnAutoResume(cmd *cobra.Command) error {
+	s, err := openStore(cmd)
+	if err != nil {
+		return err
+	}
+	d, err := runDirOf(cmd.Context(), s)
+	if err != nil {
+		return err
+	}
+	m := d.readLimit()
+	if len(m.Waiting) == 0 {
+		return nil
+	}
+	if s, err = openPlans(cmd, forReading); err != nil {
+		return err
+	}
+	var errs []error
+	var tried []string
+	for _, e := range m.Waiting {
+		of, _, _ := strings.Cut(e.ID, "/")
+		if slices.Contains(tried, of) {
+			continue
+		}
+		tried = append(tried, of)
+		if starts, err := startOne(cmd, s, d, of); err != nil {
+			errs = append(errs, fmt.Errorf("%s did not start and waits for %s: %w", of, resumeCommand, err))
+		} else if starts {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s goes on by itself after the limit.\n", of)
+		}
+	}
+	return errors.Join(errs...)
 }

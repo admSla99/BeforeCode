@@ -1,6 +1,6 @@
 # ADR 0061: Crewmates start when the computer has room, and wait when the subscription's limit is used up
 
-Date: 2026-12-27. Status: accepted. Decided by the maintainer in #312 and in the Grill of plan bfc-8dfc (#323). Amends [ADR 0037](0037-the-runner.md) (`run.parallel` limits nothing any more), [ADR 0055](0055-crewmates.md) (the state Queued) and [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md), decision 9 (questions are counted).
+Date: 2026-12-27. Status: accepted. Decided by the maintainer in #312 and in the Grill of plan bfc-8dfc (#323). Amends [ADR 0037](0037-the-runner.md) (`run.parallel` limits nothing any more), [ADR 0055](0055-crewmates.md) (the state Queued) and [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md), decision 9 (questions are counted). Adds the key `auto_resume` to the personal file of [ADR 0051](0051-what-a-session-starts-with.md) and a command to those of [ADR 0044](0044-the-first-mate.md).
 
 ## Context
 
@@ -22,8 +22,12 @@ When the limit of the Claude subscription was used up, a Crewmate counted as stu
 10. **The adapter names the cause of a refusal**, from the last top-level `rate_limit_event`: `rejected` for `five_hour` or a `seven_day…` window is the limit of the subscription, with the reset when it is named; `rejected` for anything else is used up credits or a spending cap. A window that is `rejected` under a top-level `allowed` means nothing: Claude Code goes on with other means then.
 11. **At the limit of the subscription a Crewmate waits and loses nothing.** Its Claim, session, worktree, changes and unread words stay; there is no Handoff and nothing is Blocked, and the First mate is not woken. Until the reset nothing else of the clone starts, as it would be refused too. Sessions that run go on. The mark is `.git/beforecode/run/limit.json`, shared by the runner and the questions.
 12. **The Change review, its fix session and the session for the pull request wait in the same way.** A refused review is no round. A refused fix session goes on in its session with its changes.
-13. **The developer resumes, all at once**, with `bfc crew resume`: nothing starts by itself at the reset. It is one item that waits for them, however many Crewmates wait. When the limit is still used up, the first refusal makes everything wait again.
+13. **The developer resumes, all at once**, with `bfc crew resume`: nothing that waited starts by itself at the reset. It is one item that waits for them, however many Crewmates wait. When the limit is still used up, the first refusal makes everything wait again.
 14. **Used up credits and spending caps stop a Crewmate** (`stopped_by: spend`) with the message of Claude Code: no reset helps there, so nothing but words starts it again.
+15. **Auto resume is the developer's own, and off.** `bfc config set crewmate.auto_resume on` makes work go on by itself, also what waits already. It spends the subscription that the developer uses too, so a team file with the key is refused, and no agent can set it.
+16. **With it one session tries for all**, at the known reset or 30 minutes after the last refusal. Its first tool call or answer ends the limit and starts the rest; a refusal makes it wait again. So a limit that is still used up costs one refused turn, not one for each Crewmate.
+17. **Auto resume lives in the processes that wait**: the runner and the questions stay alive instead of ending. There is no timer of the system and no daemon (ADR 0008). Work whose process died waits for the developer and stands in the Inbox again.
+18. **The First mate resumes only in the developer's words** (`--words`, checked as in [ADR 0049](0049-gates-in-the-developers-words.md) against the message its turn answers), so never in a wake. Every other agent is refused.
 
 ## Considered options
 

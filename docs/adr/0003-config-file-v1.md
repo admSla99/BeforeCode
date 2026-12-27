@@ -181,7 +181,7 @@ An optional `rigor` key sets the default rigor of the plans of the repository (A
 
 ## Version 11 (issue #223)
 
-Version 11 adds `run.parallel`, an optional positive integer limiting simultaneous Task sessions of the runner (ADR 0037). Missing means 2, including in older config files. An explicit zero or negative value is refused. Claims and merges are serialized; only dependency-ready Task sessions overlap (ADR 0038). The Plans ref remains data format v2.
+Version 11 adds `run.parallel`, an optional positive integer limiting simultaneous Task sessions of the runner (ADR 0037). Missing means 2, including in older config files. An explicit zero or negative value is refused. Claims and merges are serialized; only dependency-ready Task sessions overlap (ADR 0038). The Plans ref remains data format v2. Since [ADR 0061](0061-room-and-the-limit-of-the-subscription.md) (2026-12-27) the key is read and does nothing.
 
 ```yaml
 run:

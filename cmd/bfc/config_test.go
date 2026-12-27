@@ -230,6 +230,7 @@ func TestConfigShowsEveryRoleWithTheLayerOfEachValue(t *testing.T) {
 			want["commands"] = [2]any{[]any{}, "built in"}
 		case roleCrewmate:
 			want["max_cost"] = [2]any{2.5, "personal"}
+			want["auto_resume"] = [2]any{"off", "built in"}
 		case roleTask:
 			want["mcp"] = [2]any{[]any{"docs"}, "team"}
 		}

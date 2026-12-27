@@ -115,7 +115,7 @@ func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *merge
 	}
 	out := core.WaitingOn(me, work)
 	if d, err := runDirOf(ctx, s); err == nil {
-		if l, err := limitOf(ctx, s, d); err == nil && l != nil {
+		if l, err := limitOf(ctx, s, d); err == nil && l != nil && !l.AutoResume {
 			out.Limit = &core.WaitingLimit{Since: l.Since, Reset: l.Reset, Waiting: l.Waiting, Command: resumeCommand}
 		}
 	}

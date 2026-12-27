@@ -231,10 +231,15 @@ func warn(w io.Writer, err error) {
 	}
 }
 
-// checkSpawnWords refuses a Crewmate that no message of the developer asks for:
-// words must be whole sentences of the message that this turn of the First mate
-// answers. So no wake starts one.
+// checkSpawnWords refuses a Crewmate that no message of the developer asks for,
+// so no wake starts one.
 func checkSpawnWords(ctx context.Context, s *store.Store, words string) error {
+	return checkTurnWords(ctx, s, words, "start a crewmate for a question; offer it to them")
+}
+
+// checkTurnWords refuses what only the words of the developer do: words must be
+// whole sentences of the message that this turn of the First mate answers.
+func checkTurnWords(ctx context.Context, s *store.Store, words, do string) error {
 	r, err := openWords(ctx, s, firstmateMark)
 	if err != nil {
 		return err
@@ -248,7 +253,7 @@ func checkSpawnWords(ctx context.Context, s *store.Store, words string) error {
 		case e.Ask != "":
 			continue
 		case e.Wake:
-			return errors.New("no message of the developer started this turn, and only their words start a crewmate for a question; offer it to them")
+			return errors.New("no message of the developer started this turn, and only their words " + do)
 		case !quotes(e.Text, words):
 			return fmt.Errorf("the developer did not write %q in the message of this turn: quote one or more whole sentences of it, word for word", words)
 		}

@@ -6,7 +6,7 @@ This repository is developed through Infinitary tasks; the edit hook is for peop
 
 ## Decisions that are settled
 
-Do not reopen these without the maintainer asking. Details and reasons are in `docs/design.md`.
+Do not reopen these without the maintainer asking. Details are in `docs/design.md`.
 
 - Go with Bubble Tea; one static binary named `bfc` (`docs/design.md` §2).
 - The Desktop app is Electron with React in `desktop/` (ADR 0052, 0053), start screen the conversation (0054).
@@ -25,7 +25,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 - The Grill asks in at most 3 rounds, and a person may skip a Question (ADR 0017, 0019).
 - An approved plan is implemented from the TUI; the pasted prompt's agent runs `bfc start` itself and opens the pull request after the last Task and a passing Change review, never a Gate (ADR 0020, 0021, 0024, 0025, 0040). `i` runs it in the background as the runner, which outlives the TUI; ADR 0037 amends ADR 0020 for `i`.
 - Runs that `bfc` starts (`i` on the tasks tab, and the runner) work in a worktree per Task, never in the developer's checkout (ADR 0036). The pasted Implementation prompt (`p`) stays in the developer's checkout (ADR 0025).
-- The runner (ADR 0037) is one per clone and runs at most `run.parallel` (2) Crewmates (ADR 0055, 0057) at once. It runs only the Claims it made, never takes a Gate, and writes to GitHub only the pull request. It starts only on an approved plan, and a `bfc run <id>` while it is alive hands it the plan.
+- The runner (ADR 0037) is one per clone and starts Crewmates (ADR 0055, 0057) while the computer has room, else they wait (ADR 0061). It runs only the Claims it made, never takes a Gate, and writes to GitHub only the pull request. It starts only on an approved plan, and a `bfc run <id>` while it is alive hands it the plan.
 - The sessions `bfc` starts (marked `BFC_RUN`) run their shell commands through the shell gate, which refuses fixed denials and the table of ADR 0042, except what `gate.allow` lists, and asks no model. A developer's own Claude Code session keeps its permission settings (ADR 0042).
 - A Blocked Task is retried on a stronger model only by a person's press, at most two steps up the `claude.models` list in the config, never by the runner (ADR 0041).
 - Questions to `ai` in a Discussion are answered by a Claude Code turn that writes only its reply (ADR 0022).
@@ -59,7 +59,7 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 | Plan commands, `bfc prime` or the agent skills in `.beforecode/skills/` | `docs/design.md` §3, "Agents and the Current plan" |
 | Gates, the edit hook or `claude.exempt` | `docs/adr/0011-gates-for-people-and-the-edit-hook.md`, `docs/adr/0034-exempt-paths-of-the-edit-hook.md`, `docs/adr/0049-gates-in-the-developers-words.md` |
 | Shell commands of the sessions `bfc` starts | `docs/adr/0042-a-gate-on-shell-commands.md`, `docs/adr/0059-commands-behind-rtk.md` |
-| A Crewmate | ADR 0055, 0057, 0058, 0060 |
+| A Crewmate | ADR 0055, 0057, 0058, 0060, 0061 |
 | A TUI screen, key, style or test | `docs/tui.md` |
 | Tests, CI, lint, releases or local commands | `docs/ci.md` |
 | The package layout or a new package | `docs/design.md` §6 |
@@ -69,4 +69,4 @@ Do not reopen these without the maintainer asking. Details and reasons are in `d
 
 ## Maintaining this file
 
-A line belongs here only if it is a principle, a pointer, or a rule no check catches. What a check enforces belongs in the check's error message, not here. When a feature's behaviour changes, update the page that owns it and leave a pointer here, not the detail. `CLAUDE.md` only imports this file; edit `AGENTS.md`.
+A line belongs here only if it is a principle, a pointer, or a rule no check catches. What a check enforces belongs in its error message. When a feature's behaviour changes, update the page that owns it and leave a pointer here, not the detail. `CLAUDE.md` only imports this file; edit `AGENTS.md`.

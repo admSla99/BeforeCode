@@ -329,7 +329,7 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		if c.State == crewQueued && !isFile(d.halt(short, task)) {
 			queued = true
 			out.Message = id + " " + c.Wait.text() + " and reads it when it starts."
-			if c.Wait.Reason == core.WaitsLimit {
+			if c.Wait.Reason == core.WaitsLimit && !d.goesOn(id) {
 				out.Message += " " + resumeCommand + " starts it."
 			}
 			return nil

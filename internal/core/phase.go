@@ -93,6 +93,8 @@ type CrewWait struct {
 	Since  time.Time
 	// Reset is when the limit resets, nil for room and when it is not known.
 	Reset *time.Time
+	// Auto says that it goes on by itself after the limit.
+	Auto bool
 	// What says it in words, after "waits", such as "for room".
 	What string
 }
@@ -154,6 +156,12 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 	}
 	author := []Person{st.Author}
 	start, resume := "bfc run "+st.ShortID+" --background", "bfc crew resume"
+	queued := func(line string, byHand bool) Phase {
+		if byHand {
+			return Phase{Name: PhaseQueued, Message: line, WaitsOn: author, Command: resume}
+		}
+		return Phase{Name: PhaseQueued, Message: line}
+	}
 	tasks := TaskViews(st, in.Plan)
 	completed := len(tasks) > 0 && !slices.ContainsFunc(tasks, func(t TaskView) bool { return t.State != TaskCompleted })
 	merges := MergeState(in.PullRequests)
@@ -174,20 +182,15 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		if held != "" {
 			msg = "In progress: " + held + "."
 		}
-		line, atLimit := queuedLine(tasks, run)
-		switch {
-		case line == "":
-		case held == "" && atLimit:
-			return Phase{Name: PhaseQueued, Message: line, WaitsOn: author, Command: resume}, true
-		case held == "":
-			return Phase{Name: PhaseQueued, Message: line}, true
-		default:
+		if line, _, byHand := queuedLine(tasks, run); held == "" && line != "" {
+			return queued(line, byHand), true
+		} else if line != "" {
 			msg += " " + line
 		}
 		return Phase{Name: PhaseWorking, Message: msg}, true
 	}
-	if line, atLimit := queuedLine(tasks, run); atLimit {
-		return Phase{Name: PhaseQueued, Message: line, WaitsOn: author, Command: resume}, true
+	if line, atLimit, byHand := queuedLine(tasks, run); atLimit {
+		return queued(line, byHand), true
 	}
 	if run.Works() {
 		return Phase{Name: PhaseReviewing, Message: reviewingLine(run.Step, in)}, true
@@ -350,8 +353,8 @@ func holdersLine(tasks []TaskView, run RunnerView) (line string, others bool) {
 
 // queuedLine names the Tasks whose Crewmate is Queued, and the step that waits,
 // each with what it waits for; "" when none is. atLimit says that one of them
-// waits at the limit of the subscription.
-func queuedLine(tasks []TaskView, run RunnerView) (line string, atLimit bool) {
+// waits at the limit of the subscription, byHand that a person has to resume it.
+func queuedLine(tasks []TaskView, run RunnerView) (line string, atLimit, byHand bool) {
 	names := map[string][]string{} // by what they wait for
 	var whats []string
 	add := func(id, name string) {
@@ -364,6 +367,7 @@ func queuedLine(tasks []TaskView, run RunnerView) (line string, atLimit bool) {
 		}
 		names[w.What] = append(names[w.What], name)
 		atLimit = atLimit || w.Reason == WaitsLimit
+		byHand = byHand || w.Reason == WaitsLimit && !w.Auto
 	}
 	for _, t := range tasks {
 		add(t.ID, t.ID)
@@ -378,7 +382,7 @@ func queuedLine(tasks []TaskView, run RunnerView) (line string, atLimit bool) {
 		}
 		out = append(out, strings.Join(names[what], ", ")+wait+what+".")
 	}
-	return strings.Join(out, " "), atLimit
+	return strings.Join(out, " "), atLimit, byHand
 }
 
 func (r RunnerView) waits(task string) bool {

@@ -245,14 +245,19 @@ type crewWait struct {
 	// Reset is when the limit resets, left out for room and when it is not
 	// known.
 	Reset *time.Time `json:"reset,omitempty"`
+	// auto says that it goes on by itself after the limit.
+	auto bool
 }
 
 func (w crewWait) core() core.CrewWait {
-	return core.CrewWait{Reason: w.Reason, Since: w.Since, Reset: w.Reset, What: w.what()}
+	return core.CrewWait{Reason: w.Reason, Since: w.Since, Reset: w.Reset, Auto: w.auto, What: w.what()}
 }
 
 func (w crewWait) what() string {
 	if w.Reason == core.WaitsLimit {
+		if w.auto {
+			return "at " + limitText(w.Reset) + ", and goes on by itself"
+		}
 		return "at " + limitText(w.Reset)
 	}
 	return forRoom
@@ -272,7 +277,10 @@ func (d runDir) waiting() map[string]crewWait {
 	}
 	m := d.readLimit()
 	for _, e := range m.Waiting {
-		w := crewWait{Reason: core.WaitsLimit, Since: *crewTime(e.At)}
+		if m.tries(e.ID) && d.holds(*m.Trying) {
+			continue
+		}
+		w := crewWait{Reason: core.WaitsLimit, Since: *crewTime(e.At), auto: d.goesOn(e.ID)}
 		if m.Reset != nil {
 			w.Reset = crewTime(*m.Reset)
 		}

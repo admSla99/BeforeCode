@@ -178,6 +178,7 @@ func TestTheFirstmateSkillOnAQuestion(t *testing.T) {
 	for _, want := range []string{
 		"`bfc crew spawn --goal", "--words \"<their sentence>\"", "no plan and no short read has it", "Never start one for a change: for \"fix it\" offer a plan",
 		"tell the developer the answer and how sure it is", "say why it is stuck", "`bfc crew close <crew-ID>` when the developer goes on to something else", "Only the developer lets a crewmate at its cost limit go on",
+		"Only when the developer asks: `bfc crew resume --words", // plan bfc-8dfc AC-13
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("the skill lacks %q", want)

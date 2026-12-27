@@ -48,15 +48,24 @@ the next session, in this checkout and in every worktree of the clone.
   bfc config set grill.effort xhigh
   bfc config set thread.tools []
   bfc config set crewmate.max_cost 5
+  bfc config set crewmate.auto_resume on
 
 A list has commas between its entries, or is written as in YAML; it replaces
 the team's list, and [] takes away what the team added. max_cost is what each
-crewmate may cost, in dollars; without it there is no limit.`,
+crewmate may cost, in dollars; without it there is no limit. With auto_resume
+on, the work that waits at the limit of the Claude subscription goes on by
+itself, also what waits already; without it bfc crew resume starts it.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return editConfig(cmd, args[0], func(data []byte, role, key string) ([]byte, error) {
+			if err := editConfig(cmd, args[0], func(data []byte, role, key string) ([]byte, error) {
 				return config.SetPersonal(data, role, key, args[1])
-			})
+			}); err != nil {
+				return err
+			}
+			if args[0] == config.CrewmateRole+"."+config.KeyAutoResume && strings.TrimSpace(args[1]) == config.On {
+				return turnOnAutoResume(cmd)
+			}
+			return nil
 		},
 	}, &cobra.Command{
 		Use:   "unset <role>.<key>",

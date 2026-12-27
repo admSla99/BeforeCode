@@ -50,6 +50,8 @@ type implementWork struct {
 	limited bool
 	// question is that of a Crewmate without a Task, nil for a plan.
 	question *crewQuestion
+	// token is that of the lock of this process.
+	token string
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -150,6 +152,8 @@ func (w *implementWork) run() error {
 	if err != nil {
 		return err
 	}
+	w.token = lock.Token
+	saidLimit := ""
 	watch, stopWatching := context.WithCancel(w.ctx)
 	problems := make(chan string)
 	go w.watchRoom(watch, lock.Token, problems)
@@ -282,7 +286,7 @@ func (w *implementWork) run() error {
 				continue
 			}
 			id := crewName(v.ShortID, t.ID)
-			if atLimit, err := w.dir.holdAtLimit(id); err != nil {
+			if atLimit, err := w.dir.holdAtLimit(id, w.token); err != nil {
 				errs = append(errs, err)
 				attempted[t.ID] = true
 				continue
@@ -346,16 +350,28 @@ func (w *implementWork) run() error {
 				cancelTask(nil)
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				w.dir.endTurn(v.ShortID, t.ID)
-				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)))
+				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)), w.dir.endTry(crewName(v.ShortID, t.ID)))
 				child.stateMu.Unlock()
 				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck, limited: child.limited}
 			}(v, t, ours)
 		}
-		if err := errors.Join(w.dir.stayInLine(lock.Token, line), w.dir.staysAtLimit(v.ShortID, held)); err != nil {
+		// One that tries again after the limit is in the line or runs.
+		stay := slices.Concat(held, line)
+		for id := range running {
+			stay = append(stay, crewName(v.ShortID, id))
+		}
+		if err := errors.Join(w.dir.stayInLine(lock.Token, line), w.dir.staysAtLimit(v.ShortID, stay)); err != nil {
 			errs = append(errs, err)
 		}
+		auto := len(held) > 0 && w.dir.autoResume()
+		if auto {
+			if s := w.dir.limitLine(v.ShortID); s != saidLimit {
+				saidLimit = s
+				w.say("%s", s)
+			}
+		}
 		w.stateMu.Unlock()
-		if active == 0 && len(line) == 0 {
+		if active == 0 && len(line) == 0 && !auto {
 			var last outcome
 			if len(ended) > 0 {
 				last = ended[len(ended)-1]
@@ -413,7 +429,7 @@ func (w *implementWork) run() error {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
-				if w.ctx.Err() != nil || w.dir.roomFor(line) || w.dir.lifted(held) || slices.ContainsFunc(slices.Concat(line, held), func(id string) bool {
+				if w.ctx.Err() != nil || w.dir.roomFor(line) || w.dir.lifted(held) || auto != (len(held) > 0 && w.dir.autoResume()) || slices.ContainsFunc(slices.Concat(line, held), func(id string) bool {
 					_, task, _ := strings.Cut(id, "/")
 					return w.dir.taskStopRequested(w.su.plan.ShortID, task)
 				}) {
@@ -1159,6 +1175,11 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 	if err != nil {
 		return "", false, fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)
 	}
+	limitID := crewName(short, task)
+	if task == "" {
+		limitID = short + "/" + core.StepPullRequest
+	}
+	answered := w.answers(limitID)
 	var runErr error
 	acted, kept := false, t.Session
 	refused := false // what it says then is of Claude Code, not an answer
@@ -1169,6 +1190,7 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		case agent.ToolUse, agent.Result:
 			refused = false
 		}
+		answered(e)
 		if e.Kind == agent.Read {
 			heard.read(e.WordsID, e.Session)
 			continue
@@ -1500,12 +1522,24 @@ func (w *implementWork) finish() error {
 		return fmt.Errorf("pushing %s: %w", plan, err)
 	}
 	w.say("pushed %s to %s", plan, w.su.remote)
-	result, _, err := w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
-	if w.ctx.Err() != nil {
-		return w.interrupted("")
+	var result string
+	for again := true; again; {
+		if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
+			return err
+		}
+		result, _, err = w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
+		if w.ctx.Err() != nil {
+			return w.interrupted("")
+		}
+		limit := limited(err)
+		if again = limit != nil; again {
+			if again, err = w.stepRefused(core.StepPullRequest, "opening the pull request", limit); !again {
+				return err
+			}
+		}
 	}
-	if limit := limited(err); limit != nil {
-		return w.stepRefused(core.StepPullRequest, "opening the pull request", limit)
+	if terr := w.dir.endTry(v.ShortID + "/" + core.StepPullRequest); terr != nil {
+		w.say("%v", terr)
 	}
 	if err != nil {
 		w.stop(runFailed, "opening the pull request failed: %v", err)
@@ -1551,19 +1585,34 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 		return true, err
 	}
 	w.atStep(core.StepChangeReview)
-	run := &changeReviewRun{ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say, mayStart: func() error {
-		held, err := w.dir.holdAtLimit(su.plan.ShortID + "/" + core.StepChangeReview)
-		if held {
-			return &agent.LimitError{Cause: agent.ErrUsageLimit, Message: "the limit of the subscription is used up"}
-		}
-		return err
-	}}
+	id := su.plan.ShortID + "/" + core.StepChangeReview
+	run := &changeReviewRun{
+		ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say,
+		mayStart: func() error {
+			held, err := w.waitAtLimit(id)
+			if held {
+				err = errHeld
+			}
+			return err
+		},
+		answers: func() func(agent.Event) { return w.answers(id) },
+	}
 	res, err := run.run()
-	switch limit := limited(err); {
+	for limit := limited(err); limit != nil && w.ctx.Err() == nil; limit = limited(err) {
+		if again, err := w.stepRefused(core.StepChangeReview, "the Change review", limit); !again {
+			return true, err
+		}
+		res, err = run.run()
+	}
+	if terr := w.dir.endTry(id); terr != nil {
+		w.say("%v", terr)
+	}
+	switch {
 	case w.ctx.Err() != nil:
 		return true, w.interrupted("")
-	case limit != nil:
-		return true, w.stepRefused(core.StepChangeReview, "the Change review", limit)
+	case errors.Is(err, errHeld):
+		w.stop(runLimit, "%s", w.dir.limitLine(su.plan.ShortID))
+		return true, nil
 	case err != nil:
 		w.stop(runFailed, "the Change review failed: %v", err)
 		return true, err

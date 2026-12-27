@@ -239,3 +239,39 @@ func TestTheRoleOfACrewmateNeedsVersion13(t *testing.T) {
 		t.Errorf("a limit of the team: %v", err)
 	}
 }
+
+// Plan bfc-8dfc AC-12: auto resume is on or off, off without the key, and only
+// a developer's own setting.
+func TestAutoResumeIsPersonal(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"on", "off"} {
+		data, err := config.SetPersonal(nil, "crewmate", "auto_resume", value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles, err := config.ParsePersonal(data)
+		if r := roles["crewmate"]; err != nil || r.AutoResume != value || !r.Has("auto_resume") || r.Value("auto_resume") != value {
+			t.Errorf("set %s: %+v, %v", value, roles, err)
+		}
+		if data, err = config.UnsetPersonal(data, "crewmate", "auto_resume"); err != nil || len(data) != 0 {
+			t.Errorf("unset %s: %q, %v", value, data, err)
+		}
+	}
+	for _, value := range []string{"", "yes", "true", "1", "[on]"} {
+		if _, err := config.SetPersonal(nil, "crewmate", "auto_resume", value); err == nil || !strings.Contains(err.Error(), "must be on or off") {
+			t.Errorf("set %q: %v", value, err)
+		}
+	}
+	if _, err := config.SetPersonal(nil, "task", "auto_resume", "on"); err == nil {
+		t.Error("a Task has it")
+	}
+	if _, err := config.SetPersonal(nil, "firstmate", "auto_resume", "on"); err == nil || !strings.Contains(err.Error(), "crewmate only") {
+		t.Errorf("the First mate has it: %v", err)
+	}
+	if r := (config.Role{}); r.Has("auto_resume") || r.Value("auto_resume") != "off" {
+		t.Errorf("without the key: %v", r.Value("auto_resume"))
+	}
+	if _, err := config.Parse([]byte("version: 13\n" + rolesHead + "roles:\n  crewmate:\n    auto_resume: on\n")); err == nil || !strings.Contains(err.Error(), "personal setting") || !strings.Contains(err.Error(), "bfc config set crewmate.auto_resume") {
+		t.Errorf("a team file: %v", err)
+	}
+}

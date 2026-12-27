@@ -84,7 +84,7 @@ func TestWhatTheLimitHolds(t *testing.T) {
 	now := time.Now()
 	hour, later := now.Add(time.Hour), now.Add(48*time.Hour)
 	var m limitMark
-	if m.holds("a", now) {
+	if m.holds("a", false, now) {
 		t.Error("without a mark something waits")
 	}
 	m.refuse("a", hour, now)
@@ -93,7 +93,7 @@ func TestWhatTheLimitHolds(t *testing.T) {
 		at   time.Time
 		want bool
 	}{{"a", now, true}, {"b", now, true}, {"a", hour, true}, {"b", hour, false}} {
-		if got := m.holds(c.id, c.at); got != c.want {
+		if got := m.holds(c.id, false, c.at); got != c.want {
 			t.Errorf("%s after %v: holds = %v", c.id, c.at.Sub(now), got)
 		}
 	}
@@ -105,7 +105,7 @@ func TestWhatTheLimitHolds(t *testing.T) {
 	}
 	// A refusal after the reset is a new one, and a time that is over is none.
 	m.refuse("a", hour, later)
-	if m.Reset != nil || !m.Since.Equal(later) || !m.holds("new", later.Add(1000*time.Hour)) || len(m.Waiting) != 4 {
+	if m.Reset != nil || !m.Since.Equal(later) || !m.holds("new", false, later.Add(1000*time.Hour)) || len(m.Waiting) != 4 {
 		t.Errorf("after the reset: %+v", m)
 	}
 }
@@ -372,19 +372,27 @@ func TestAQuestionWaitsAtTheLimit(t *testing.T) {
 	}
 }
 
+// stepsRepo is a clone with a remote and an approved plan, whose Change review
+// has a round with a fix session.
+func stepsRepo(t *testing.T) (ana, short string) {
+	t.Helper()
+	ana, _, _ = twoClones(t)
+	commit(t, ana)
+	gitIn(t, ana, "push", "-q", "origin", "HEAD")
+	short, _ = approvedTwoTasks(t, ana, "Payments")
+	mustBfc(t, ana, "push")
+	writeFile(t, filepath.Join(ana, ".beforecode", "config.yaml"),
+		"version: 8\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n  models: [sonnet, opus]\n")
+	setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
+	return ana, short
+}
+
 // AC-10, AC-14: each step after the last Task waits in the same way: no round
 // is stored, the changes of the fix session stay, and the plan ends in one pull
 // request.
 func TestTheStepsOfTheRunnerWaitAtTheLimit(t *testing.T) {
 	t.Parallel()
-	ana, _, _ := twoClones(t)
-	commit(t, ana)
-	gitIn(t, ana, "push", "-q", "origin", "HEAD")
-	short, _ := approvedTwoTasks(t, ana, "Payments")
-	mustBfc(t, ana, "push")
-	writeFile(t, filepath.Join(ana, ".beforecode", "config.yaml"),
-		"version: 8\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n  models: [sonnet, opus]\n")
-	setEnv(t, "FAKECLAUDE_FIXTURE", claudeFixture("hello.jsonl"))
+	ana, short := stepsRepo(t)
 	log := reviewSessions(t, blockAnswer, passAnswer)
 	// Each step is refused while its file is there.
 	gates := filepath.ToSlash(t.TempDir())
