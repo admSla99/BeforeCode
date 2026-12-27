@@ -73,6 +73,18 @@ the turn ended and what it used.
   it was not read.
 - `--resume` with a higher limit goes on where the session stopped.
 
+## The limits of the account
+
+`hello.jsonl` and `tool.jsonl` each hold a `rate_limit_event` that allows.
+Beside `status`, its `rate_limit_info` has
+`resetsAt` in Unix seconds and `rateLimitType`, such as `five_hour`.
+
+**A refusal was not seen.** That a refused turn prints the same event with
+`status: rejected`, then a `result` with `is_error: true`, is an assumption;
+to see it one has to use up a subscription. The tests write such turns by
+hand (`limit_test.go`, `cmd/bfc/crewlimit_test.go`). Without the event a
+refused turn is an error like any other.
+
 ## Words during a turn
 
 Seen with Claude Code 2.1.356 on 2026-12-24 (issue #324), started with `-p

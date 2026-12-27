@@ -35,9 +35,15 @@ type toldReport struct {
 }
 
 // wakes reports whether the report starts a turn of its own: work that is done
-// and a Crewmate that went on need nobody, and one at its cost limit waits for
+// and a Crewmate that went on need nobody, and one that a limit stopped waits for
 // the developer.
-func (r toldReport) wakes() bool { return r.Kind != reportDone && r.Kind != reportLimit && !r.over }
+func (r toldReport) wakes() bool {
+	return r.Kind != reportDone && r.Kind != reportLimit && r.Kind != reportSpend && !r.over
+}
+
+// spendAdvice is what the First mate does about a Crewmate that the account
+// stopped.
+const spendAdvice = "It waits for the developer, not for you: tell them what Claude Code said. Once they solved it, their words start it again."
 
 // gatherReports returns the reports of the Crewmates of v that came after
 // before, the ID of the last one told by Crewmate, and brings told up to date.
@@ -61,8 +67,8 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 			reps = append(reps, mark)
 		}
 		st, stopped := d.stopped(v, t.ID)
-		atLimit := stopped && st.By == byLimit
-		// The turn is over once the Crewmate is stuck or at its cost limit, or
+		atLimit := stopped && (st.By == byLimit || st.By == bySpend)
+		// The turn is over once the Crewmate is stuck or a limit stopped it, or
 		// its Claim has ended.
 		claim := ""
 		if t.State == core.TaskClaimed && !stuck && !atLimit {
@@ -87,6 +93,8 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 				r.now = "Its work is merged."
 			case rep.Kind == reportLimit && atLimit && i == len(reps)-1:
 				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
+			case rep.Kind == reportSpend && atLimit && i == len(reps)-1:
+				r.now = spendAdvice
 			case t.State == core.TaskPaused:
 				r.now = "Its Task is Blocked and in the Inbox."
 			default:
@@ -136,6 +144,8 @@ func gatherQuestionReports(d runDir, now time.Time, first bool, before, told map
 				r.now = "Help it once, or tell the developer why it is stuck. It stays as it is."
 			case state == crewStopped && st.By == byLimit:
 				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
+			case state == crewStopped && st.By == bySpend:
+				r.now = spendAdvice
 			default:
 				r.over, r.now = true, "Nothing to do: it is "+state+"."
 			}

@@ -165,6 +165,9 @@ func (m Inbox) sections() []inboxSection {
 		l.item.retryTask, l.item.retryModel = b.Task, m.data.Retries[b.ShortID][b.Task]
 		ready = append(ready, l)
 	}
+	if w.Limit != nil {
+		ready = append(ready, inboxLine{text: "Limit     " + w.Limit.Text()})
+	}
 	for _, q := range w.Questions {
 		blocks := ""
 		if len(q.Blocks) > 0 {
@@ -540,7 +543,11 @@ func (m Inbox) header() string {
 func (m Inbox) summary() string {
 	w := m.data.Waiting
 	text := m.th.title.Render("You're clear.") + "  " + m.th.dim.Render("Nothing needs you right now.")
-	if n := len(w.Findings) + len(w.Reviews) + len(w.Submits) + len(w.Merges) + len(w.Blocked) + len(w.Questions); n > 0 {
+	limit := 0
+	if w.Limit != nil {
+		limit = 1
+	}
+	if n := limit + len(w.Findings) + len(w.Reviews) + len(w.Submits) + len(w.Merges) + len(w.Blocked) + len(w.Questions); n > 0 {
 		head := fmt.Sprintf("%d things need you.", n)
 		if n == 1 {
 			head = "1 thing needs you."
@@ -549,7 +556,7 @@ func (m Inbox) summary() string {
 		for _, k := range []struct {
 			n    int
 			noun string
-		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Submits), "submit"}, {len(w.Merges), "merge"}, {len(w.Blocked), "Blocked Task"}, {len(w.Questions), "Question"}} {
+		}{{len(w.Findings), "Finding"}, {len(w.Reviews), "review"}, {len(w.Submits), "submit"}, {len(w.Merges), "merge"}, {len(w.Blocked), "Blocked Task"}, {limit, "limit"}, {len(w.Questions), "Question"}} {
 			if k.n > 0 {
 				kinds = append(kinds, plural(k.n, k.noun))
 			}

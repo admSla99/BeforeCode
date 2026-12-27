@@ -92,6 +92,28 @@ type Words struct {
 // Task.MaxCostUSD. The session can go on in another turn.
 var ErrMaxCost = errors.New("the turn reached its cost limit")
 
+// The causes of the Error of a turn that a limit of the account refused. The
+// session can go on in another turn.
+var (
+	// ErrUsageLimit is a limit that resets by itself, such as that of 5 hours.
+	ErrUsageLimit = errors.New("the limit of the subscription is used up")
+	// ErrSpendLimit is one that a person has to lift, such as used up credits.
+	ErrSpendLimit = errors.New("the spending limit of the account is reached")
+)
+
+// LimitError is the Err of such a turn.
+type LimitError struct {
+	// Cause is ErrUsageLimit or ErrSpendLimit.
+	Cause error
+	// Reset is when the limit resets, the zero time when that is not known.
+	Reset time.Time
+	// Message is what the harness said.
+	Message string
+}
+
+func (e *LimitError) Error() string { return e.Message }
+func (e *LimitError) Unwrap() error { return e.Cause }
+
 // NoTools are the Tools of a Task that offers no built-in tool.
 var NoTools = []string{""}
 
@@ -105,6 +127,7 @@ const (
 	Result  Kind = "result"   // the turn ended; it carries the Session
 	Error   Kind = "error"    // the turn or the harness failed
 	Read    Kind = "words"    // the agent read the Words named by WordsID
+	Limit   Kind = "limit"    // a limit of the account refused a request; Text is the line of the harness
 )
 
 // Event is one item of a harness's output, not a plan Event.

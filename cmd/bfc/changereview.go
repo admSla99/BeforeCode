@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -189,6 +190,9 @@ type changeReviewRun struct {
 	// noFix leaves the blocking Review findings to the caller: it reviews
 	// once and writes the round.
 	noFix bool
+	// mayStart is asked before each session, nil for a review by hand. Its error
+	// ends the call.
+	mayStart func() error
 	// say gets each line of progress; nil prints nothing.
 	say func(format string, a ...any)
 }
@@ -284,6 +288,12 @@ func (r *changeReviewRun) dropWorktree() {
 func (r *changeReviewRun) run() (reviewResult, error) {
 	var res reviewResult
 	defer r.dropWorktree()
+	if !r.noFix {
+		if stopped, err := r.goOn(); err != nil || stopped != "" {
+			res.Stopped = stopped
+			return res, err
+		}
+	}
 	for {
 		round, prev, err := r.nextRound()
 		if err != nil {
@@ -313,7 +323,7 @@ func (r *changeReviewRun) run() (reviewResult, error) {
 			return res, nil
 		}
 		r.tell("round %d of %s has %d blocking Review findings; a fix session answers them.", round, r.setup.plan.ShortID, len(review.Blocking()))
-		if res.Stopped, err = r.fix(review, wt); err != nil || res.Stopped != "" {
+		if res.Stopped, err = r.fix(review, wt, ""); err != nil || res.Stopped != "" {
 			return res, err
 		}
 	}
@@ -368,9 +378,15 @@ func (r *changeReviewRun) reviewOnce(round int, prev *core.ChangeReview, wt stor
 		sessions: sessionsOf(r.ctx, s),
 		Log:      r.log(fmt.Sprintf("review-%d", round)),
 	}
+	if err := r.allowed(); err != nil {
+		return core.ChangeReview{}, err
+	}
 	result, runErr := turn.run(r.ctx, nil)
 	if r.ctx.Err() != nil {
 		return core.ChangeReview{}, r.ctx.Err()
+	}
+	if limited(runErr) != nil {
+		return core.ChangeReview{}, runErr // nobody reviewed: that is no round
 	}
 	rev := core.ChangeReview{
 		Agent: claude.Name, Model: r.setup.reviewModel, Round: round,
@@ -447,7 +463,8 @@ func (r *changeReviewRun) record(v index.Plan, rev core.ChangeReview) (core.Chan
 // fix runs the fix session on the first model in the review's worktree and
 // merges its commits into the plan branch in memory, as a Task's are
 // (ADR 0036). stopped says why it could not.
-func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree) (stopped string, err error) {
+// session is that of a fix session which a limit refused, "" to start one.
+func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, session string) (stopped string, err error) {
 	s, short, plan := r.setup.s, r.setup.plan.ShortID, r.setup.branch
 	turn := checkTurn{
 		agent:    r.setup.agent,
@@ -456,8 +473,33 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree) (sto
 		sessions: sessionsOf(r.ctx, s),
 		Log:      r.log(fmt.Sprintf("review-fix-%d", rev.Round)),
 	}
+	refused := waitingFix{Review: rev.ID.String(), Session: session}
+	acted := false
+	look := func(e agent.Event) {
+		if e.Session != "" {
+			refused.Session = e.Session
+		}
+		acted = acted || e.Kind == agent.ToolUse || e.Kind == agent.Result
+	}
 	r.tell("fix round %d on %s in %s", rev.Round, wt.Branch, osPath(wt.Path))
-	if _, err := turn.run(r.ctx, nil); err != nil {
+	if err = r.allowed(); err == nil {
+		first := turn
+		if session != "" {
+			first.task.Session = session
+			first.task.Prompt = "This session was interrupted before the Review findings were fixed. Continue where you left off with the same rules: check `git status` and `git log`, fix what is left, run the checks and commit."
+		}
+		_, err = first.run(r.ctx, look)
+		if session != "" && err != nil && limited(err) == nil && !acted && r.ctx.Err() == nil {
+			r.tell("the fix session could not be resumed (%v); starting a new one", err)
+			_, err = turn.run(r.ctx, look)
+		}
+	}
+	if limited(err) != nil {
+		// The next call goes on with this session and what it changed.
+		return "", errors.Join(err, writeJSON(r.waitingFixFile(), refused))
+	}
+	_ = os.Remove(r.waitingFixFile())
+	if err != nil {
 		if r.ctx.Err() != nil {
 			return "", r.ctx.Err()
 		}
@@ -486,6 +528,60 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree) (sto
 	}
 	r.tell("the fixes of round %d are merged into %s", rev.Round, plan)
 	return "", nil
+}
+
+func (r *changeReviewRun) allowed() error {
+	if r.mayStart == nil {
+		return nil
+	}
+	return r.mayStart()
+}
+
+// waitingFix is a fix session that a limit refused: the review whose findings
+// it answers, and its session, "" when none began.
+type waitingFix struct {
+	Review  string `json:"review"`
+	Session string `json:"session,omitempty"`
+}
+
+func (r *changeReviewRun) waitingFixFile() string {
+	return filepath.Join(r.setup.run.plan(r.setup.plan.ShortID), "review-fix.json")
+}
+
+// goOn ends the fix session that a limit refused, with the changes it left. It
+// does nothing without one, or when its review is not the newest any more.
+func (r *changeReviewRun) goOn() (stopped string, err error) {
+	data, err := os.ReadFile(r.waitingFixFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	var fix waitingFix
+	if err == nil {
+		err = json.Unmarshal(data, &fix)
+	}
+	if err != nil {
+		return "", err
+	}
+	rs, err := readReviews(r.ctx, r.setup.s, r.setup.plan.ID)
+	if err != nil {
+		return "", err
+	}
+	if len(rs) == 0 || rs[len(rs)-1].ID.String() != fix.Review {
+		return "", os.Remove(r.waitingFixFile())
+	}
+	wt, err := r.reviewWorktree()
+	if err != nil {
+		return "", err
+	}
+	// Without a change the worktree went with the call before.
+	if has, err := r.setup.s.HasBranch(r.ctx, wt.Branch); err != nil {
+		return "", err
+	} else if !has {
+		if wt, stopped, err = r.freshWorktree(); err != nil || stopped != "" {
+			return stopped, err
+		}
+	}
+	return r.fix(rs[len(rs)-1], wt, fix.Session)
 }
 
 // readReviews returns the Change reviews of a plan in ULID order. A file

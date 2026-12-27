@@ -43,6 +43,8 @@ func senderName(from string) string {
 		return "the First mate"
 	case byLimit:
 		return "its cost limit"
+	case bySpend:
+		return "a spending limit of the account"
 	}
 	return "the developer"
 }

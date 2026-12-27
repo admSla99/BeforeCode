@@ -99,6 +99,12 @@ func workQuestion(ctx context.Context, cmd *cobra.Command, id string) error {
 		return err
 	}
 	defer w.closeLog()
+	if held, err := d.holdAtLimit(id); err != nil {
+		return err
+	} else if held {
+		w.say("%s", d.limitLine(id))
+		return nil
+	}
 	defer func() { _ = d.leaveRoom(id) }()
 	if err := w.waitForRoom(id, lock.token); w.ctx.Err() != nil {
 		return w.questionInterrupted(id)
@@ -178,6 +184,7 @@ func (w *implementWork) runQuestion(id string) error {
 	sentBack := false
 	for {
 		err := turn(prompt)
+		limit := limited(err)
 		switch {
 		case errors.Is(err, agent.ErrMaxCost):
 			b, berr := budgetOf(w.ctx, w.s, w.dir, questionDir, id)
@@ -190,6 +197,18 @@ func (w *implementWork) runQuestion(id string) error {
 			return berr
 		case w.ctx.Err() != nil:
 			return w.questionInterrupted(id)
+		case errors.Is(err, agent.ErrSpendLimit):
+			if err := w.dir.stopAtSpend(questionDir, id, id, limit); err != nil {
+				return err
+			}
+			w.say("%s was refused: %s. Its credits are used up or a spending cap is reached; words start it again.", id, strings.TrimSuffix(limit.Message, "."))
+			return nil
+		case limit != nil:
+			halted, err := w.atUsageLimit(questionDir, id, limit)
+			if halted {
+				_, _, err = w.dir.settleHalt(questionDir, id, id)
+			}
+			return err
 		case errors.Is(err, errNoBudget):
 			// No process may start: it is interrupted, and words start it again
 			// once the file is right.

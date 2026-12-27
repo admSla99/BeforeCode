@@ -39,7 +39,8 @@ opens the pull request. A draft plan or one in review is refused.
 
 A crewmate that bfc crew stop stopped stays stopped, and one that is stuck and
 waits for the First mate stays stuck: bfc crew steer starts it again, not bfc
-run.
+run. When the limit of the Claude subscription is used up, the plan is accepted
+and waits: bfc crew resume starts it, not bfc run.
 
 A Task whose agent asked the plan author and released it with a Handoff that
 names the Question is Blocked: the runner skips it, runs the other Tasks and
@@ -75,8 +76,10 @@ func runRun(cmd *cobra.Command, query string, background bool) error {
 			return err
 		}
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), line)
-		for _, line := range su.run.waitingLines(su.plan) {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+		for _, line := range append(su.run.waitingLines(su.plan), su.run.limitLine(short)) {
+			if line != "" {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+			}
 		}
 		return err
 	}
@@ -237,7 +240,8 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 	}
 }
 
-// answeredWhileEnding says whether a plan's run ended with Tasks Blocked and
+// answeredWhileEnding says whether a plan's run ended with Tasks Blocked, or
+// waiting at the limit of the subscription, and
 // the plan was handed to the runner again after its last look at them: a
 // reply, a retry or words to a Crewmate that landed as the run ended. The plan is worked once more,
 // so that the request is not lost; other hand-overs of a worked plan are dropped,
@@ -247,7 +251,7 @@ func answeredWhileEnding(d runDir, short string) bool {
 		return false
 	}
 	st, ok := d.readState(short)
-	if ok && st.State == runAsking {
+	if ok && (st.State == runAsking || st.State == runLimit) {
 		return true
 	}
 	return d.hasRetry(short) || len(d.woken(short)) > 0
@@ -394,6 +398,9 @@ func runStop(cmd *cobra.Command, query string) error {
 			return err
 		}
 		d.dropRecord(v.ShortID, task)
+	}
+	if err := d.leaveLimit(func(id string) bool { return strings.HasPrefix(id, v.ShortID+"/") }); err != nil {
+		return err
 	}
 	if !d.stopRequested(v.ShortID) {
 		_ = d.writeState(planState{Plan: v.ID.String(), ShortID: v.ShortID, State: runStopped, Message: v.ShortID + " was stopped with bfc run stop."})

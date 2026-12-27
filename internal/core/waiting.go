@@ -1,9 +1,11 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 )
@@ -83,6 +85,35 @@ type Waiting struct {
 	// Submits are the drafts the person wrote that wait only for them to
 	// submit (ReadyToSubmit, #265).
 	Submits []WaitingSubmit
+	// Limit is work of this clone that waits at the limit of the Claude
+	// subscription until a person resumes it, nil without one. WaitingOn cannot
+	// know it: the caller adds it.
+	Limit *WaitingLimit
+}
+
+// WaitingLimit is one item, however many Crewmates wait.
+type WaitingLimit struct {
+	Since time.Time
+	// Reset is when the limit resets, nil when that is not known.
+	Reset *time.Time
+	// Waiting is what waits: Crewmates, and steps of the Runner after the last
+	// Task of a plan.
+	Waiting []string
+	// Command starts it.
+	Command string
+}
+
+// Text says what waits, in one line.
+func (l WaitingLimit) Text() string {
+	names, more := l.Waiting, ""
+	if len(names) > 3 {
+		names, more = names[:3], fmt.Sprintf(" and %d more", len(names)-3)
+	}
+	reset := ""
+	if l.Reset != nil {
+		reset = ", which resets at " + l.Reset.Local().Format("2006-01-02 15:04") + ","
+	}
+	return "The limit of the Claude subscription" + reset + " keeps " + strings.Join(names, ", ") + more + " waiting; " + l.Command + " starts it."
 }
 
 // WaitingSubmit is a draft that waits for its author to submit it. Open is
@@ -95,7 +126,7 @@ type WaitingSubmit struct {
 
 // Empty reports whether nothing waits.
 func (w Waiting) Empty() bool {
-	return len(w.Findings) == 0 && len(w.Reviews) == 0 && len(w.Questions) == 0 && len(w.Merges) == 0 && len(w.Blocked) == 0 && len(w.Submits) == 0
+	return len(w.Findings) == 0 && len(w.Reviews) == 0 && len(w.Questions) == 0 && len(w.Merges) == 0 && len(w.Blocked) == 0 && len(w.Submits) == 0 && w.Limit == nil
 }
 
 // ReadyToSubmit reports whether the draft pl waits only for p to submit it:

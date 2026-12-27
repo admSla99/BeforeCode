@@ -31,7 +31,8 @@ review passed), which it reads with gh, and the Blocked Tasks: Paused Tasks
 that wait for your answer or that an agent stopped on a failure, each with
 the first line of its Handoff, and your drafts that wait only for you to
 submit them: no open Question to you and a plan.md that is written and
-valid. A Task an agent is working on never waits. It reads only this clone; bfc pull
+valid, and as one item what waits at the limit of the Claude subscription
+until bfc crew resume starts it. A Task an agent is working on never waits. It reads only this clone; bfc pull
 brings what others wrote.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -112,7 +113,13 @@ func gatherWaiting(ctx context.Context, s *store.Store, env []string, prs *merge
 			}
 		}
 	}
-	return core.WaitingOn(me, work)
+	out := core.WaitingOn(me, work)
+	if d, err := runDirOf(ctx, s); err == nil {
+		if l, err := limitOf(ctx, s, d); err == nil && l != nil {
+			out.Limit = &core.WaitingLimit{Since: l.Since, Reset: l.Reset, Waiting: l.Waiting, Command: resumeCommand}
+		}
+	}
+	return out
 }
 
 // writtenPlan returns the plan.md of v, or nil while there is none or it
@@ -251,6 +258,10 @@ func printInbox(w io.Writer, in core.Waiting) error {
 			fmt.Fprintf(&b, "  %s  %s  %s\n", bl.ShortID, bl.Task, bl.Note)
 		}
 	}
+	if in.Limit != nil {
+		section("Limit", 1)
+		fmt.Fprintf(&b, "  %s\n", in.Limit.Text())
+	}
 	if len(in.Questions) > 0 {
 		section("Questions", len(in.Questions))
 		for _, q := range in.Questions {
@@ -281,7 +292,10 @@ type inboxJSON struct {
 	Merges    []inboxMergeJSON    `json:"merges"`
 	// Blocked are the Paused Tasks that wait on a person (#235).
 	Blocked []inboxBlockedJSON `json:"blocked"`
-	Work    inboxWorkJSON      `json:"work"`
+	// Limit is what waits at the limit of the subscription for bfc crew resume,
+	// null when nothing does.
+	Limit *limitJSON    `json:"limit"`
+	Work  inboxWorkJSON `json:"work"`
 }
 
 // inboxSubmitJSON is a draft to submit. Approve says that its author may
@@ -350,6 +364,9 @@ func toInboxPlanJSON(r core.PlanRef) inboxPlanJSON {
 func newInboxJSON(me core.Person, in core.Waiting, selfApproval bool) inboxJSON {
 	out := inboxJSON{
 		Identity: me, Findings: []inboxFindingJSON{}, Reviews: []inboxPlanJSON{}, Submits: []inboxSubmitJSON{}, Questions: []inboxQuestionJSON{}, Merges: []inboxMergeJSON{}, Blocked: []inboxBlockedJSON{},
+	}
+	if l := in.Limit; l != nil {
+		out.Limit = &limitJSON{Since: l.Since, Reset: l.Reset, Waiting: l.Waiting}
 	}
 	for _, f := range in.Findings {
 		out.Findings = append(out.Findings, inboxFindingJSON{

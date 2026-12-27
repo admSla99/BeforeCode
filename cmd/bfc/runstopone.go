@@ -43,8 +43,13 @@ func stopOneTask(cmd *cobra.Command, short, task string) error {
 	if err := os.WriteFile(d.taskStop(v.ShortID, task), nil, 0o600); err != nil {
 		return err
 	}
-	// No turn of a stopped or stuck Crewmate runs that the runner could end.
-	if _, alive, _ := d.readLock(staleAfter); alive && !d.waitsForWords(v, task) { // one that waits for room is given back by the runner
+	// No turn of a stopped or stuck Crewmate runs that the runner could end, and
+	// none of one at the limit of the subscription once the run ended. One that
+	// waits in a run is given back by the runner.
+	id := crewName(v.ShortID, task)
+	st, _ := d.readState(v.ShortID)
+	atLimit := st.State == runLimit && d.readLimit().waits(id)
+	if _, alive, _ := d.readLock(staleAfter); alive && !d.waitsForWords(v, task) && !atLimit {
 		deadline := time.NewTimer(stopWait)
 		defer deadline.Stop()
 		tick := time.NewTicker(stopPoll)
@@ -72,5 +77,5 @@ func stopOneTask(cmd *cobra.Command, short, task string) error {
 	}
 	d.dropRecord(v.ShortID, task)
 	d.clearTaskStop(v.ShortID, task)
-	return nil
+	return d.leaveLimit(func(e string) bool { return e == id })
 }

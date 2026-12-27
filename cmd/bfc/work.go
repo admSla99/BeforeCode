@@ -362,6 +362,11 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 					r.Waiting[t.ID] = w.core()
 				}
 			}
+			for _, step := range []string{core.StepChangeReview, core.StepPullRequest} {
+				if w, ok := waiting[v.ShortID+"/"+step]; ok {
+					r.Waiting[step] = w.core()
+				}
+			}
 			out[v.ID] = r
 		}
 		return out
@@ -393,7 +398,7 @@ func toWorkPlanJSON(v index.Plan, in core.PhaseInput) workPlanJSON {
 		_, j.Stuck = in.Runner.Stuck[t.ID]
 		j.AtLimit = in.Runner.AtLimit[t.ID]
 		if w, ok := in.Runner.Waiting[t.ID]; ok {
-			j.Queued = &crewWait{Reason: w.Reason, Since: w.Since}
+			j.Queued = &crewWait{Reason: w.Reason, Since: w.Since, Reset: w.Reset}
 		}
 		out.Tasks = append(out.Tasks, j)
 	}

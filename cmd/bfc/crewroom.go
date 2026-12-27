@@ -232,27 +232,51 @@ func readRoomOf(p place) func(context.Context) (room.Reading, error) {
 }
 
 // The words for a Crewmate that waits.
-const waitsForRoom = "waits for room on this computer"
+const (
+	forRoom      = "for room on this computer"
+	waitsForRoom = "waits " + forRoom
+)
 
 // crewWait says that a Crewmate is Queued, in bfc crew status, bfc work and bfc
 // run status.
 type crewWait struct {
-	Reason string    `json:"reason"` // room
+	Reason string    `json:"reason"` // room or limit
 	Since  time.Time `json:"since"`
+	// Reset is when the limit resets, left out for room and when it is not
+	// known.
+	Reset *time.Time `json:"reset,omitempty"`
 }
 
-func (w crewWait) core() core.CrewWait { return core.CrewWait{Reason: w.Reason, Since: w.Since} }
+func (w crewWait) core() core.CrewWait {
+	return core.CrewWait{Reason: w.Reason, Since: w.Since, Reset: w.Reset, What: w.what()}
+}
 
-// text says what it waits for.
-func (w crewWait) text() string { return waitsForRoom }
+func (w crewWait) what() string {
+	if w.Reason == core.WaitsLimit {
+		return "at " + limitText(w.Reset)
+	}
+	return forRoom
+}
 
-// waiting are the Crewmates of the clone that are Queued, by ID.
+// text says that it waits and for what.
+func (w crewWait) text() string { return "waits " + w.what() }
+
+// waiting are the Crewmates of the clone that are Queued and the steps of the
+// runner that wait at the limit, by ID.
 func (d runDir) waiting() map[string]crewWait {
 	l := d.readRoom()
 	l.prune(d.holds)
 	out := map[string]crewWait{}
 	for _, e := range l.Line {
 		out[e.ID] = crewWait{Reason: core.WaitsRoom, Since: *crewTime(e.At)}
+	}
+	m := d.readLimit()
+	for _, e := range m.Waiting {
+		w := crewWait{Reason: core.WaitsLimit, Since: *crewTime(e.At)}
+		if m.Reset != nil {
+			w.Reset = crewTime(*m.Reset)
+		}
+		out[e.ID] = w
 	}
 	return out
 }

@@ -329,6 +329,9 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		if c.State == crewQueued && !isFile(d.halt(short, task)) {
 			queued = true
 			out.Message = id + " " + c.Wait.text() + " and reads it when it starts."
+			if c.Wait.Reason == core.WaitsLimit {
+				out.Message += " " + resumeCommand + " starts it."
+			}
 			return nil
 		}
 		if c.State != crewWorking || isFile(d.halt(short, task)) {
@@ -364,6 +367,9 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 				})))
 		}
 		out.Message = id + " goes on with it: " + line
+		if limit := d.limitLine(id); limit != "" {
+			out.State, out.Message = steerWaiting, limit+" It reads the words then."
+		}
 		return out, nil
 	}
 	if queued {
@@ -406,6 +412,11 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 			return fmt.Errorf("%s is stopped already; %s starts it again", id, startCommand(id, *c.StoppedBy))
 		case d.isMerging(short, task):
 			return fmt.Errorf("the stop came too late: %s has finished and its work is being merged", id)
+		case c.State == crewQueued && c.isQuestion() && c.Wait.Reason == core.WaitsLimit:
+			// Its process may have ended: nothing else takes it out.
+			working = true
+			d.takeWake(short, task)
+			return errors.Join(writeJSON(d.halt(short, task), req), d.leaveLimit(func(e string) bool { return e == id }))
 		case c.State == crewQueued && claim == "":
 			return fmt.Errorf("%s has not begun: it %s and has no Claim; bfc run stop %s takes its plan from the runner", id, c.Wait.text(), short)
 		case c.State == crewWorking || c.State == crewQueued && c.isQuestion():
@@ -415,7 +426,7 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 		case c.State == crewInterrupted || c.State == crewQueued:
 			req.Claim = claim
 			d.takeWake(short, task)
-			return writeJSON(d.mark(short, task), req)
+			return errors.Join(writeJSON(d.mark(short, task), req), d.leaveLimit(func(e string) bool { return e == id }))
 		}
 		return fmt.Errorf("%s is %s, so there is no turn to stop", id, c.State)
 	})

@@ -46,6 +46,8 @@ type implementWork struct {
 	awaitsReply bool
 	// isStuck says that the Crewmate waits for the First mate.
 	isStuck bool
+	// limited says that the Crewmate waits at the limit of the subscription.
+	limited bool
 	// question is that of a Crewmate without a Task, nil for a plan.
 	question *crewQuestion
 }
@@ -103,6 +105,7 @@ func (w *implementWork) run() error {
 	type outcome struct {
 		task, end, message string
 		awaitsReply, stuck bool
+		limited            bool
 		err                error
 	}
 	done := make(chan outcome)
@@ -140,6 +143,9 @@ func (w *implementWork) run() error {
 	// line are the Crewmates that wait for room on this computer: their Tasks
 	// are not claimed for it yet, so another clone may still take them.
 	var line []string
+	// held are those that wait at the limit of the subscription. They wait also
+	// after this run, for bfc crew resume.
+	var held []string
 	lock, _, err := w.dir.readLock(staleAfter)
 	if err != nil {
 		return err
@@ -221,7 +227,7 @@ func (w *implementWork) run() error {
 			}
 			record(outcome{task: t.ID})
 		}
-		line = nil
+		line, held = nil, nil
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
 			if running[t.ID] {
 				continue
@@ -276,6 +282,15 @@ func (w *implementWork) run() error {
 				continue
 			}
 			id := crewName(v.ShortID, t.ID)
+			if atLimit, err := w.dir.holdAtLimit(id); err != nil {
+				errs = append(errs, err)
+				attempted[t.ID] = true
+				continue
+			} else if atLimit {
+				held = append(held, id)
+				delete(inLine, t.ID)
+				continue
+			}
 			if starts, err := w.dir.askRoom(id, lock.Token); err != nil {
 				errs = append(errs, err)
 				attempted[t.ID] = true
@@ -296,7 +311,7 @@ func (w *implementWork) run() error {
 			running[t.ID] = true
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
-			child.awaitsReply, child.isStuck = false, false
+			child.awaitsReply, child.isStuck, child.limited = false, false, false
 			taskCtx, cancelTask := context.WithCancelCause(w.ctx)
 			child.ctx = taskCtx
 			stopWatch := make(chan struct{})
@@ -333,10 +348,10 @@ func (w *implementWork) run() error {
 				w.dir.endTurn(v.ShortID, t.ID)
 				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)))
 				child.stateMu.Unlock()
-				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck}
+				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck, limited: child.limited}
 			}(v, t, ours)
 		}
-		if err := w.dir.stayInLine(lock.Token, line); err != nil {
+		if err := errors.Join(w.dir.stayInLine(lock.Token, line), w.dir.staysAtLimit(v.ShortID, held)); err != nil {
 			errs = append(errs, err)
 		}
 		w.stateMu.Unlock()
@@ -346,6 +361,17 @@ func (w *implementWork) run() error {
 				last = ended[len(ended)-1]
 			}
 			lines := w.dir.waitingLines(v)
+			if len(held) > 0 {
+				all := []string{w.dir.limitLine(v.ShortID)}
+				if len(blocked) > 0 {
+					all = append(all, blockedSummary(v.ShortID, blocked))
+				}
+				if all = append(all, lines...); last.message != "" {
+					all = append(all, last.message)
+				}
+				w.stop(runLimit, "%s", strings.Join(all, " "))
+				return errors.Join(errs...)
+			}
 			if len(blocked) > 0 && last.end != runFailed {
 				w.stop(runAsking, "%s", strings.Join(append([]string{blockedSummary(w.su.plan.ShortID, blocked)}, lines...), " "))
 				return errors.Join(errs...)
@@ -376,6 +402,9 @@ func (w *implementWork) run() error {
 				if res.stuck {
 					stuck[res.task] = true
 				}
+				if res.limited {
+					delete(attempted, res.task)
+				}
 				waiting = false
 			case <-poll.C:
 				// Replies and person-requested retries wake this scheduler;
@@ -384,7 +413,7 @@ func (w *implementWork) run() error {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
-				if w.ctx.Err() != nil || w.dir.roomFor(line) || slices.ContainsFunc(line, func(id string) bool {
+				if w.ctx.Err() != nil || w.dir.roomFor(line) || w.dir.lifted(held) || slices.ContainsFunc(slices.Concat(line, held), func(id string) bool {
 					_, task, _ := strings.Cut(id, "/")
 					return w.dir.taskStopRequested(w.su.plan.ShortID, task)
 				}) {
@@ -662,6 +691,12 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 			}
 			sessErr = nil // somebody took its Task back: there is nothing to stop
 		}
+		if limit := limited(sessErr); limit != nil {
+			if state == core.TaskClaimed {
+				return true, w.refused(after, task, limit)
+			}
+			sessErr = nil // as above
+		}
 		if errors.Is(sessErr, errNoBudget) {
 			w.stop(runFailed, "%s does not go on: %v. Its worktree %s stays.", task, sessErr, osPath(wt.Path))
 			return true, fmt.Errorf("%s: %w", task, sessErr)
@@ -751,6 +786,28 @@ func (w *implementWork) atLimit(v index.Plan, task string) error {
 		return fmt.Errorf("%s reached its cost limit and could not be stopped: %w", task, err)
 	}
 	w.say("%s", staysStopped(w.dir, v, task))
+	return nil
+}
+
+// refused keeps the Crewmate of the Task whose session a limit of the account
+// refused, with everything it has: it waits for the reset, or it is stopped
+// when a person has to help.
+func (w *implementWork) refused(v index.Plan, task string, limit *agent.LimitError) error {
+	if errors.Is(limit, agent.ErrSpendLimit) {
+		if err := w.dir.stopAtSpend(v.ShortID, task, v.Status.Tasks[task].Claim.Event.String(), limit); err != nil {
+			return fmt.Errorf("%s was refused and could not be stopped: %w", task, err)
+		}
+		w.say("%s", staysStopped(w.dir, v, task))
+		return nil
+	}
+	halted, err := w.atUsageLimit(v.ShortID, task, limit)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s is at the limit of the subscription, which could not be noted: %w", task, err)
+	case halted:
+		return w.halted(task)
+	}
+	w.limited = true
 	return nil
 }
 
@@ -1104,13 +1161,20 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 	}
 	var runErr error
 	acted, kept := false, t.Session
+	refused := false // what it says then is of Claude Code, not an answer
 	for e := range events {
+		switch e.Kind {
+		case agent.Limit:
+			refused = true
+		case agent.ToolUse, agent.Result:
+			refused = false
+		}
 		if e.Kind == agent.Read {
 			heard.read(e.WordsID, e.Session)
 			continue
 		}
 		// The words in the prompt go into the log before what it says to them.
-		if e.Kind == agent.Text || e.Kind == agent.ToolUse || e.Kind == agent.Result {
+		if e.Kind == agent.Text && !refused || e.Kind == agent.ToolUse || e.Kind == agent.Result {
 			heard.readPrompt(e.Session)
 		}
 		// What Claude Code prints of a turn that was stopped is no failure.
@@ -1136,12 +1200,13 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		}
 		switch e.Kind {
 		case agent.Text, agent.ToolUse:
-			acted = true
+			acted = acted || !refused
 		case agent.Result:
 			result = joinAnswers(result, e.Text)
 		case agent.Error:
 			switch {
-			case errors.Is(e.Err, agent.ErrMaxCost) && !errors.Is(runErr, errNoBudget):
+			case errors.Is(runErr, errNoBudget):
+			case errors.Is(e.Err, agent.ErrMaxCost), limited(e.Err) != nil:
 				runErr = e.Err
 			case runErr == nil:
 				runErr = fmt.Errorf("%s", firstLine(e.Text))
@@ -1150,8 +1215,8 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 	}
 	// Only a resume that failed before the agent did anything starts a new
 	// session; otherwise its work would be done twice.
-	limited := errors.Is(runErr, agent.ErrMaxCost) || errors.Is(runErr, errNoBudget)
-	return result, t.Session != "" && runErr != nil && !limited && !acted && w.ctx.Err() == nil, runErr
+	atLimit := errors.Is(runErr, agent.ErrMaxCost) || errors.Is(runErr, errNoBudget) || limited(runErr) != nil
+	return result, t.Session != "" && runErr != nil && !atLimit && !acted && w.ctx.Err() == nil, runErr
 }
 
 // hearing passes the words for the Crewmate of a Task to one session of it.
@@ -1426,6 +1491,9 @@ func (w *implementWork) finish() error {
 	if err := w.useLog("pull-request"); err != nil {
 		return err
 	}
+	if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
+		return err
+	}
 	w.atStep(core.StepPullRequest)
 	if err := w.s.PushBranch(w.ctx, w.su.remote, plan); err != nil {
 		w.stop(runFailed, "pushing %s failed: %v", plan, err)
@@ -1435,6 +1503,9 @@ func (w *implementWork) finish() error {
 	result, _, err := w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
 	if w.ctx.Err() != nil {
 		return w.interrupted("")
+	}
+	if limit := limited(err); limit != nil {
+		return w.stepRefused(core.StepPullRequest, "opening the pull request", limit)
 	}
 	if err != nil {
 		w.stop(runFailed, "opening the pull request failed: %v", err)
@@ -1476,12 +1547,23 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 		w.say("The Change review passed %s as it stands.", su.branch)
 		return false, nil
 	}
+	if stop, err := w.stepAtLimit(core.StepChangeReview); err != nil || stop {
+		return true, err
+	}
 	w.atStep(core.StepChangeReview)
-	run := &changeReviewRun{ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say}
+	run := &changeReviewRun{ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say, mayStart: func() error {
+		held, err := w.dir.holdAtLimit(su.plan.ShortID + "/" + core.StepChangeReview)
+		if held {
+			return &agent.LimitError{Cause: agent.ErrUsageLimit, Message: "the limit of the subscription is used up"}
+		}
+		return err
+	}}
 	res, err := run.run()
-	switch {
+	switch limit := limited(err); {
 	case w.ctx.Err() != nil:
 		return true, w.interrupted("")
+	case limit != nil:
+		return true, w.stepRefused(core.StepChangeReview, "the Change review", limit)
 	case err != nil:
 		w.stop(runFailed, "the Change review failed: %v", err)
 		return true, err
@@ -1515,6 +1597,10 @@ func passedAtHead(ctx context.Context, su reviewSetup) (bool, error) {
 func (w *implementWork) autoCheck() {
 	cfg, _, err := readConfig(w.s)
 	if err != nil || !cfg.AutoCheck() {
+		return
+	}
+	if w.dir.readLimit().usedUp(time.Now()) {
+		w.say("the plan check was not started: the limit of the Claude subscription is used up; bfc check run %s starts it.", w.su.plan.ShortID)
 		return
 	}
 	env := extraEnv(w.cmd)

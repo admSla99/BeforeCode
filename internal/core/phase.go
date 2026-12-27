@@ -81,21 +81,26 @@ type RunnerView struct {
 	// Stuck are the Tasks of Claims whose Crewmate cannot go on and waits for
 	// the First mate, each with the first line of its report.
 	Stuck map[string]string
-	// Waiting are the Tasks whose Crewmate is Queued. One that has not begun
-	// has no Claim.
+	// Waiting are the Tasks whose Crewmate is Queued, and the steps after the
+	// last Task that wait at the limit. A Task that has not begun has no Claim.
 	Waiting map[string]CrewWait
 }
 
 // CrewWait says why a Crewmate is Queued.
 type CrewWait struct {
-	// Reason is WaitsRoom.
+	// Reason is WaitsRoom or WaitsLimit.
 	Reason string
 	Since  time.Time
+	// Reset is when the limit resets, nil for room and when it is not known.
+	Reset *time.Time
+	// What says it in words, after "waits", such as "for room".
+	What string
 }
 
 // The reasons of a Queued Crewmate.
 const (
-	WaitsRoom = "room" // the computer has no room for one more
+	WaitsRoom  = "room"  // the computer has no room for one more
+	WaitsLimit = "limit" // the limit of the subscription is used up
 )
 
 // Works reports whether the runner that is alive works on the plan now. A
@@ -148,7 +153,7 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		return Phase{}, false
 	}
 	author := []Person{st.Author}
-	start := "bfc run " + st.ShortID + " --background"
+	start, resume := "bfc run "+st.ShortID+" --background", "bfc crew resume"
 	tasks := TaskViews(st, in.Plan)
 	completed := len(tasks) > 0 && !slices.ContainsFunc(tasks, func(t TaskView) bool { return t.State != TaskCompleted })
 	merges := MergeState(in.PullRequests)
@@ -169,13 +174,20 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		if held != "" {
 			msg = "In progress: " + held + "."
 		}
-		if line := queuedLine(tasks, run); line != "" {
-			if held == "" {
-				return Phase{Name: PhaseQueued, Message: line}, true
-			}
+		line, atLimit := queuedLine(tasks, run)
+		switch {
+		case line == "":
+		case held == "" && atLimit:
+			return Phase{Name: PhaseQueued, Message: line, WaitsOn: author, Command: resume}, true
+		case held == "":
+			return Phase{Name: PhaseQueued, Message: line}, true
+		default:
 			msg += " " + line
 		}
 		return Phase{Name: PhaseWorking, Message: msg}, true
+	}
+	if line, atLimit := queuedLine(tasks, run); atLimit {
+		return Phase{Name: PhaseQueued, Message: line, WaitsOn: author, Command: resume}, true
 	}
 	if run.Works() {
 		return Phase{Name: PhaseReviewing, Message: reviewingLine(run.Step, in)}, true
@@ -336,22 +348,37 @@ func holdersLine(tasks []TaskView, run RunnerView) (line string, others bool) {
 	return strings.Join(held, ", "), others
 }
 
-// queuedLine names the Tasks whose Crewmate is Queued, "" when none is.
-func queuedLine(tasks []TaskView, run RunnerView) string {
-	var ids []string
-	for _, t := range tasks {
-		if run.waits(t.ID) {
-			ids = append(ids, t.ID)
+// queuedLine names the Tasks whose Crewmate is Queued, and the step that waits,
+// each with what it waits for; "" when none is. atLimit says that one of them
+// waits at the limit of the subscription.
+func queuedLine(tasks []TaskView, run RunnerView) (line string, atLimit bool) {
+	names := map[string][]string{} // by what they wait for
+	var whats []string
+	add := func(id, name string) {
+		w, ok := run.Waiting[id]
+		if !ok {
+			return
 		}
+		if names[w.What] == nil {
+			whats = append(whats, w.What)
+		}
+		names[w.What] = append(names[w.What], name)
+		atLimit = atLimit || w.Reason == WaitsLimit
 	}
-	if len(ids) == 0 {
-		return ""
+	for _, t := range tasks {
+		add(t.ID, t.ID)
 	}
-	wait := " waits"
-	if len(ids) > 1 {
-		wait = " wait"
+	add(StepChangeReview, "The Change review")
+	add(StepPullRequest, "The pull request")
+	var out []string
+	for _, what := range whats {
+		wait := " waits "
+		if len(names[what]) > 1 {
+			wait = " wait "
+		}
+		out = append(out, strings.Join(names[what], ", ")+wait+what+".")
 	}
-	return strings.Join(ids, ", ") + wait + " for room on this computer."
+	return strings.Join(out, " "), atLimit
 }
 
 func (r RunnerView) waits(task string) bool {
@@ -475,7 +502,9 @@ type PlanStep struct {
 // StepsOf returns the steps of a plan that have begun, in their order.
 func StepsOf(in PhaseInput) []PlanStep {
 	var out []PlanStep
-	working := func(step string) bool { return in.Runner.Works() && in.Runner.Step == step }
+	working := func(step string) bool {
+		return in.Runner.Works() && in.Runner.Step == step && !in.Runner.waits(step)
+	}
 	if working(StepChangeReview) {
 		out = append(out, PlanStep{Name: StepChangeReview, State: StepWorking, Round: NextReviewRound(in.Reviews)})
 	} else if r, ok := newestReview(in.Reviews); ok {

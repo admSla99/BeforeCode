@@ -6,6 +6,8 @@ Date: 2026-12-27. Status: accepted. Decided by the maintainer in #312 and in the
 
 The runner started at most `run.parallel` Crewmates at once, 2 by default, whatever the computer could carry: a strong one stood idle and a weak one was overloaded. Crewmates for a question were processes of their own that nothing counted.
 
+When the limit of the Claude subscription was used up, a Crewmate counted as stuck, or its Task as Blocked, and a Change review as a failed round. That woke the First mate, whose turn needs the same subscription, and the work stood until a person started it again, although it only had to wait.
+
 ## Decision
 
 1. **A Crewmate starts when the computer has room for it, and there is no other limit.** It needs 0.5 of a logical processor and 2 GiB of memory. `bfc` watches the whole computer for one second. 80 % of the idle logical processors may be taken, and of the available memory what is left after 512 MiB or a tenth of the installed memory, whichever is more. The numbers are those of Infinitary (#312).
@@ -17,14 +19,23 @@ The runner started at most `run.parallel` Crewmates at once, 2 by default, whate
 7. **An entry means nothing once its process is gone**, which `bfc` knows by the lock of that process. So a runner that died holds no room.
 8. **`run.parallel` is read and checked, but does nothing.** `bfc doctor` says to remove it. A config with it stays valid, so that nobody has to change it at once.
 9. **Queued Crewmates stand in a field of their own in `bfc crew status --json`**, so that an older Desktop app, which does not know the state, shows no wrong one.
+10. **The adapter names the cause of a refusal**, from the last top-level `rate_limit_event`: `rejected` for `five_hour` or a `seven_day…` window is the limit of the subscription, with the reset when it is named; `rejected` for anything else is used up credits or a spending cap. A window that is `rejected` under a top-level `allowed` means nothing: Claude Code goes on with other means then.
+11. **At the limit of the subscription a Crewmate waits and loses nothing.** Its Claim, session, worktree, changes and unread words stay; there is no Handoff and nothing is Blocked, and the First mate is not woken. Until the reset nothing else of the clone starts, as it would be refused too. Sessions that run go on. The mark is `.git/beforecode/run/limit.json`, shared by the runner and the questions.
+12. **The Change review, its fix session and the session for the pull request wait in the same way.** A refused review is no round. A refused fix session goes on in its session with its changes.
+13. **The developer resumes, all at once**, with `bfc crew resume`: nothing starts by itself at the reset. It is one item that waits for them, however many Crewmates wait. When the limit is still used up, the first refusal makes everything wait again.
+14. **Used up credits and spending caps stop a Crewmate** (`stopped_by: spend`) with the message of Claude Code: no reset helps there, so nothing but words starts it again.
 
 ## Considered options
 
 - **A new upper limit in place of `run.parallel`.** Rejected (#312, decision 7): any number is wrong for some computer.
 - **Several plans at once in the runner.** Not here: it stays with one plan at a time.
+- **Go on by itself after the reset, always**, as #323 (AC-6, AC-7) and #312 (decision 8) had it. Changed by the maintainer in the Grill: a person resumes.
+- **Take the limit from the text of the answer.** Rejected: the event has fields for it.
 - **Stop or slow a running Crewmate when room runs out.** Rejected: its work would wait half done.
 
 ## Consequences
 
 - What was just started is counted for one clone. The Crewmates of another clone count once a reading includes them, so two clones that start at the same moment can start more than fits.
+- What Claude Code prints on a refusal is an assumption: only an event that allows was recorded (`internal/agent/claude/testdata/README.md`). When it is wrong, a refused session fails as before, with a Handoff.
+- The runner ends when all its work waits at the limit, so `bfc crew resume` starts a new one.
 - A computer with one logical processor usually runs one Crewmate, at most two.

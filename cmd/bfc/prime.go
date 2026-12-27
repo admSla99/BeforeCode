@@ -307,6 +307,9 @@ func writeWaiting(b *strings.Builder, v primeView) {
 	if len(w.Blocked) > 0 {
 		b.WriteString("\nA Blocked Task waits on the user: its agent stopped on a failure it could not repair, or asked them a Question. Tell the user; do not claim it for them.\n\n")
 	}
+	if w.Limit != nil {
+		b.WriteString("- " + w.Limit.Text() + " Tell the user: they start it, not you.\n")
+	}
 	writeList(b, w.Questions, func(q core.WaitingQuestion) string {
 		return fmt.Sprintf("- Question %s in %s from %s%s%s: %s", q.Message.ID, q.ShortID, q.Message.Author.Email, refSuffix(q.Message.Ref), blocksSuffix(q.Blocks), firstLine(q.Message.Body))
 	}, "`bfc show <id> --json` lists the open Questions of a plan")
