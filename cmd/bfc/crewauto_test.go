@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -283,7 +284,9 @@ esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 		eventually(t, step+" at the limit", func() bool { l := statusOf(t, ana).Limit; return l != nil && l.AutoResume && l.Next != nil })
 		time.Sleep(3 * stopPoll)
 		cancel()
-		<-done
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
 		_ = os.Remove(gates + "/" + step)
 		resumeIn(t, ana)
 	}
@@ -332,7 +335,9 @@ esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 	done := goRunner(ctx, t, ana, short)
 	eventually(t, "the fix session at the limit", func() bool { return d.readLimit().waits(short + "/" + core.StepChangeReview) })
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
 	if err := os.Remove(d.limitFile()); err != nil {
 		t.Fatal(err)
 	}
