@@ -81,7 +81,22 @@ type RunnerView struct {
 	// Stuck are the Tasks of Claims whose Crewmate cannot go on and waits for
 	// the First mate, each with the first line of its report.
 	Stuck map[string]string
+	// Waiting are the Tasks whose Crewmate is Queued. One that has not begun
+	// has no Claim.
+	Waiting map[string]CrewWait
 }
+
+// CrewWait says why a Crewmate is Queued.
+type CrewWait struct {
+	// Reason is WaitsRoom.
+	Reason string
+	Since  time.Time
+}
+
+// The reasons of a Queued Crewmate.
+const (
+	WaitsRoom = "room" // the computer has no room for one more
+)
 
 // Works reports whether the runner that is alive works on the plan now. A
 // plan that a runner which died left as running is older than the lock of
@@ -153,6 +168,12 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		msg := "The runner works on the plan."
 		if held != "" {
 			msg = "In progress: " + held + "."
+		}
+		if line := queuedLine(tasks, run); line != "" {
+			if held == "" {
+				return Phase{Name: PhaseQueued, Message: line}, true
+			}
+			msg += " " + line
 		}
 		return Phase{Name: PhaseWorking, Message: msg}, true
 	}
@@ -302,7 +323,7 @@ func waitingLine(stopped, stuck []string, run RunnerView) string {
 func holdersLine(tasks []TaskView, run RunnerView) (line string, others bool) {
 	var held []string
 	for _, t := range tasks {
-		if t.State != TaskClaimed || run.Stopped[t.ID] != "" || run.isStuck(t.ID) {
+		if t.State != TaskClaimed || run.Stopped[t.ID] != "" || run.isStuck(t.ID) || run.waits(t.ID) {
 			continue
 		}
 		who := personName(t.Holder)
@@ -313,6 +334,29 @@ func holdersLine(tasks []TaskView, run RunnerView) (line string, others bool) {
 		others = others || !run.Claims[t.ID]
 	}
 	return strings.Join(held, ", "), others
+}
+
+// queuedLine names the Tasks whose Crewmate is Queued, "" when none is.
+func queuedLine(tasks []TaskView, run RunnerView) string {
+	var ids []string
+	for _, t := range tasks {
+		if run.waits(t.ID) {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	wait := " waits"
+	if len(ids) > 1 {
+		wait = " wait"
+	}
+	return strings.Join(ids, ", ") + wait + " for room on this computer."
+}
+
+func (r RunnerView) waits(task string) bool {
+	_, ok := r.Waiting[task]
+	return ok
 }
 
 func personName(p Person) string {

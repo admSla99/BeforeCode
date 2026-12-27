@@ -99,6 +99,12 @@ func workQuestion(ctx context.Context, cmd *cobra.Command, id string) error {
 		return err
 	}
 	defer w.closeLog()
+	defer func() { _ = d.leaveRoom(id) }()
+	if err := w.waitForRoom(id, lock.token); w.ctx.Err() != nil {
+		return w.questionInterrupted(id)
+	} else if err != nil {
+		return err
+	}
 	return w.runQuestion(id)
 }
 
@@ -108,7 +114,7 @@ func (w *implementWork) runQuestion(id string) error {
 	rec, _ := w.dir.readQuestion(id)
 	state, _ := w.dir.questionState(id, rec, time.Now())
 	if state != crewWorking {
-		return nil // it was stopped or closed before this process began
+		return nil // it was stopped or closed before its session began
 	}
 	w.question = rec.Question
 	fetched := ""

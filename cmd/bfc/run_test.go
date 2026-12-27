@@ -593,7 +593,7 @@ func waitRunnerEnded(t *testing.T, dir string, id ulid.ULID) {
 func binaryIn(t *testing.T, dir string) *cobra.Command {
 	t.Helper()
 	cmd := &cobra.Command{}
-	cmd.SetContext(withPlace(context.Background(), place{dir: dir, env: envOf(t), configDir: noConfigDir, executable: bfcBinary(t)}))
+	cmd.SetContext(withPlace(context.Background(), place{dir: dir, env: envOf(t), configDir: noConfigDir, executable: bfcBinary(t), room: roomIn(t)}))
 	return cmd
 }
 

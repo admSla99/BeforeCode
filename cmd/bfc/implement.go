@@ -155,12 +155,11 @@ func (im *tuiImplement) Prompt(shortID string) string { return implementPrompt(s
 // implementSetup is what a run needs: the adapter, the plan, the branch its
 // Tasks are merged into and the directories of the clone.
 type implementSetup struct {
-	parallel int
-	agent    claude.Agent
-	model    string
-	plan     index.Plan
-	root     string // the developer's checkout, where the last session runs
-	branch   switchBranch
+	agent  claude.Agent
+	model  string
+	plan   index.Plan
+	root   string // the developer's checkout, where the last session runs
+	branch switchBranch
 	// worktrees is the directory beneath which each Task's worktree lies.
 	worktrees string
 	// remote is "" in local mode.
@@ -221,14 +220,9 @@ func newImplementSetup(ctx context.Context, cmd *cobra.Command, shortID string, 
 	if err != nil {
 		return implementSetup{}, err
 	}
-	cfg, _, err := readConfig(s)
-	if err != nil {
-		return implementSetup{}, err
-	}
 	return implementSetup{
-		parallel: cfg.Parallel(),
-		agent:    claude.New(claude.Options{Command: command, Env: extraEnv(cmd)}),
-		model:    model, plan: v, root: loc.Root,
+		agent: claude.New(claude.Options{Command: command, Env: extraEnv(cmd)}),
+		model: model, plan: v, root: loc.Root,
 		branch:    switchBranch{name: b.name, kindText: b.kindText(remote)},
 		worktrees: path.Dir(probe),
 		remote:    remote,

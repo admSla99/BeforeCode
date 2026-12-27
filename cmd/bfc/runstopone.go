@@ -44,7 +44,7 @@ func stopOneTask(cmd *cobra.Command, short, task string) error {
 		return err
 	}
 	// No turn of a stopped or stuck Crewmate runs that the runner could end.
-	if _, alive, _ := d.readLock(staleAfter); alive && !d.waitsForWords(v, task) {
+	if _, alive, _ := d.readLock(staleAfter); alive && !d.waitsForWords(v, task) { // one that waits for room is given back by the runner
 		deadline := time.NewTimer(stopWait)
 		defer deadline.Stop()
 		tick := time.NewTicker(stopPoll)

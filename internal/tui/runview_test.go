@@ -193,3 +193,12 @@ func TestTheTasksTabNamesACrewmateAtItsCostLimit(t *testing.T) {
 		t.Errorf("last output = %q, want %q", got, want)
 	}
 }
+
+// Plan bfc-8dfc AC-4: a Queued crewmate says what it waits for.
+func TestAQueuedCrewmateSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+	r := TaskRun{Task: "T-2", Queued: "waits for room on this computer"}
+	if got := r.lastOutput("bfc-1234"); got != "waits for room on this computer" || r.state() != "queued" {
+		t.Errorf("last output %q, state %q", got, r.state())
+	}
+}

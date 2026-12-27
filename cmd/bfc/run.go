@@ -30,8 +30,9 @@ func newRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <id>",
 		Short: "Implement an approved plan without a person watching (the runner)",
-		Long: `Implements an approved or in-progress plan: up to run.parallel (default 2)
-Task sessions run at once, after their after: Tasks are completed and merged.
+		Long: `Implements an approved or in-progress plan: as many Task
+sessions run at once as the computer has room for, after their after: Tasks are
+completed and merged; the others wait and start by themselves.
 For each ready Task it claims the Task, starts Claude Code in the Task's worktree, waits for its
 Handoff and merges the Task into the plan branch; after the last Task it
 opens the pull request. A draft plan or one in review is refused.
@@ -446,8 +447,10 @@ type statusTask struct {
 	Running bool   `json:"running"`
 	Stopped bool   `json:"stopped,omitempty"`
 	Stuck   bool   `json:"stuck,omitempty"`
-	Session string `json:"session,omitempty"`
-	Log     string `json:"log,omitempty"`
+	// Queued says why its Crewmate waits to start.
+	Queued  *crewWait `json:"queued,omitempty"`
+	Session string    `json:"session,omitempty"`
+	Log     string    `json:"log,omitempty"`
 }
 
 func newRunStatusCmd() *cobra.Command {
@@ -511,7 +514,7 @@ func runnerPlans(d runDir, all []index.Plan) []statusPlan {
 			shorts = append(shorts, q)
 		}
 	}
-	plans := []statusPlan{}
+	plans, waiting := []statusPlan{}, d.waiting()
 	for _, short := range shorts {
 		sp := statusPlan{ShortID: short, State: runWaiting, Tasks: []statusTask{}}
 		if st, ok := d.readState(short); ok {
@@ -524,6 +527,9 @@ func runnerPlans(d runDir, all []index.Plan) []statusPlan {
 				_, stopped := d.stopped(p, t.ID)
 				_, stuck := d.stuck(p, t.ID)
 				task := statusTask{Task: t.ID, State: string(t.State), Running: ours && !stopped && !stuck && t.State == core.TaskClaimed, Stopped: stopped, Stuck: stuck, Session: rec.Session}
+				if w, ok := d.queuedTask(waiting, p, t.ID); ok && !stopped && !stuck {
+					task.Queued, task.Running = &w, false
+				}
 				if _, err := os.Stat(d.taskLog(short, t.ID)); err == nil {
 					task.Log = d.taskLog(short, t.ID)
 				}
@@ -570,6 +576,9 @@ func printStatus(w io.Writer, st statusJSON, asJSON bool) error {
 			}
 			if t.Stuck {
 				run = "stuck"
+			}
+			if t.Queued != nil {
+				run = "queued, " + t.Queued.text()
 			}
 			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", t.Task, t.State, run, t.Log)
 		}

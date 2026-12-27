@@ -91,7 +91,12 @@ func (d runDir) locked(short, task string, f func() error) error {
 	if err := os.MkdirAll(d.plan(short), 0o755); err != nil {
 		return err
 	}
-	path := d.taskFile(short, task, ".lock")
+	return lockedFile(d.taskFile(short, task, ".lock"), "the files of "+crewName(short, task), f)
+}
+
+// lockedFile runs f while no other process holds the lock file path. what is
+// what the lock is for, for the error.
+func lockedFile(path, what string, f func() error) error {
 	for deadline := time.Now().Add(crewLockWait); ; time.Sleep(10 * time.Millisecond) {
 		l, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
@@ -103,7 +108,7 @@ func (d runDir) locked(short, task string, f func() error) error {
 		}
 		// Windows reports a file that is being removed as no permission.
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the files of %s are in use: %w", crewName(short, task), err)
+			return fmt.Errorf("%s: another process has it in use: %w", what, err)
 		}
 	}
 	defer func() { _ = os.Remove(path) }()

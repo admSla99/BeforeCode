@@ -30,13 +30,14 @@ const (
 type Reading struct {
 	// Began is when the window began: a Crewmate that started later is not
 	// in the Reading.
-	Began time.Time
+	Began time.Time `json:"began"`
 	// Idle is how many logical processors had nothing to do, on average.
-	Idle float64
+	Idle float64 `json:"idle"`
 	// Processors is how many logical processors there are.
-	Processors int
+	Processors int `json:"processors"`
 	// Available and Installed are the memory in bytes.
-	Available, Installed uint64
+	Available uint64 `json:"available"`
+	Installed uint64 `json:"installed"`
 }
 
 // Read watches the computer for about one second. A reading that fails, or

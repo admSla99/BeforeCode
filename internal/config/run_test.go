@@ -7,7 +7,8 @@ import (
 	"github.com/admSla99/BeforeCode/internal/config"
 )
 
-// Issue #223: run.parallel is positive, defaults to two, and needs config version 11.
+// bfc-8dfc AC-3: run.parallel limits nothing any more, but a config with it stays
+// valid; it is positive and needs config version 11.
 func TestRunParallel(t *testing.T) {
 	t.Parallel()
 	tail := "\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
@@ -16,7 +17,7 @@ func TestRunParallel(t *testing.T) {
 		want    int
 		problem string
 	}{
-		{"version: 9" + tail, 2, ""},
+		{"version: 9" + tail, 0, ""},
 		{"version: 11" + tail + "run:\n  parallel: 1\n", 1, ""},
 		{"version: 11" + tail + "run:\n  parallel: 3\n", 3, ""},
 		{"version: 9" + tail + "run:\n  parallel: 2\n", 0, "needs version 11"},
@@ -30,11 +31,11 @@ func TestRunParallel(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || got.Parallel() != c.want {
+		if err != nil || got.RunParallel != c.want {
 			t.Fatalf("Parse: %+v, %v, want %d", got, err, c.want)
 		}
 		round, err := config.Parse(config.Render(got))
-		if err != nil || round.Parallel() != c.want {
+		if err != nil || round.RunParallel != c.want {
 			t.Fatalf("round trip: %+v, %v", round, err)
 		}
 	}

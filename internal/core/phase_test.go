@@ -122,6 +122,16 @@ func crewmateAtLimit(task string) phaseEdit {
 	}
 }
 
+// crewmateQueued is a Task whose Crewmate waits for room.
+func crewmateQueued(task string) phaseEdit {
+	return func(in *PhaseInput) {
+		if in.Runner.Waiting == nil {
+			in.Runner.Waiting = map[string]CrewWait{}
+		}
+		in.Runner.Waiting[task] = CrewWait{Reason: WaitsRoom, Since: phaseAt}
+	}
+}
+
 // independent makes T-2 a Task that does not wait for T-1.
 func independent(in *PhaseInput) {
 	in.Plan = []byte("## Tasks\n\n- T-1: Add the client.\n- T-2: Wire the flag.\n  after: none\n")
@@ -164,6 +174,10 @@ func TestPhaseOf(t *testing.T) {
 		// Plan bfc-nkp3 AC-12: a stopped Crewmate waits for its author.
 		{"stopped: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStopped("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew steer bfc-1234/T-1", []string{"T-1 was stopped by the developer"}, "interrupted"},
 		{"working: a crewmate is stopped, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStopped("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},
+		// Plan bfc-8dfc AC-4: a Crewmate that is Queued waits for room.
+		{"queued: every crewmate waits for room", phaseWith(phaseBase(open, open), independent, alive, ran(RunnerRunning, ""), crewmateQueued("T-1"), crewmateQueued("T-2")), PhaseQueued, "", []string{"T-1, T-2 wait for room on this computer."}, "progress"},
+		{"queued: a crewmate that goes on waits for room", phaseWith(phaseBase(claimed, open), alive, ran(RunnerRunning, ""), runnerClaims("T-1"), crewmateQueued("T-1")), PhaseQueued, "", []string{"T-1 waits for room"}, "Ben"},
+		{"working: one works, another waits for room", phaseWith(phaseBase(claimed, open), independent, alive, ran(RunnerRunning, ""), runnerClaims("T-1"), crewmateQueued("T-2")), PhaseWorking, "", []string{"In progress: T-1 by Ben with claude-code. T-2 waits for room"}, ""},
 		// Plan bfc-1716 AC-11: one at its cost limit waits for more, not for words.
 		{"stopped: a crewmate at its cost limit", phaseWith(phaseBase(claimed, open), crewmateAtLimit("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew allow bfc-1234/T-1", []string{"T-1 reached its cost limit ($5.02 of $5.00); bfc crew allow"}, "words"},
 		{"stopped: one at its cost limit, one stuck", phaseWith(phaseBase(claimed, claimed), independent, crewmateAtLimit("T-2"), crewmateStuck("T-1")), PhaseStopped, "bfc crew allow bfc-1234/T-2", []string{"T-2 reached its cost limit", "T-1 is stuck", "words to the crewmate"}, ""},

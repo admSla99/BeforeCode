@@ -272,7 +272,7 @@ func crewmatesAt(p statusPlan) string {
 	if p.State != runRunning {
 		return ""
 	}
-	var ids, stopped, stuck, parts []string
+	var ids, stopped, stuck, queued, parts []string
 	for _, t := range p.Tasks {
 		if t.Running {
 			ids = append(ids, t.Task)
@@ -282,6 +282,9 @@ func crewmatesAt(p statusPlan) string {
 		}
 		if t.Stuck {
 			stuck = append(stuck, t.Task)
+		}
+		if t.Queued != nil {
+			queued = append(queued, t.Task)
 		}
 	}
 	switch len(ids) {
@@ -296,6 +299,9 @@ func crewmatesAt(p statusPlan) string {
 	}
 	if len(stuck) > 0 {
 		parts = append(parts, "the one of "+strings.Join(stuck, ", ")+" is stuck")
+	}
+	if len(queued) > 0 {
+		parts = append(parts, strings.Join(queued, ", ")+" "+waitsForRoom)
 	}
 	return strings.Join(parts, ", ")
 }

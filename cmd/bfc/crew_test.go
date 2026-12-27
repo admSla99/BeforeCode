@@ -27,7 +27,7 @@ func crewOf(t *testing.T, dir string) []crewmateJSON {
 	if err := json.Unmarshal([]byte(mustBfc(t, dir, "crew", "status", "--json")), &got); err != nil {
 		t.Fatal(err)
 	}
-	return got.Crewmates
+	return append(got.Crewmates, got.Queued.Crewmates...)
 }
 
 func oneCrewmate(t *testing.T, dir string) crewmateJSON {

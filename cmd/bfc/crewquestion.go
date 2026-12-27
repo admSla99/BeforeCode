@@ -118,6 +118,7 @@ type questionJSON struct {
 	Plan         *string         `json:"plan"`
 	State        string          `json:"state"`
 	StoppedBy    *string         `json:"stopped_by"` // developer, firstmate or limit
+	Wait         *crewWait       `json:"wait,omitempty"`
 	Model        *string         `json:"model"`
 	Start        time.Time       `json:"start"`
 	Closed       *time.Time      `json:"closed"`
@@ -153,6 +154,9 @@ func (d runDir) questionState(id string, rec taskRecord, now time.Time) (state s
 	if isFile(d.answeredMark(questionDir, id)) {
 		return crewAnswered, st
 	}
+	if _, waits := d.waiting()[id]; waits {
+		return crewQueued, st
+	}
 	if _, alive, _ := d.questionRun(id).readLock(staleAfter); alive {
 		return crewWorking, st
 	}
@@ -178,6 +182,9 @@ func (d runDir) questionOf(id string, now time.Time, limit float64) (q questionJ
 	state, st := d.questionState(id, rec, now)
 	if q.State = state; state == crewStopped {
 		q.StoppedBy = &st.By
+	}
+	if wait, ok := d.waiting()[id]; ok && state == crewQueued {
+		q.Wait = &wait
 	}
 	if rec.Question.Closed != nil {
 		q.Closed = crewTime(*rec.Question.Closed)
@@ -240,7 +247,7 @@ func gatherQuestions(ctx context.Context, s *store.Store, now time.Time, closed 
 
 // target is the Crewmate for the commands that say something to it.
 func (q questionJSON) target() crewmateJSON {
-	return crewmateJSON{ID: q.ID, ShortID: questionDir, Task: q.ID, Text: q.Goal, State: q.State, StoppedBy: q.StoppedBy, Cost: q.Cost}
+	return crewmateJSON{ID: q.ID, ShortID: questionDir, Task: q.ID, Text: q.Goal, State: q.State, StoppedBy: q.StoppedBy, Wait: q.Wait, Cost: q.Cost}
 }
 
 func printQuestions(w io.Writer, all []questionJSON) error {
@@ -253,6 +260,8 @@ func printQuestions(w io.Writer, all []questionJSON) error {
 		switch {
 		case q.State == crewClosed:
 			note = "bfc crew show " + q.ID + " has its reports"
+		case q.Wait != nil:
+			note = q.Wait.text() + " since " + formatTime(q.Wait.Since)
 		case q.Quiet:
 			note = "quiet since " + formatTime(q.LastActivity)
 		case q.StoppedBy != nil:
@@ -464,6 +473,9 @@ func printQuestion(w io.Writer, q questionShowJSON) error {
 	if q.StoppedBy != nil {
 		state += " by " + senderName(*q.StoppedBy)
 	}
+	if q.Wait != nil {
+		state += ", " + q.Wait.text()
+	}
 	fmt.Fprintf(&b, "State:     %s\n", state)
 	if q.Plan != nil {
 		fmt.Fprintf(&b, "Plan:      %s\n", *q.Plan)
@@ -547,6 +559,8 @@ func closeQuestion(ctx context.Context, s *store.Store, d runDir, id string, sti
 			return nil
 		case q.State == crewWorking:
 			return fmt.Errorf("%s works; bfc crew stop %s ends its turn first", id, id)
+		case q.State == crewQueued:
+			return fmt.Errorf("%s %s; bfc crew stop %s takes it out of the line first", id, q.Wait.text(), id)
 		case q.State == crewClosed:
 			return nil
 		}

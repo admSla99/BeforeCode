@@ -286,8 +286,15 @@ func checkConfig(_ context.Context, e *env) Result {
 	if e.cfg.SyncEnabled {
 		e.remote = e.cfg.Remote
 	}
+	var idle []string
 	if e.cfg.GateModel != "" {
-		return warn("%s is valid, but its gate.model does nothing, because the shell gate asks no model; remove it", config.Path)
+		idle = append(idle, "its gate.model does nothing, because the shell gate asks no model; remove it")
+	}
+	if e.cfg.RunParallel != 0 {
+		idle = append(idle, "its run.parallel does nothing, because crewmates start when the computer has room; remove it")
+	}
+	if len(idle) > 0 {
+		return warn("%s is valid, but %s", config.Path, strings.Join(idle, "; "))
 	}
 	if !e.cfg.SyncEnabled {
 		return pass("%s is valid; local mode", config.Path)

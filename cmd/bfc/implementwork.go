@@ -105,7 +105,7 @@ func (w *implementWork) run() error {
 		awaitsReply, stuck bool
 		err                error
 	}
-	done := make(chan outcome, w.su.parallel)
+	done := make(chan outcome)
 	attempted := map[string]bool{}
 	// asked are the Tasks this run left Blocked: once their Questions are
 	// answered they are claimed again, which attempted would forbid.
@@ -114,6 +114,7 @@ func (w *implementWork) run() error {
 	// bfc firstmate makes them Blocked, beside this process.
 	stuck := map[string]bool{}
 	said := map[string]bool{}
+	inLine := map[string]bool{} // the Tasks that were said to wait for room
 	active := 0
 	// running are the Tasks whose session has not ended. Words may wake one
 	// that was just stopped or gave its Task back; it is taken up only after
@@ -136,6 +137,20 @@ func (w *implementWork) run() error {
 	stopped := map[string]bool{}
 	poll := time.NewTicker(stopPoll)
 	defer poll.Stop()
+	// line are the Crewmates that wait for room on this computer: their Tasks
+	// are not claimed for it yet, so another clone may still take them.
+	var line []string
+	lock, _, err := w.dir.readLock(staleAfter)
+	if err != nil {
+		return err
+	}
+	watch, stopWatching := context.WithCancel(w.ctx)
+	problems := make(chan string)
+	go w.watchRoom(watch, lock.Token, problems)
+	defer func() {
+		stopWatching()
+		_ = w.dir.stayInLine(lock.Token, nil)
+	}()
 	for {
 		w.stateMu.Lock()
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
@@ -206,10 +221,8 @@ func (w *implementWork) run() error {
 			}
 			record(outcome{task: t.ID})
 		}
+		line = nil
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
-			if active >= w.su.parallel {
-				break
-			}
 			if running[t.ID] {
 				continue
 			}
@@ -255,6 +268,27 @@ func (w *implementWork) run() error {
 				w.say("%s is claimed by %s, not by this runner: it runs elsewhere, and its holder releases it with bfc handoff.", t.ID, t.Holder.Email)
 				continue
 			}
+			if ours && w.dir.taskStopRequested(v.ShortID, t.ID) {
+				// It has its Claim, but waits for room: no turn has to end.
+				attempted[t.ID] = true
+				w.releaseStopped(t.ID)
+				w.dir.clearTaskStop(v.ShortID, t.ID)
+				continue
+			}
+			id := crewName(v.ShortID, t.ID)
+			if starts, err := w.dir.askRoom(id, lock.Token); err != nil {
+				errs = append(errs, err)
+				attempted[t.ID] = true
+				continue
+			} else if !starts {
+				line = append(line, id)
+				if !inLine[t.ID] {
+					inLine[t.ID] = true
+					w.say("%s %s.", t.ID, waitsForRoom)
+				}
+				continue
+			}
+			delete(inLine, t.ID)
 			attempted[t.ID] = true
 			record(outcome{task: t.ID})
 			delete(stopped, t.ID)
@@ -297,12 +331,16 @@ func (w *implementWork) run() error {
 				cancelTask(nil)
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				w.dir.endTurn(v.ShortID, t.ID)
+				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)))
 				child.stateMu.Unlock()
 				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck}
 			}(v, t, ours)
 		}
+		if err := w.dir.stayInLine(lock.Token, line); err != nil {
+			errs = append(errs, err)
+		}
 		w.stateMu.Unlock()
-		if active == 0 {
+		if active == 0 && len(line) == 0 {
 			var last outcome
 			if len(ended) > 0 {
 				last = ended[len(ended)-1]
@@ -346,9 +384,19 @@ func (w *implementWork) run() error {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
-				if active < w.su.parallel && slices.ContainsFunc(w.dir.woken(w.su.plan.ShortID), func(task string) bool { return !running[task] }) {
+				if w.ctx.Err() != nil || w.dir.roomFor(line) || slices.ContainsFunc(line, func(id string) bool {
+					_, task, _ := strings.Cut(id, "/")
+					return w.dir.taskStopRequested(w.su.plan.ShortID, task)
+				}) {
 					waiting = false
 				}
+				if slices.ContainsFunc(w.dir.woken(w.su.plan.ShortID), func(task string) bool { return !running[task] }) {
+					waiting = false
+				}
+			case problem := <-problems:
+				w.stateMu.Lock()
+				w.say("%s", unreadRoom(problem))
+				w.stateMu.Unlock()
 			}
 		}
 	}

@@ -115,7 +115,7 @@ func gatherQuestionReports(d runDir, now time.Time, first bool, before, told map
 			told[id] = last
 		}
 		state, st := d.questionState(id, rec, now)
-		if state == crewWorking {
+		if state == crewWorking || state == crewQueued {
 			continue
 		}
 		reps := d.reports(questionDir, id, last)

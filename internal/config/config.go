@@ -56,7 +56,9 @@ const (
 
 // Config is the content of .beforecode/config.yaml.
 type Config struct {
-	// RunParallel limits simultaneous Task sessions; zero uses the default of two.
+	// RunParallel is run.parallel, 0 when not set. It does nothing: Crewmates
+	// start when the computer has room (ADR 0061). bfc doctor says to remove
+	// it; it is kept so that the config stays valid until then.
 	RunParallel int
 	// RequiredApprovals is the Approval policy: how many Approvals by people
 	// other than the plan author a Plan needs. 0 is self-approval (ADR
@@ -510,7 +512,7 @@ done:
 `, c.OnMerge)
 	}
 	if c.RunParallel != 0 {
-		fmt.Fprintf(&b, "\nrun:\n  # Maximum Task sessions at once; Tasks still wait for their after: Tasks.\n  parallel: %d\n", c.Parallel())
+		fmt.Fprintf(&b, "\nrun:\n  # Does nothing; remove it.\n  parallel: %d\n", c.RunParallel)
 	}
 	renderRoles(&b, c.Roles)
 	return b.Bytes()
@@ -523,12 +525,4 @@ func quote(s string) string {
 		panic(err) // a string always marshals
 	}
 	return string(bytes.TrimSuffix(out, []byte("\n")))
-}
-
-// Parallel returns the Task session limit of ADR 0037.
-func (c Config) Parallel() int {
-	if c.RunParallel == 0 {
-		return 2
-	}
-	return c.RunParallel
 }
