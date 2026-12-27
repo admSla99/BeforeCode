@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/room"
 )
 
 // Plan bfc-8dfc T-4: with crewmate.auto_resume on, what waits at the limit of
@@ -367,7 +368,7 @@ func deadTry(t *testing.T, d runDir, id string, others ...string) {
 	}
 }
 
-// AC-12, AC-14: a try whose process died is none. Its Crewmate waits like the
+// AC-11, AC-12, AC-15: a try whose process died is none. Its Crewmate waits like the
 // rest: for the developer, or with auto resume for its turn.
 func TestATryEndsWithItsProcess(t *testing.T) {
 	t.Parallel()
@@ -449,5 +450,35 @@ esac; `+mustTestEnv(t, "FAKECLAUDE_EXEC"))
 		if strings.HasPrefix(s.prompt, "Every Task of the plan") {
 			t.Error("a session for the pull request ran")
 		}
+	}
+}
+
+// AC-12: the same for a Task that tries and waits for room when its plan is
+// closed: no session of it ever ends.
+func TestAClosedPlanEndsTheTry(t *testing.T) {
+	t.Parallel()
+	r := newCrewRun(t)
+	d := runDirIn(t, r.dir)
+	setRoom(t, func() (room.Reading, error) { return roomFor(0) })
+	release := holdRoom(t, d)
+	one, other := r.short+"/T-1", "bfc-aaaa/T-1"
+	if err := d.changeLimit(func(m *limitMark) bool {
+		at := time.Now().UTC().Add(-time.Hour)
+		m.refuse(one, time.Time{}, at)
+		m.add(other, at)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustBfc(t, r.dir, "config", "set", autoOn, "on")
+	r.start()
+	r.eventually("the try that waits for room", func() bool {
+		return d.readLimit().tries(one) && slices.ContainsFunc(d.readRoom().Line, byID(one))
+	})
+	mustBfc(t, r.dir, "close", r.short, "-m", "Not needed.")
+	release()
+	r.wait()
+	if m := d.readLimit(); len(m.Waiting) != 1 || m.Waiting[0].ID != other || isFile(r.argsLog) {
+		t.Errorf("the mark after the plan was closed = %+v", m)
 	}
 }

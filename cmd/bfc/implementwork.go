@@ -160,6 +160,10 @@ func (w *implementWork) run() error {
 	defer func() {
 		stopWatching()
 		_ = w.dir.stayInLine(lock.Token, nil)
+		// However the run ended, the runner lives on, and something else tries.
+		if err := w.dir.endTryOf(w.su.plan.ShortID); err != nil {
+			w.say("%v", err)
+		}
 	}()
 	for {
 		w.stateMu.Lock()
@@ -1513,12 +1517,6 @@ func (w *implementWork) finish() error {
 	if err := w.useLog("pull-request"); err != nil {
 		return err
 	}
-	defer func() {
-		// Also after a push that failed: another one tries then.
-		if err := w.dir.endTry(v.ShortID + "/" + core.StepPullRequest); err != nil {
-			w.say("%v", err)
-		}
-	}()
 	if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
 		return err
 	}

@@ -183,6 +183,14 @@ func (d runDir) endTry(id string) error {
 	return d.leaveLimit(func(e string) bool { return e == id && d.readLimit().tries(id) })
 }
 
+// endTryOf is endTry for whatever of the plan tries.
+func (d runDir) endTryOf(short string) error {
+	if m := d.readLimit(); m.Trying != nil && strings.HasPrefix(m.Trying.ID, short+"/") {
+		return d.endTry(m.Trying.ID)
+	}
+	return nil
+}
+
 // answers looks for the first answer of the work that tries again. That ends the
 // limit: everything else that waited starts too.
 func (w *implementWork) answers(id string) func(agent.Event) {
