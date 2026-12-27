@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as BoxKeyEvent, type MouseEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { errorText, useAction } from "@/lib/action";
-import { canSteer, costWords, crewmateName, crewmateWords, dollars, isQuestion, mayAllow, noWords, speaker, titleOf, unreadWords, wordsIn, type AnyCrewmate, type Sent } from "@/lib/crew";
+import { canSteer, canStop, costWords, crewmateName, crewmateWords, dollars, isQuestion, mayAllow, noWords, speaker, titleOf, unreadWords, wordsIn, type AnyCrewmate, type Sent } from "@/lib/crew";
 import { render } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { entryWords, sessionEntries } from "@/lib/steps";
@@ -33,9 +33,9 @@ const interval = 2000;
  * useSession reads a session until the sheet goes: at once, then every 2
  * seconds what was written since. entries is null until the first answer, and
  * unread are the words that the crewmate has not read. A failure stays until a
- * read works.
+ * read works. One that has not begun has no log, which is no failure.
  */
-function useSession(id: string, read: Props["read"]) {
+function useSession(id: string, begun: boolean, read: Props["read"]) {
   const [entries, setEntries] = useState<CrewEntry[] | null>(null);
   const [unread, setUnread] = useState<CrewWords[]>([]);
   const [error, setError] = useState("");
@@ -55,7 +55,9 @@ function useSession(id: string, read: Props["read"]) {
         setError("");
       } catch (e) {
         if (!open) return;
-        setError(/no session log/.test(errorText(e)) ? "The log of this session is gone." : errorText(e));
+        const gone = /no session log/.test(errorText(e));
+        if (gone && !begun) setEntries((known) => known ?? []);
+        setError(!gone ? errorText(e) : begun ? "The log of this session is gone." : "");
       }
       timer = setTimeout(() => void look(), interval);
     }
@@ -64,7 +66,7 @@ function useSession(id: string, read: Props["read"]) {
       open = false;
       clearTimeout(timer);
     };
-  }, [id, read]);
+  }, [id, begun, read]);
   return { entries, unread, error };
 }
 
@@ -125,7 +127,7 @@ function Words({ from, text, read }: { from: string | undefined; text: string; r
 const Entry = memo(function Entry({ entry }: { entry: CrewEntry }) {
   if (entry.kind === "error") return <ErrorMessage message={entry.text} />;
   if (entry.kind === "words") return <Words from={entry.from} text={entry.text} read />;
-  if (entry.kind !== "tool_use") return <p className={entry.kind === "bfc" ? "text-xs text-muted-foreground" : "whitespace-pre-wrap"}>{entry.text.trim()}</p>;
+  if (entry.kind !== "tool_use") return <p className={entry.kind === "bfc" || entry.kind === "limit" ? "text-xs text-muted-foreground" : "whitespace-pre-wrap"}>{entry.text.trim()}</p>;
   return (
     <details className="text-muted-foreground">
       <summary className="truncate rounded-sm">{entryWords(entry)}</summary>
@@ -207,7 +209,7 @@ function WordsBox({ box, stopped, answered, onSend }: { box: RefObject<HTMLTextA
  * closes it for good (#326). Escape closes the sheet.
  */
 export function CrewSheet({ crewmate, now, read, onSay, onStop, onAllow, readReports, onEnd, openURL, onClose }: Props) {
-  const { entries, unread, error } = useSession(crewmate.id, read);
+  const { entries, unread, error } = useSession(crewmate.id, crewmate.state !== "queued" || crewmate.start !== null, read);
   const [sent, setSent] = useState<Sent[]>([]);
   const shown = useMemo(() => sessionEntries(entries ?? []), [entries]);
   const waiting = useMemo(() => unreadWords(entries ?? [], unread, sent), [entries, unread, sent]);
@@ -262,7 +264,7 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onAllow, readRep
           {cost && crewmate.cost!.spent > 0 && crewmate.stopped_by !== "limit" && <p className="text-xs text-muted-foreground">Cost {cost}</p>}
           {!question && crewmate.last_report && <p className="mt-1.5 line-clamp-3 text-xs">Last report: {crewmate.last_report}</p>}
         </div>
-        {steer && crewmate.state === "working" && (
+        {canStop(crewmate) && (
           <Button
             size="sm"
             disabled={stop.busy}
@@ -275,7 +277,7 @@ export function CrewSheet({ crewmate, now, read, onSay, onStop, onAllow, readRep
             {stop.busy ? "Stopping…" : "Stop"}
           </Button>
         )}
-        {question && !["working", "closed"].includes(question.state) && (
+        {question && !["working", "queued", "closed"].includes(question.state) && (
           <Button
             size="sm"
             disabled={end.busy}

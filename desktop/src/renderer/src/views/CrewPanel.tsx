@@ -1,14 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { atWork, type AnyCrewmate, type CrewPlan, type CrewTask, type Mark, type QuestionLine } from "@/lib/crew";
+import { Button } from "@/components/ui/button";
+import { useAction } from "@/lib/action";
+import { atWork, limitWords, type AnyCrewmate, type CrewPlan, type CrewTask, type Mark, type QuestionLine } from "@/lib/crew";
 import { draw, path, sizes } from "@/lib/crewline";
 import { cn } from "@/lib/utils";
-import type { Crewmate } from "@shared/types";
+import type { CrewLimit, Crewmate } from "@shared/types";
+import { ErrorMessage } from "./ErrorMessage";
 
 interface Props {
   /** The plans that have a crewmate of this clone. */
   plans: CrewPlan[];
   /** The open crewmates for a question. */
   questions: QuestionLine[];
+  /** The limit of the Claude subscription, while work waits at it. */
+  limit: CrewLimit | null;
+  now: Date;
+  /** Starts what waits at the limit. */
+  onResume: () => Promise<void>;
+  /** Turns on or off that it goes on by itself. */
+  onAutoResume: (on: boolean) => Promise<void>;
   /** Whether the panel shows the line, or its head only. */
   open: boolean;
   onFold: (open: boolean) => void;
@@ -52,8 +62,8 @@ function TaskMark({ mark }: { mark: Mark }) {
   );
 }
 
-/** isKept says that a crewmate ended its turn, but not its work: it is stopped or stuck. */
-const isKept = (c: Crewmate | null) => c?.state === "stopped" || c?.state === "stuck";
+/** isKept says that a crewmate ended its turn, but not its work: it is stopped, stuck or Queued. */
+const isKept = (c: Crewmate | null) => c?.state === "stopped" || c?.state === "stuck" || c?.state === "queued";
 
 const moves = (task: CrewTask) => task.mark === "works" || task.mark === "quiet";
 
@@ -120,18 +130,68 @@ function Line({ plan, width, back, onBack, onOpen }: { plan: CrewPlan; width: nu
 }
 
 /**
+ * LimitLine says that work waits at the limit of the Claude subscription (#323),
+ * whether the panel is folded or not: until when, what comes next, Resume and
+ * the switch for auto resume.
+ */
+function LimitLine({ limit, now, onResume, onAutoResume, onDone }: Pick<Props, "now" | "onResume" | "onAutoResume"> & { limit: CrewLimit; onDone: () => void }) {
+  const resume = useAction();
+  const auto = useAction();
+  const [wanted, setWanted] = useState(false);
+  const words = limitWords(limit, now);
+  const busy = resume.busy || auto.busy;
+  return (
+    <div role="group" aria-label="Limit of the Claude subscription" className="border-t px-4 py-2.5 text-xs">
+      <div className="flex items-center gap-4">
+        <p className="min-w-0 flex-1 wrap-anywhere">
+          {words.limit} <span className="text-muted-foreground">{words.next}</span>
+        </p>
+        <label className="flex shrink-0 items-center gap-1.5" title="Goes on by itself after the limit, in every repository">
+          <input
+            type="checkbox"
+            role="switch"
+            className="size-3.5 accent-primary"
+            checked={auto.busy ? wanted : limit.auto_resume}
+            // Not disabled, so that it keeps the focus.
+            onChange={(e) => {
+              if (busy) return;
+              const on = e.target.checked;
+              setWanted(on);
+              void auto.run(() => onAutoResume(on));
+            }}
+          />
+          Auto resume
+        </label>
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            onDone(); // the line goes when the work goes on
+            void resume.run(onResume);
+          }}
+        >
+          {resume.busy ? "Resuming…" : "Resume"}
+        </Button>
+      </div>
+      {[resume, auto].map((x, i) => x.error && <ErrorMessage key={i} message={x.error} className="mt-2" />)}
+    </div>
+  );
+}
+
+/**
  * CrewPanel is above the text box of the First mate while a crewmate works
  * (#322): how many do, and each plan as a line that starts at the First mate
  * and branches along its Tasks, each with at most its last step. When a
  * crewmate ends, a mark goes back along the line to the First mate; the panel
  * waits for the mark of the last one and is gone after it. It also stays while
  * one is stopped, which waits for the developer (#324), or stuck, which waits
- * for the First mate (#325). Under the plans is a line for each question that
+ * for the First mate (#325), or Queued (#323). Under the plans is a line for each question that
  * is open (#326), which has no place on a line of Tasks.
  */
-export function CrewPanel({ plans, questions, open, onFold, onOpen }: Props) {
+export function CrewPanel({ plans, questions, limit, now, onResume, onAutoResume, open, onFold, onOpen }: Props) {
   const [back, setBack] = useState<{ plan: string; task: string }[]>([]);
   const before = useRef(new Set<string>());
+  const head = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const all = plans.flatMap((p) => p.tasks.map((t) => ({ plan: p.short_id, task: t.id, on: t.crewmate?.state === "working", kept: isKept(t.crewmate) })));
     const key = (x: { plan: string; task: string }) => `${x.plan}/${x.task}`;
@@ -144,10 +204,10 @@ export function CrewPanel({ plans, questions, open, onFold, onOpen }: Props) {
     if (!open) setBack([]);
   }, [open]);
 
-  const shown = plans.filter((p) => p.working > 0 || p.stopped > 0 || p.stuck > 0 || back.some((x) => x.plan === p.short_id));
-  if (!shown.length && !questions.length) return null;
+  const shown = plans.filter((p) => p.working > 0 || p.stopped > 0 || p.stuck > 0 || p.queued > 0 || back.some((x) => x.plan === p.short_id));
+  if (!shown.length && !questions.length && !limit) return null;
   const asked = (state: string) => questions.filter((q) => q.question.state === state).length;
-  const count = (of: "working" | "stopped" | "stuck") => shown.reduce((n, p) => n + p[of], asked(of));
+  const count = (of: "working" | "stopped" | "stuck" | "queued") => shown.reduce((n, p) => n + p[of], asked(of));
   const busy = shown.flatMap((p) => p.tasks.filter((t) => moves(t) || isKept(t.crewmate)));
   const quiet = [...busy, ...questions].filter((t) => t.mark === "quiet").length;
   const about = open ? [...shown.map((p) => p.title), ...(questions.length ? [questions.length === 1 ? "1 question" : `${questions.length} questions`] : [])] : [...(quiet ? [`${quiet} quiet`] : []), ...busy.map((t) => t.title), ...questions.map((q) => q.question.goal)];
@@ -156,14 +216,15 @@ export function CrewPanel({ plans, questions, open, onFold, onOpen }: Props) {
     <section aria-label="Crewmates" className="flex-none overflow-y-hidden [scrollbar-gutter:stable]">
       <div className="mx-auto max-w-2xl px-7 pt-2">
         <div className="rounded-2xl border bg-card">
-          <button type="button" className="flex h-9 w-full items-center gap-2.5 rounded-2xl px-4 text-left -outline-offset-2" aria-expanded={open} onClick={() => onFold(!open)}>
-            <span className="shrink-0 font-medium">{atWork(count("working"), count("stopped"), count("stuck"), asked("answered"), asked("interrupted"))}</span>{" "}
+          <button ref={head} type="button" className="flex h-9 w-full items-center gap-2.5 rounded-2xl px-4 text-left -outline-offset-2" aria-expanded={open} onClick={() => onFold(!open)}>
+            <span className="shrink-0 font-medium">{atWork(count("working"), count("stopped"), count("stuck"), asked("answered"), asked("interrupted"), count("queued"))}</span>{" "}
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{about.join(", ")}</span>
             <svg className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M2 8l4-4 4 4" />
             </svg>
           </button>
-          {open && <Lines plans={shown} questions={questions} back={back} onBack={(plan, task) => setBack((list) => list.filter((x) => x.plan !== plan || x.task !== task))} onOpen={onOpen} />}
+          {open && (shown.length > 0 || questions.length > 0) && <Lines plans={shown} questions={questions} back={back} onBack={(plan, task) => setBack((list) => list.filter((x) => x.plan !== plan || x.task !== task))} onOpen={onOpen} />}
+          {limit && <LimitLine limit={limit} now={now} onResume={onResume} onAutoResume={onAutoResume} onDone={() => head.current?.focus()} />}
         </div>
       </div>
     </section>

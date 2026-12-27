@@ -582,3 +582,99 @@ describe("a question", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+// Plan bfc-8dfc AC-15 (#323): what is Queued, and the limit of the subscription.
+describe("queued crewmates", () => {
+  const clock = (at: string) => new Date(at).toLocaleTimeString(undefined, { timeStyle: "short" });
+  const soon = () => new Date(Date.now() + 60_000).toISOString();
+  const queued = (n: number, reason: string, over: object = {}) => crewmate(n, { state: "queued", stopped_by: null, wait: { reason, since: minutesAgo(5) }, last_activity: null, ...over });
+  const limit = (over: object = {}) => ({ since: minutesAgo(5), reset: null, waiting: ["bfc-aaaa/T-2", "bfc-aaaa/T-3"], auto_resume: false, next: null, ...over });
+  const say = (over: object) => emit("crew", { repository: "C:/work/shop", crewmates: [], questions: [], ...over });
+  const line = () => within(panel()!).queryByRole("group", { name: "Limit of the Claude subscription" });
+  const decide = () => screen.getByRole("region", { name: "For you to decide", hidden: true });
+  const cards = () => within(decide()).queryAllByRole("group", { name: "Limit of the Claude subscription" });
+  const auto = () => within(line()!).getByRole("switch", { name: "Auto resume" }) as HTMLInputElement;
+
+  it("shows one that waits for room, which needs nothing of the developer", async () => {
+    await showApp();
+    await say({ crewmates: [crewmate(2)], queued: { crewmates: [queued(3, "room", { start: null })], questions: [] }, limit: null });
+    expect(fold().textContent).toContain("1 crewmate at work, 1 queued");
+    expect(nodes()[2]).toBe("T-3: Write the guide. Queued for room");
+    expect([line(), cards().length]).toEqual([null, 0]);
+    calls.CrewLog.mockRejectedValue(new Error("this clone has no session log of bfc-aaaa/T-3"));
+    await click(node(/Write the guide/));
+    await settle();
+    expect(sheet()!.textContent).toContain("Queued. It waits for room on this computer and starts by itself.");
+    expect(session().textContent).toBe("Nothing said yet.");
+    expect(within(sheet()!).queryByRole("alert")).toBeNull();
+    expect(within(sheet()!).queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("is one card for all that wait at the limit, and one line with the crewmates also when they are folded", async () => {
+    await showApp();
+    const reset = soon();
+    await say({ queued: { crewmates: [queued(2, "limit"), queued(3, "limit")], questions: [] }, limit: limit({ reset }) });
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0].textContent).toContain(`resets at ${clock(reset)}`);
+    expect(cards()[0].textContent).toContain("bfc-aaaa/T-2, bfc-aaaa/T-3 wait with all work kept.");
+    expect(screen.getByRole("button", { name: /^First mate/ }).textContent).toContain("1");
+    expect(line()!.textContent).toContain(`resets at ${clock(reset)}`);
+    expect(line()!.textContent).toContain("2 wait until you resume.");
+    await click(fold());
+    expect(line()).not.toBeNull();
+    // With auto resume nothing waits for the developer.
+    await say({ queued: { crewmates: [queued(2, "limit")], questions: [] }, limit: limit({ auto_resume: true, next: reset }) });
+    expect(cards()).toHaveLength(0);
+    expect(auto().checked).toBe(true);
+    expect(line()!.textContent).toContain(`Tries again at ${clock(reset)}.`);
+    await say({ crewmates: [crewmate(2)], queued: { crewmates: [], questions: [] }, limit: null });
+    expect(line()).toBeNull();
+  });
+
+  it("resumes from the line and from the card, and keeps the focus", async () => {
+    calls.ResumeCrew.mockImplementation(() => say({ crewmates: [crewmate(2)], limit: null }));
+    await showApp();
+    for (const resume of [() => within(line()!).getByRole("button", { name: "Resume" }), () => within(cards()[0]).getByRole("button", { name: "Resume" })]) {
+      await say({ queued: { crewmates: [queued(2, "limit")], questions: [] }, limit: limit() });
+      resume().focus();
+      await click(resume());
+      await settle();
+      expect([line(), cards().length]).toEqual([null, 0]);
+      expect(document.activeElement).not.toBe(document.body);
+    }
+    expect(calls.ResumeCrew.mock.calls).toEqual([["C:/work/shop"], ["C:/work/shop"]]);
+  });
+
+  it("says why the resume failed", async () => {
+    calls.ResumeCrew.mockRejectedValue(new Error("bfc-aaaa did not start and waits as before"));
+    await showApp();
+    await say({ queued: { crewmates: [queued(2, "limit")], questions: [] }, limit: limit() });
+    await click(within(line()!).getByRole("button", { name: "Resume" }));
+    expect(within(line()!).getByRole("alert").textContent).toContain("waits as before");
+  });
+
+  it("switches auto resume, and shows what bfc says when that failed", async () => {
+    await showApp();
+    await say({ limit: limit({ waiting: ["bfc-aaaa/change-review"] }) }); // a step, without a crewmate
+    let end = (_?: Error) => {};
+    calls.SetAutoResume.mockImplementation(() => new Promise<void>((resolve, reject) => (end = (e) => (e ? reject(e) : resolve()))));
+    await click(auto());
+    expect(calls.SetAutoResume).toHaveBeenLastCalledWith("C:/work/shop", true);
+    expect(auto().checked).toBe(true); // at once
+    await act(async () => end(new Error("the config is locked")));
+    expect(auto().checked).toBe(false);
+    expect(within(line()!).getByRole("alert").textContent).toContain("locked");
+    await say({ limit: limit({ auto_resume: true }) });
+    await click(auto());
+    expect(calls.SetAutoResume).toHaveBeenLastCalledWith("C:/work/shop", false);
+    await act(async () => end());
+  });
+
+  it("shows nothing of it with an older bfc", async () => {
+    await showApp();
+    await crew(crewmate(2));
+    expect(fold().textContent).toContain("1 crewmate at work");
+    expect([line(), cards().length]).toEqual([null, 0]);
+    expect(screen.queryByText(/queued|limit/i)).toBeNull();
+  });
+});

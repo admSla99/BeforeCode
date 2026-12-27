@@ -45,6 +45,10 @@ export interface Calls {
   AllowCrewmate(dir: string, id: string, dollars: number): Promise<void>;
   /** Closes a crewmate for a question: its worktree goes, its reports stay. */
   CloseCrewmate(dir: string, id: string): Promise<void>;
+  /** Starts everything in the clone that waits at the limit of the Claude subscription (#323). */
+  ResumeCrew(dir: string): Promise<void>;
+  /** Turns auto resume on or off for the developer, in every repository. */
+  SetAutoResume(dir: string, on: boolean): Promise<void>;
   Comment(dir: string, id: string, ref: string, body: string): Promise<Message>;
   Ask(dir: string, id: string, to: string[], ref: string, body: string): Promise<Message>;
   Reply(dir: string, messageID: string, to: string[], body: string): Promise<Message>;
@@ -93,6 +97,8 @@ export const calls: Record<CallName, readonly ArgKind[]> = {
   CrewReports: ["string", "string"],
   AllowCrewmate: ["string", "string", "dollars"],
   CloseCrewmate: ["string", "string"],
+  ResumeCrew: ["string"],
+  SetAutoResume: ["string", "boolean"],
   Comment: ["string", "string", "string", "string"],
   Ask: ["string", "string", "strings", "string", "string"],
   Reply: ["string", "string", "strings", "string"],

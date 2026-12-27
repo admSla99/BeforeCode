@@ -1,7 +1,7 @@
 // The conversation with the First mate (#330): the finished turns of bfc
 // firstmate log, the messages that run or wait in the app, and the cards for
 // what the developer decides there.
-import type { FirstmateTurn, InboxData, InboxQuestion } from "@shared/types";
+import type { CrewLimit, FirstmateTurn, InboxData, InboxQuestion } from "@shared/types";
 import type { Exchange } from "./firstmate";
 
 /** Item is a message of the developer with what came of it, or a wake, which has no message. */
@@ -60,8 +60,13 @@ export function conversation(turns: FirstmateTurn[], exchanges: Exchange[]): Ite
 /** oldestFirst is the order of the Questions. */
 export const oldestFirst = (a: InboxQuestion, b: InboxQuestion) => (a.at || a.id).localeCompare(b.at || b.id);
 
-/** cardsOf is what the developer decides in the conversation, the oldest Question first. */
-export function cardsOf(inbox: InboxData | null) {
+/**
+ * cardsOf is what the developer decides in the conversation, the oldest
+ * Question first. The limit of the subscription is one card, however many
+ * crewmates wait at it, and none when auto resume goes on by itself (#323).
+ */
+export function cardsOf(inbox: InboxData | null, crewLimit: CrewLimit | null = null) {
+  const limit = crewLimit?.auto_resume ? null : crewLimit;
   const { questions = [], merges = [], findings = [] } = inbox ?? {};
-  return { questions: questions.toSorted(oldestFirst), merges, findings, count: questions.length + merges.length + findings.length };
+  return { questions: questions.toSorted(oldestFirst), merges, findings, limit, count: questions.length + merges.length + findings.length + (limit ? 1 : 0) };
 }

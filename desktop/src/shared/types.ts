@@ -242,6 +242,8 @@ export interface WorkTask {
   agent: string;
   since: string | null;
   waits_for: string[];
+  /** Why its crewmate in this clone is Queued (#323); undefined when none is. */
+  queued?: CrewWait;
 }
 
 /** WorkStep is the Change review or the pull request after the last Task. */
@@ -261,6 +263,29 @@ export interface Crew {
   finished?: { short_id: string; at: string }[];
   /** The open crewmates for a question (#326), oldest first; undefined with a bfc that has none. */
   questions?: CrewQuestion[];
+  /** Those of both kinds that are Queued (#323), which are in no other list; undefined with a bfc that starts all at once. */
+  queued?: { crewmates: Crewmate[]; questions: CrewQuestion[] };
+  /** What waits at the limit of the Claude subscription, null when nothing does. */
+  limit?: CrewLimit | null;
+}
+
+/** CrewWait says why a crewmate is Queued: reason is "room" on this computer, or "limit" of the subscription with its reset when that is known. */
+export interface CrewWait {
+  reason: string;
+  since: string;
+  reset?: string | null;
+}
+
+/** CrewLimit is the limit of the Claude subscription, at which work of this clone waits. */
+export interface CrewLimit {
+  since: string;
+  /** When it resets, null when Claude Code did not say. */
+  reset: string | null;
+  /** The IDs of the crewmates that wait, and <Short ID>/<step> for a step after the last Task. */
+  waiting: string[];
+  /** Whether all of it goes on by itself; next is when one tries again, null while one does. */
+  auto_resume: boolean;
+  next: string | null;
 }
 
 /** CrewCost is what a crewmate cost, in dollars, over all its sessions. */
@@ -280,16 +305,18 @@ export interface CrewQuestion {
   goal: string;
   /** The words with which the developer asked. */
   words: string;
-  /** "working", "stopped", "stuck", "interrupted", "answered" or "closed". */
+  /** "queued", "working", "stopped", "stuck", "interrupted", "answered" or "closed". */
   state: string;
-  /** Who stopped it, "developer", "firstmate" or "limit", else null. */
+  /** Who stopped it, "developer", "firstmate", "limit" of its cost or "spend", when the account may spend no more, else null. */
   stopped_by: string | null;
+  /** Why it is Queued. */
+  wait?: CrewWait;
   model: string | null;
   start: string | null;
   last_activity: string | null;
   quiet: boolean;
   last_report: string | null;
-  /** Its newest report: "answer", "stuck" or "limit". */
+  /** Its newest report: "answer", "stuck", "limit" or "spend". */
   report: { id: string; kind: string } | null;
   cost: CrewCost;
   last_entry: CrewEntry | null;
@@ -312,10 +339,12 @@ export interface Crewmate {
   title: string;
   task: string;
   text: string;
-  /** "working", "stopped", "stuck", "interrupted", "paused", "blocked" or "completed". */
+  /** "queued", "working", "stopped", "stuck", "interrupted", "paused", "blocked" or "completed". */
   state: string;
-  /** Who stopped it, "developer", "firstmate" or, at its cost limit, "limit", else null; undefined with a bfc that cannot steer and stop one. */
+  /** Who stopped it, "developer", "firstmate", at its cost limit "limit" or, when the account may spend no more, "spend", else null; undefined with a bfc that cannot steer and stop one. */
   stopped_by?: string | null;
+  /** Why it is Queued. */
+  wait?: CrewWait;
   model: string | null;
   start: string | null;
   end: string | null;
@@ -323,7 +352,7 @@ export interface Crewmate {
   /** It works and said nothing for 20 minutes. */
   quiet: boolean;
   last_report: string | null;
-  /** Its newest report (#325): "done", "stuck", "decision" or "limit"; null or undefined without one. */
+  /** Its newest report (#325): "done", "stuck", "decision", "limit" or "spend"; null or undefined without one. */
   report?: { id: string; kind: string } | null;
   /** What it cost; undefined with a bfc that has no limit. */
   cost?: CrewCost;

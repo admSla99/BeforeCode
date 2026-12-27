@@ -1,4 +1,4 @@
-import type { Person, WorkPlan, WorkStep, WorkTask } from "@shared/types";
+import type { CrewWait, Person, WorkPlan, WorkStep, WorkTask } from "@shared/types";
 
 // The words for what goes on with a plan, its Tasks and the steps after them.
 // bfc decides the Plan phase; nothing here works it out again.
@@ -31,9 +31,12 @@ export function duration(since: string, now: Date): string {
   return `${Math.floor(min / (24 * 60))} days`;
 }
 
+/** queuedWords is why a crewmate is Queued, short enough for the line of the Tasks. */
+export const queuedWords = (wait: CrewWait | undefined): string => (wait?.reason === "limit" ? "Queued at the limit" : "Queued for room");
+
 /** taskWords says who holds the Task and for how long, or what it waits for. */
 export function taskWords(task: WorkTask, viewer: Person, now: Date): string {
-  const words = [{ claimed: "Working", paused: "Paused", completed: "Completed", open: "Open" }[task.state] ?? task.state];
+  const words = [task.queued ? queuedWords(task.queued) : ({ claimed: "Working", paused: "Paused", completed: "Completed", open: "Open" }[task.state] ?? task.state)];
   if (task.holder) words.push(nameOf(task.holder, viewer) + (task.agent ? ` (${task.agent})` : ""));
   if (task.since) words.push(duration(task.since, now));
   if (task.waits_for?.length) words.push(`Waits for ${task.waits_for.join(", ")}`);

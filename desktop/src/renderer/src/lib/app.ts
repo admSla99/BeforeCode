@@ -1,7 +1,7 @@
 // The state of the window and what changes it. The view (App.tsx) only shows
 // it; the calls and events of the main process come in as a Backend.
 import type { Bridge, Calls } from "@shared/api";
-import type { BfcStatus, Crewmate, CrewQuestion, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
+import type { BfcStatus, CrewLimit, Crewmate, CrewQuestion, FirstmateTurn, InboxData, Plan, PlanDetail, SyncResult, Work } from "@shared/types";
 import type { UpdateBridge, UpdateState } from "@shared/update";
 import { errorText } from "./action";
 import { applyTurn, type Turn } from "./claude";
@@ -30,10 +30,12 @@ export interface State {
   now: Date;
   work: Work | null;
   workError: string;
-  /** The crewmates of the clone, none with a bfc that does not know them. */
+  /** The crewmates of the clone, those that are Queued last; none with a bfc that does not know them. */
   crew: Crewmate[];
-  /** Its crewmates for a question. */
+  /** Its crewmates for a question, in the same way. */
   questions: CrewQuestion[];
+  /** The limit of the Claude subscription, while work of the clone waits at it. */
+  limit: CrewLimit | null;
   /** The crewmate whose session is open, as last heard of. */
   crewmate: Crewmate | CrewQuestion | null;
   /** Where an update of the app is. */
@@ -81,6 +83,7 @@ export class AppStore {
       workError: "",
       crew: [],
       questions: [],
+      limit: null,
       crewmate: null,
       update: null,
     };
@@ -107,10 +110,12 @@ export class AppStore {
         if (r.changed) void this.reload();
       }),
       this.on("work", (w) => this.showWork(w)),
-      this.on("crew", ({ repository, crewmates, questions = [] }) => {
+      this.on("crew", ({ repository, crewmates, questions = [], queued, limit = null }) => {
         if (repository !== this.state.repository) return;
         const { crewmate } = this.state;
-        this.set({ crew: crewmates, questions, crewmate: crewmate && ([...crewmates, ...questions].find((c) => c.id === crewmate.id) ?? crewmate) });
+        const crew = [...crewmates, ...(queued?.crewmates ?? [])];
+        const asked = [...questions, ...(queued?.questions ?? [])];
+        this.set({ crew, questions: asked, limit, crewmate: crewmate && ([...crew, ...asked].find((c) => c.id === crewmate.id) ?? crewmate) });
       }),
       this.on("turn", (e) => {
         if (e.plan !== this.state.current?.short_id) return;
@@ -229,6 +234,7 @@ export class AppStore {
       workError: "",
       crew: [],
       questions: [],
+      limit: null,
       crewmate: null,
       exchanges: [],
       conversation: [],
@@ -368,6 +374,9 @@ export class AppStore {
   readonly allowCrewmate = (id: string, dollars: number) => this.service.AllowCrewmate(this.state.repository, id, dollars);
   /** endCrewmate closes a crewmate for a question, and its session with it. */
   readonly endCrewmate = (id: string) => this.service.CloseCrewmate(this.state.repository, id);
+  /** resumeCrew starts all that waits at the limit of the subscription. */
+  readonly resumeCrew = () => this.service.ResumeCrew(this.state.repository);
+  readonly setAutoResume = (on: boolean) => this.service.SetAutoResume(this.state.repository, on);
 
   readonly openPullRequest = async (number: number) => {
     const repository = await this.service.RepositoryURL(this.state.repository);

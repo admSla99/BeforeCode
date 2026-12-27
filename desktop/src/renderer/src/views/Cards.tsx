@@ -2,8 +2,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/lib/action";
+import { limitWords } from "@/lib/crew";
 import { cn } from "@/lib/utils";
-import type { InboxFinding, InboxMerge, InboxQuestion } from "@shared/types";
+import type { CrewLimit, InboxFinding, InboxMerge, InboxQuestion } from "@shared/types";
 import { ErrorMessage } from "./ErrorMessage";
 
 type Open = (id: string) => void;
@@ -104,6 +105,28 @@ export function MergeCard({ merge, onOpen, onPullRequest }: { merge: InboxMerge;
         </div>
         <Button variant="default" disabled={busy} onClick={() => void run(() => onPullRequest(merge.pr))}>
           Open on GitHub
+        </Button>
+      </div>
+      {error && <ErrorMessage message={error} className="text-xs" />}
+    </Card>
+  );
+}
+
+/** LimitCard is all the work of the clone that waits at the limit of the Claude subscription, until the developer resumes it (#323). */
+export function LimitCard({ limit, now, onResume }: { limit: CrewLimit; now: Date; onResume: () => Promise<void> }) {
+  const { busy, error, run } = useAction();
+  return (
+    <Card label="Limit of the Claude subscription" className={waits}>
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1 wrap-anywhere">
+          <p className="text-base">{limitWords(limit, now).limit}</p>
+          <p className="text-xs text-muted-foreground">
+            {limit.waiting.slice(0, 3).join(", ")}
+            {limit.waiting.length > 3 && ` and ${limit.waiting.length - 3} more`} {limit.waiting.length === 1 ? "waits" : "wait"} with all work kept.
+          </p>
+        </div>
+        <Button variant="default" disabled={busy} onClick={() => void run(onResume)}>
+          {busy ? "Resuming…" : "Resume"}
         </Button>
       </div>
       {error && <ErrorMessage message={error} className="text-xs" />}

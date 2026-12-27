@@ -40,6 +40,7 @@ it.each([
   ["AllowCrewmate", ["repo", "bfc-1aaa/T-1", 0]],
   ["AllowCrewmate", ["repo", "bfc-1aaa/T-1", Infinity]],
   ["CrewLog", ["repo", "bfc-1aaa/T-1", 0.5]],
+  ["SetAutoResume", ["repo", "on"]],
   ["Plan", ["repo"]],
   ["Plan", ["repo", 1]],
   ["Plan", ["repo", "x", "y"]],

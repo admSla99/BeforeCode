@@ -46,7 +46,7 @@ it("shows work, plans and turns without their lists", () => {
   render(PlanView, { plan: decode.planDetail({ short_id: "bfc-1aaa" }), work: work.plans[0], onBack: nothing, openURL: nothing });
   expect(screen.getByText("In progress.")).toBeTruthy();
   expect(screen.queryByRole("list", { name: "Tasks" })).toBeNull();
-  render(Talk, { items: conversation(decode.firstmateLog([{ message: "hi" }]), []), cards: cardsOf(null), plans: true, onOpen: nothing, onAnswer: ok, onSkip: ok, onPullRequest: ok });
+  render(Talk, { items: conversation(decode.firstmateLog([{ message: "hi" }]), []), cards: cardsOf(null), plans: true, onOpen: nothing, onAnswer: ok, onSkip: ok, onPullRequest: ok, onResume: ok, now: new Date() });
   expect(screen.getByText("hi")).toBeTruthy();
   expect(screen.queryByRole("list", { name: "What it did" })).toBeNull();
 });

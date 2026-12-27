@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { oldestFirst, type cardsOf, type Item } from "@/lib/conversation";
 import type { InboxQuestion } from "@shared/types";
-import { FindingCard, MergeCard, QuestionCard } from "./Cards";
+import { FindingCard, LimitCard, MergeCard, QuestionCard } from "./Cards";
 import { ErrorMessage } from "./ErrorMessage";
 import { Start } from "./Start";
 
@@ -17,6 +17,9 @@ interface Props {
   onAnswer: (id: string, body: string) => Promise<void>;
   onSkip: (id: string) => Promise<void>;
   onPullRequest: (number: number) => Promise<void>;
+  /** Starts what waits at the limit of the subscription. */
+  onResume: () => Promise<void>;
+  now: Date;
   /** Called when the last card that had the focus is decided. */
   onDone?: () => void;
 }
@@ -78,7 +81,7 @@ const Turn = memo(function Turn({ item }: { item: Item }) {
  * its end and stays there while the developer reads there; elsewhere nothing
  * moves what they read.
  */
-export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip, onPullRequest, onDone = () => {} }: Props) {
+export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip, onPullRequest, onResume, now, onDone = () => {} }: Props) {
   const [turns, setTurns] = useState(drawnTurns);
   const [allQuestions, setAllQuestions] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -188,6 +191,17 @@ export function Talk({ items, cards, plans, error = "", onOpen, onAnswer, onSkip
         </div>
         <div ref={waiting} tabIndex={-1} aria-label="For you to decide" role="region" className="flex flex-col gap-3 rounded-2xl empty:hidden">
           {asked}
+          {cards.limit && (
+            <LimitCard
+              limit={cards.limit}
+              now={now}
+              onResume={async () => {
+                await onResume();
+                moveFocus.current = true;
+                release(""); // draws it again without the card
+              }}
+            />
+          )}
           {cards.merges.map((m) => (
             <MergeCard key={`${m.short_id} ${m.pr}`} merge={m} onOpen={onOpen} onPullRequest={onPullRequest} />
           ))}

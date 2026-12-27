@@ -9,12 +9,17 @@ const olderBfc = /^unknown (flag: --json|command "crew)/;
 /** The states of a crewmate whose report is for the First mate now: it waits, or its Task was given back. */
 const waits = new Set(["stuck", "paused", "blocked"]);
 
-/** atWork says whether a report can come: a crewmate works or is stuck, or the runner is at the steps after the last Task of a plan. */
-function atWork({ crewmates, finished, questions }: Crew): boolean {
+/** The reports that wait for the developer: the First mate can do nothing about its cost limit and a spending cap. */
+const forDeveloper = new Set(["limit", "spend"]);
+
+/** atWork says whether a report can come: a crewmate works, is stuck or is Queued and starts by itself, or the runner is at the steps after the last Task of a plan. */
+function atWork({ crewmates, finished, questions, queued, limit }: Crew): boolean {
   if (!finished) return false; // no crewmate of this bfc reports
+  if (limit?.auto_resume || queued && [...queued.crewmates, ...queued.questions].some((c) => c.wait?.reason === "room")) return true;
   if (questions?.some((q) => q.state === "working")) return true;
   if (crewmates.some((c) => c.state === "working" || c.state === "stuck")) return true;
-  const open = (plan: string) => !finished.some((f) => f.short_id === plan);
+  // One that waits for a resume rests, also at a step after its last Task.
+  const open = (plan: string) => !finished.some((f) => f.short_id === plan) && !limit?.waiting.some((id) => id.startsWith(`${plan}/`));
   return crewmates.some((c) => open(c.short_id) && c.report && crewmates.every((o) => o.short_id !== c.short_id || o.state === "completed"));
 }
 
@@ -88,7 +93,7 @@ export class CrewReader {
       const crew = decode.crew(JSON.parse(out));
       this.last = out;
       this.busy = atWork(crew);
-      this.emit("crew", { repository: dir, crewmates: crew.crewmates, questions: crew.questions });
+      this.emit("crew", { repository: dir, crewmates: crew.crewmates, questions: crew.questions, queued: crew.queued, limit: crew.limit });
       if (this.news(crew)) this.options.wake(dir);
     } catch (e) {
       if (dir === this.dir && olderBfc.test((e as Error).message)) this.unknown = true;
@@ -102,7 +107,7 @@ export class CrewReader {
     // The session of a working one goes on for a moment after its report, and
     // no wake is told of it before that ended. So what counts is when the
     // crewmate came to rest, its last activity, not when it reported.
-    const reports = crewmates.flatMap((c) => (waits.has(c.state) && c.report && c.report.kind !== "done" && c.report.kind !== "limit" ? [{ key: c.report.id, at: c.last_activity }] : []));
+    const reports = crewmates.flatMap((c) => (waits.has(c.state) && c.report && c.report.kind !== "done" && !forDeveloper.has(c.report.kind) ? [{ key: c.report.id, at: c.last_activity }] : []));
     const answers = (questions ?? []).flatMap((q) => ((q.state === "answered" || q.state === "stuck") && q.report ? [{ key: q.report.id, at: q.last_activity }] : []));
     const plans = (finished ?? []).map((f) => ({ key: f.short_id, at: f.at }));
     // bfc says both times in whole seconds.
