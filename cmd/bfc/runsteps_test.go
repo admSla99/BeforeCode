@@ -259,6 +259,13 @@ func TestAPullRequestStepStoppedWhileItGetsRoomGivesItBack(t *testing.T) {
 	id := r.short + "/" + core.StepPullRequest
 	r.until("the pull request in the line", func() bool { return slices.Contains(roomIDs(r.d.readRoom().Line), id) })
 
+	// Right after a reading the step reads no other one for a while: it takes
+	// the lock of the room next to ask for its room.
+	r.until("a fresh reading", func() bool {
+		reading := r.d.readRoom().Reading
+		return reading != nil && time.Since(reading.At) < time.Second
+	})
+
 	// The step hangs on the lock of the room while the stop arrives, and then
 	// finds that nothing works.
 	if err := lockedFile(filepath.Join(string(r.d), "room.lock"), "the room", func() error {
