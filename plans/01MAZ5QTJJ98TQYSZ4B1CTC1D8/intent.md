@@ -1,20 +1,23 @@
 ---
-title: 'Index: an index written by an older bfc is rebuilt'
-labels: []
+title: "Index: an index written by an older bfc is rebuilt"
+labels: [cli]
+rigor: quick
 ---
 
 ## Problem
 
-<!-- What is wrong or missing today? A few sentences. -->
+After an update from bfc v0.9.0 or older, finished plans still show as in review and their Approvals are missing. The plans themselves are correct; only the local index is old. `bfc doctor` says that the index is fine, so nothing tells the developer what is wrong.
+
+Issue: #352.
 
 ## Who it is for
 
-<!-- Who has the problem, and who benefits when it is solved. -->
+Every developer who updates `bfc` in a clone that an older version has already read.
 
 ## How we know it worked
 
-<!-- An observable result, not a task list. -->
+After the update, `bfc list` shows the real state of every plan without a manual step. A later change of how a state is read cannot forget the same step without a failing test.
 
 ## Out of scope
 
-<!-- What this plan deliberately does not solve. -->
+- Any change to the plans or to how their state is decided.
