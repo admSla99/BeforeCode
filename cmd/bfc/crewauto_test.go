@@ -867,8 +867,8 @@ func TestAnInterruptedTryIsOverBeforeTheSessionsEnd(t *testing.T) {
 	cancel()
 	eventually(t, "the end of the try", func() bool { return d.readLimit().Trying == nil })
 	select {
-	case <-done:
-		t.Fatal("the try ended only with the process")
+	case err := <-done:
+		t.Fatalf("the try ended only with the process: %v", err)
 	default:
 	}
 	if !d.readLimit().waits(two) {
