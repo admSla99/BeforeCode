@@ -296,7 +296,10 @@ func TestListMissingOrNonDirectoryReportsNotFound(t *testing.T) {
 	}
 }
 
-// fakeGit puts a git script that prints the given version first on PATH.
+// fakeGit puts a git script that prints the given version first on PATH. To
+// rev-parse it answers what Open asks for, one line each: the root, the git
+// directory and the common directory. It uses only what the shell has built
+// in, because nothing else is on PATH.
 // PATH belongs to the whole process, so a test that calls it stays serial;
 // Go runs parallel tests only after the serial ones.
 func fakeGit(t *testing.T, version string) {
@@ -305,7 +308,12 @@ func fakeGit(t *testing.T, version string) {
 		t.Skip("fake git script needs a POSIX shell")
 	}
 	bin := t.TempDir()
-	script := "#!/bin/sh\necho 'git version " + version + "'\n"
+	script := `#!/bin/sh
+case " $* " in
+*" rev-parse "*) printf '%s\n' "$PWD" "$PWD/.git" "$PWD/.git" ;;
+*) echo 'git version ` + version + `' ;;
+esac
+`
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
