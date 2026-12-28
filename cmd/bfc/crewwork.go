@@ -100,7 +100,7 @@ func workQuestion(ctx context.Context, cmd *cobra.Command, id string) error {
 	}
 	defer w.closeLog()
 	w.token = lock.token
-	defer func() { _ = errors.Join(d.leaveRoom(id), d.endTry(id)) }()
+	defer func() { _ = errors.Join(d.leaveRoom(id), w.endTry(id)) }()
 	for {
 		held, err := w.waitAtLimit(id)
 		if held {
@@ -263,7 +263,11 @@ func (w *implementWork) runQuestion(id string) error {
 // after the end of this process, which leaves the Crewmate interrupted.
 func (w *implementWork) questionInterrupted(id string) error {
 	if !errors.Is(context.Cause(w.ctx), errHalted) {
-		w.say("%s is interrupted; words start it again.", id)
+		line := w.dir.waitsInterrupted(id, id)
+		if line == "" {
+			line = id + " is interrupted; words start it again."
+		}
+		w.say("%s", line)
 		return context.Cause(w.ctx)
 	}
 	st, stopped, err := w.dir.settleHalt(questionDir, id, id)
