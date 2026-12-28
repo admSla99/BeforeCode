@@ -113,6 +113,16 @@ npm run build && npm run test:e2e   # Playwright starts the built app
 
 The tests use a fake `bfc` in Node.js (`test/fakebfc.mjs`). `src/main/clones.test.ts` and `e2e/` build the real `bfc` and a fake Claude Code of this repository, so they need Go and git. No test uses the network, your home directory or your Claude Code.
 
+### How long a plan takes to open
+
+On Windows, after `npm ci`:
+
+```
+node scripts/measure-open.mjs       # --runs 5 --settle 5000 --tip <commit> --plan <Short ID>
+```
+
+It builds the `bfc` and the app of this checkout and times the click in the left bar and, with `scripts/measure-tui`, Enter in the TUI's plan list, until the text of the plan shows. Each run is a first open in a new process. It measures the largest plan and the largest one `in-progress`, by the bytes of their files; `--plan` names others, and `--tip` sets the Plans ref of an earlier measurement, to compare the same data. It works in a throwaway clone that syncs nothing, under a git author that wrote no plan, with a `claude` that does nothing. Unlike the tests it uses the network: `gh` reads the pull requests of a plan `in-progress`. The left bar lists a done plan for 7 days, so the app cannot open an older one this way.
+
 ## Layout
 
 - `src/shared`: `types.ts` and `api.ts` have the calls and events between the window and the main process; `update.ts` has those of the update (`window.updates`). `decode.ts` turns what `bfc` prints into these types and fills the fields that an older `bfc` does not print.
