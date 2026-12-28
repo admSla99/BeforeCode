@@ -47,11 +47,18 @@ A Task whose agent asked the plan author and released it with a Handoff that
 names the Question is Blocked: the runner skips it, runs the other Tasks and
 takes it up again after bfc reply answers the Question.
 
-There is one runner per clone, kept by a lock in .git/beforecode/run/. When
-a runner is alive, bfc run hands it the plan and exits; the runner ends
-itself when it has nothing left to run. --background starts the runner
-detached from the terminal. Each Task's output goes to
-.git/beforecode/run/<Short ID>/T-<n>.log.`,
+There is one runner per clone, kept by a lock in .git/beforecode/run/, and it
+works several plans at once. When a runner is alive, bfc run hands it the plan
+and exits; the runner ends itself when it has nothing left to run. When there
+is no room for all, the plans take turns, and the Change review, its fix
+sessions and the session that opens the pull request wait for room too.
+
+A runner that starts also goes on with every plan that the last one was running
+or that was interrupted, and with the queued ones, but with none that bfc run
+stop stopped.
+
+--background starts the runner detached from the terminal. Each Task's output
+goes to .git/beforecode/run/<Short ID>/T-<n>.log.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runRun(cmd, args[0], background)
