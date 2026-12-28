@@ -45,6 +45,8 @@ type PlanDetailScreen struct {
 	syncHint string // set by the app: why sync is offline or in conflict
 	canGrill bool   // set by the app: the Grill is available
 	rendered string // the document as last rendered, to keep the scroll
+	// reading is set while the pull requests of the plan are read.
+	reading bool
 	// taskAt is the selected Task of the tasks tab, and handoffs says
 	// whether its Handoffs are shown instead of the Tasks.
 	taskAt   int
@@ -146,6 +148,12 @@ type detailLoadedMsg struct {
 	err    error
 }
 
+// pullRequestsReadMsg reports the read of a plan's pull requests.
+type pullRequestsReadMsg struct {
+	short string
+	err   error
+}
+
 // reviewDoneMsg reports a review action; a nil err is a local change.
 type reviewDoneMsg struct {
 	action ReviewAction
@@ -159,6 +167,21 @@ type checkAckedMsg struct{ err error }
 func (m PlanDetailScreen) load() tea.Msg {
 	d, err := m.plans.Detail(context.Background(), m.shortID)
 	return detailLoadedMsg{d, err}
+}
+
+// readPullRequests starts the read of the pull requests when the detail
+// just loaded lacks them or has old ones, and none goes: the plan shows
+// without waiting for GitHub (plan bfc-pn5b).
+func (m *PlanDetailScreen) readPullRequests() tea.Cmd {
+	r, ok := m.plans.(PullRequestReader)
+	if !ok || !m.detail.PullRequestsStale || m.reading {
+		return nil
+	}
+	m.reading = true
+	short := m.shortID
+	return func() tea.Msg {
+		return pullRequestsReadMsg{short, r.ReadPullRequests(context.Background(), short)}
+	}
 }
 
 // Init loads the plan.
@@ -210,6 +233,18 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.help.SetWidth(msg.Width)
 		m.refresh()
+	case pullRequestsReadMsg:
+		if msg.short != m.shortID {
+			return m, nil
+		}
+		m.reading = false
+		if msg.err == nil {
+			return m, m.load
+		}
+		// Not loaded again, which would read again at once: the next sync
+		// or change of the plans does.
+		m.status, m.failed = "pull requests: "+msg.err.Error(), true
+		m.refresh()
 	case detailLoadedMsg:
 		m.loaded = true
 		m.loadErr = msg.err
@@ -227,7 +262,12 @@ func (m PlanDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.taskAt = min(m.taskAt, max(len(m.detail.Tasks)-1, 0))
 			m.checkAt = min(m.checkAt, max(len(m.detail.Checks)-1, 0))
 		}
+		var read tea.Cmd
+		if msg.err == nil {
+			read = m.readPullRequests()
+		}
 		m.refresh()
+		return m, read
 	case implementPreparedMsg:
 		m.failed = msg.err != nil
 		if msg.err != nil {
@@ -837,6 +877,9 @@ func (m PlanDetailScreen) footer() []string {
 	}
 	lines = append(lines, m.implementLines()...)
 	lines = append(lines, m.checkLines()...)
+	if m.reading && m.detail.PullRequestsUnread {
+		lines = append(lines, m.th.dim.Render("Reading pull requests…"))
+	}
 	if c := m.acking; c != nil {
 		lines = append(lines, m.typedLine(fmt.Sprintf("Acknowledge the check of PR #%d? Reason: ", c.PR), m.reason, "enter: acknowledge"))
 	}

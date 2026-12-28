@@ -27,9 +27,8 @@ func TestTheDetailCarriesThePlanCheck(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := claimedPlan(t)
 	useFakeGh(t, openPR(short))
-	ctx := context.Background()
 
-	d, err := tuiPlansIn(t, dir).Detail(ctx, short)
+	d, err := readDetail(t, tuiPlansIn(t, dir), short)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +37,7 @@ func TestTheDetailCarriesThePlanCheck(t *testing.T) {
 	}
 
 	configCheck(t, dir, "  required: true\n  run: auto\n")
-	d, err = tuiPlansIn(t, dir).Detail(ctx, short)
+	d, err = readDetail(t, tuiPlansIn(t, dir), short)
 	if err != nil {
 		t.Fatal(err)
 	}
