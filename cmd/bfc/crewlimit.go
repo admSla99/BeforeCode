@@ -174,21 +174,49 @@ func (d runDir) holdAtLimit(id, token string) (held bool, err error) {
 	return held, err
 }
 
-// endTry takes the work out of the mark that tried and ended with neither an
-// answer nor a refusal. Another one tries then.
-func (d runDir) endTry(id string) error {
-	if !d.readLimit().tries(id) {
+// endTry ends the try of the work that ended with neither an answer nor a
+// refusal, so that another one tries. Interrupted work waits on, as when its
+// process died: the developer resumes it. Any other end takes it out of the
+// mark. A try of another process stays.
+func (w *implementWork) endTry(id string) error {
+	mine := func(m limitMark) bool { return m.tries(id) && m.Trying.Token == w.token }
+	if !mine(w.dir.readLimit()) {
 		return nil
 	}
-	return d.leaveLimit(func(e string) bool { return e == id && d.readLimit().tries(id) })
+	return w.dir.changeLimit(func(m *limitMark) bool {
+		if !mine(*m) {
+			return false
+		}
+		m.Trying = nil
+		if !wasInterrupted(w.ctx) {
+			m.Waiting = slices.DeleteFunc(m.Waiting, func(e limitEntry) bool { return e.ID == id })
+		}
+		return true
+	})
 }
 
-// endTryOf is endTry for whatever of the plan tries.
-func (d runDir) endTryOf(short string) error {
-	if m := d.readLimit(); m.Trying != nil && strings.HasPrefix(m.Trying.ID, short+"/") {
-		return d.endTry(m.Trying.ID)
+// endTryOfPlan is endTry for whatever of the plan tries.
+func (w *implementWork) endTryOfPlan() error {
+	if m := w.dir.readLimit(); m.Trying != nil && strings.HasPrefix(m.Trying.ID, w.su.plan.ShortID+"/") {
+		return w.endTry(m.Trying.ID)
 	}
 	return nil
+}
+
+// wasInterrupted reports whether the context ended other than by bfc run stop
+// or bfc crew stop.
+func wasInterrupted(ctx context.Context) bool {
+	cause := context.Cause(ctx)
+	return cause != nil && !errors.Is(cause, errStopped) && !errors.Is(cause, errHalted)
+}
+
+// waitsInterrupted is the line of work that was interrupted and waits at the
+// limit, "" when it does not wait there.
+func (d runDir) waitsInterrupted(name, id string) string {
+	if !d.readLimit().waits(id) {
+		return ""
+	}
+	return name + " is interrupted and still waits at " + limitText(nil) + "; `" + resumeCommand + "` starts it again."
 }
 
 // answers looks for the first answer of the work that tries again. That ends the

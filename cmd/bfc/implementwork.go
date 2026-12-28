@@ -161,7 +161,7 @@ func (w *implementWork) run() error {
 		stopWatching()
 		_ = w.dir.stayInLine(lock.Token, nil)
 		// However the run ended, the runner lives on, and something else tries.
-		if err := w.dir.endTryOf(w.su.plan.ShortID); err != nil {
+		if err := w.endTryOfPlan(); err != nil {
 			w.say("%v", err)
 		}
 	}()
@@ -351,10 +351,12 @@ func (w *implementWork) run() error {
 				_, e := child.runTask(v, t, resume)
 				child.closeLog()
 				close(stopWatch)
+				// Before cancelTask: it asks how the context of the Task ended.
+				e = errors.Join(e, child.endTry(crewName(v.ShortID, t.ID)))
 				cancelTask(nil)
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				w.dir.endTurn(v.ShortID, t.ID)
-				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)), w.dir.endTry(crewName(v.ShortID, t.ID)))
+				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)))
 				child.stateMu.Unlock()
 				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck, limited: child.limited}
 			}(v, t, ours)
@@ -364,8 +366,14 @@ func (w *implementWork) run() error {
 		for id := range running {
 			stay = append(stay, crewName(v.ShortID, id))
 		}
-		if err := errors.Join(w.dir.stayInLine(lock.Token, line), w.dir.staysAtLimit(v.ShortID, stay)); err != nil {
+		if err := w.dir.stayInLine(lock.Token, line); err != nil {
 			errs = append(errs, err)
+		}
+		// A run that ended meanwhile may have missed a Task that waits.
+		if w.ctx.Err() == nil {
+			if err := w.dir.staysAtLimit(v.ShortID, stay); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		auto := len(held) > 0 && w.dir.autoResume()
 		if auto {
@@ -472,7 +480,11 @@ func (w *implementWork) interrupted(task string) error {
 		return nil
 	}
 	if task != "" {
-		w.say("%s is interrupted; `bfc run %s` continues it in the same worktree.", task, w.su.plan.ShortID)
+		line := w.dir.waitsInterrupted(task, crewName(w.su.plan.ShortID, task))
+		if line == "" {
+			line = fmt.Sprintf("%s is interrupted; `bfc run %s` continues it in the same worktree.", task, w.su.plan.ShortID)
+		}
+		w.say("%s", line)
 	}
 	return w.ctx.Err()
 }
@@ -1605,7 +1617,7 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 		}
 		res, err = run.run()
 	}
-	if terr := w.dir.endTry(id); terr != nil {
+	if terr := w.endTry(id); terr != nil {
 		w.say("%v", terr)
 	}
 	switch {
