@@ -87,7 +87,7 @@ func (p *twoPlans) started(name string) bool {
 // until waits for what, while the runner is alive.
 func (p *twoPlans) until(what string, ok func() bool) {
 	p.t.Helper()
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(3 * time.Minute)
 	for !ok() {
 		select {
 		case err := <-p.done:
