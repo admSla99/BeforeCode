@@ -204,6 +204,9 @@ func TestPhaseOf(t *testing.T) {
 		{"working: one works, another waits at the limit", phaseWith(phaseBase(claimed, open), independent, alive, ran(RunnerRunning, ""), runnerClaims("T-1"), waitsAtLimit("T-2")), PhaseWorking, "", []string{"T-1 by Ben", "T-2 waits at the limit."}, ""},
 		{"queued: the Change review at the limit", phaseWith(phaseBase(done, done), ran("limit", "x"), atStep(StepChangeReview), waitsAtLimit(StepChangeReview)), PhaseQueued, resume, []string{"The Change review waits at the limit."}, "no pull request"},
 		{"queued: the pull request at the limit", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepPullRequest), waitsAtLimit(StepPullRequest)), PhaseQueued, resume, []string{"The pull request waits at the limit."}, ""},
+		// Plan bfc-ayas AC-6: a step waits for room like a Crewmate.
+		{"queued: the Change review waits for room", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepChangeReview), crewmateQueued(StepChangeReview)), PhaseQueued, "", []string{"The Change review waits for room on this computer."}, "Round"},
+		{"queued: the pull request waits for room", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepPullRequest), crewmateQueued(StepPullRequest)), PhaseQueued, "", []string{"The pull request waits for room on this computer."}, "opens"},
 		// AC-12, AC-15: with auto resume it waits for nobody.
 		{"queued: a crewmate at the limit goes on by itself", phaseWith(phaseBase(claimed, open), alive, ran(RunnerRunning, ""), waitsAtLimit("T-1"), goesOnByItself), PhaseQueued, "", []string{"T-1 waits at the limit."}, "Ben"},
 		{"queued: a step at the limit goes on by itself", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepChangeReview), waitsAtLimit(StepChangeReview), goesOnByItself), PhaseQueued, "", []string{"The Change review waits at the limit."}, "Round"},

@@ -422,6 +422,8 @@ func (w *implementWork) run() error {
 				w.end, w.endMsg = last.end, last.message
 				return errors.Join(errs...)
 			}
+			// What waits after the last Task reads the computer itself.
+			stopWatching()
 			return errors.Join(append(errs, w.finish())...)
 		}
 		for waiting := true; waiting; {
@@ -1542,10 +1544,18 @@ func (w *implementWork) finish() error {
 	w.say("pushed %s to %s", plan, w.su.remote)
 	var result string
 	for again := true; again; {
-		if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
-			return err
+		leave, held, werr := w.waitForStep(core.StepPullRequest)
+		switch {
+		case w.ctx.Err() != nil:
+			return w.interrupted("")
+		case held:
+			w.stop(runLimit, "%s", w.dir.limitLine(v.ShortID))
+			return nil
+		case werr != nil:
+			return werr
 		}
 		result, _, err = w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
+		leave()
 		if w.ctx.Err() != nil {
 			return w.interrupted("")
 		}
@@ -1603,12 +1613,12 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 	id := su.plan.ShortID + "/" + core.StepChangeReview
 	run := &changeReviewRun{
 		ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say,
-		mayStart: func() error {
-			held, err := w.waitAtLimit(id)
+		mayStart: func() (func(), error) {
+			leave, held, err := w.waitForStep(core.StepChangeReview)
 			if held {
 				err = errHeld
 			}
-			return err
+			return leave, err
 		},
 		answers: func() func(agent.Event) { return w.answers(id) },
 		idle:    w.idle,

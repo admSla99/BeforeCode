@@ -190,9 +190,10 @@ type changeReviewRun struct {
 	// noFix leaves the blocking Review findings to the caller: it reviews
 	// once and writes the round.
 	noFix bool
-	// mayStart is asked before each session, nil for a review by hand. Its error
-	// ends the call.
-	mayStart func() error
+	// mayStart is asked before each session, nil for a review by hand. It waits
+	// until the session may start; done gives back what it took, when the
+	// session ended. Its error ends the call.
+	mayStart func() (done func(), err error)
 	// answers makes what gets each Event of a session, nil for a review by hand.
 	answers func() func(agent.Event)
 	// say gets each line of progress; nil prints nothing.
@@ -391,10 +392,12 @@ func (r *changeReviewRun) reviewOnce(round int, prev *core.ChangeReview, wt stor
 		sessions: sessionsOf(r.ctx, s),
 		Log:      r.log(fmt.Sprintf("review-%d", round)),
 	}
-	if err := r.allowed(); err != nil {
+	done, err := r.allowed()
+	if err != nil {
 		return core.ChangeReview{}, err
 	}
 	result, runErr := r.session(turn, r.heard())
+	done()
 	if r.ctx.Err() != nil {
 		return core.ChangeReview{}, r.ctx.Err()
 	}
@@ -499,7 +502,8 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 		acted = acted || e.Kind == agent.ToolUse || e.Kind == agent.Result
 	}
 	r.tell("fix round %d on %s in %s", rev.Round, wt.Branch, osPath(wt.Path))
-	if err = r.allowed(); err == nil {
+	var done func()
+	if done, err = r.allowed(); err == nil {
 		began, heard = true, r.heard()
 		first := turn
 		if session != "" {
@@ -507,9 +511,13 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 			first.task.Prompt = "This session was interrupted before the Review findings were fixed. Continue where you left off with the same rules: check `git status` and `git log`, fix what is left, run the checks and commit."
 		}
 		_, err = r.session(first, look)
+		done()
 		if session != "" && err != nil && limited(err) == nil && !acted && r.ctx.Err() == nil {
 			r.tell("the fix session could not be resumed (%v); starting a new one", err)
-			_, err = r.session(turn, look)
+			if done, err = r.allowed(); err == nil {
+				_, err = r.session(turn, look)
+				done()
+			}
 		}
 	}
 	if limited(err) != nil || errors.Is(err, errHeld) {
@@ -559,9 +567,9 @@ func (r *changeReviewRun) heard() func(agent.Event) {
 	return r.answers()
 }
 
-func (r *changeReviewRun) allowed() error {
+func (r *changeReviewRun) allowed() (done func(), err error) {
 	if r.mayStart == nil {
-		return nil
+		return func() {}, nil
 	}
 	return r.mayStart()
 }

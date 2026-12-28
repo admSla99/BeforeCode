@@ -25,7 +25,8 @@ import (
 //	room.lock  held for each change of it, briefly
 //
 // A Crewmate that started is not in a reading yet, so it counts with all that it
-// needs until a reading that began settled later.
+// needs until a reading that began settled later. The sessions of the runner's
+// steps after the last Task wait and count like Crewmates, as <Short ID>/<step>.
 
 const (
 	// settled is how long after its start a Crewmate shows in a reading.
@@ -43,7 +44,8 @@ type roomLedger struct {
 	Reading *roomReading `json:"reading,omitempty"`
 }
 
-// roomEntry is a Crewmate at work or in the line, by its ID. At is since when.
+// roomEntry is a Crewmate or a step at work or in the line, by its ID. At is
+// since when.
 type roomEntry struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
@@ -287,7 +289,7 @@ func (w crewWait) what() string {
 func (w crewWait) text() string { return "waits " + w.what() }
 
 // waiting are the Crewmates of the clone that are Queued and the steps of the
-// runner that wait at the limit, by ID.
+// runner that wait for room or at the limit, by ID.
 func (d runDir) waiting() map[string]crewWait {
 	l := d.readRoom()
 	l.prune(d.holds)
