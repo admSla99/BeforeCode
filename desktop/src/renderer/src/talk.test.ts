@@ -340,3 +340,20 @@ describe("what waits for the developer", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(refusal);
   });
 });
+
+// Plan bfc-zveg AC-3: an sr-only text is absolute. In a scrolling box that is
+// not its containing block it is not clipped and makes the window scroll.
+describe("a scrolling box", () => {
+  const containingBlock = (el: Element) => el.parentElement!.closest(".relative, .absolute, .fixed, .sticky");
+
+  it.each([
+    ["the conversation", () => talk().closest(".overflow-y-auto")!],
+    ["the list of plans", () => screen.getByRole("navigation", { name: "Plans" })],
+  ])("holds the text for a screen reader of %s", async (_, scroller) => {
+    bfc.log = [turn(1)];
+    await showApp();
+    const hidden = [...scroller().querySelectorAll(".sr-only")];
+    expect(hidden.length).toBeGreaterThan(0);
+    for (const el of hidden) expect(containingBlock(el)).toBe(scroller());
+  });
+});
