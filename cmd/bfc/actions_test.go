@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -129,12 +128,11 @@ func TestShowJSONListsNoGateInsideAnAgent(t *testing.T) {
 func TestShowJSONActionsMatchTheTUI(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := draftWithPlan(t)
-	ctx := context.Background()
 	compare := func(state string) {
 		t.Helper()
 		for _, p := range []core.Person{adaP, benP} {
 			as(t, dir, p)
-			d, err := reviewAdapter(t, dir).Detail(ctx, short)
+			d, err := readDetail(t, reviewAdapter(t, dir), short)
 			if err != nil {
 				t.Fatal(err)
 			}

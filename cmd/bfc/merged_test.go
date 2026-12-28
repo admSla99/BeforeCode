@@ -172,7 +172,7 @@ func TestWithoutGhNoMergeIsShown(t *testing.T) {
 			if r := rowOf(t, rows, short); r.MergedPRs != 0 || r.CountedPRs != 0 {
 				t.Errorf("%s: row = %+v", name, r)
 			}
-			d, err := p.Detail(context.Background(), short)
+			d, err := readDetail(t, p, short)
 			if err != nil || d.MergedPRs != nil {
 				t.Errorf("%s: detail merged %v, %v", name, d.MergedPRs, err)
 			}
@@ -190,7 +190,7 @@ func TestTheDetailAndShowNameTheMergedPullRequests(t *testing.T) {
 	dir, short, _ := claimedPlan(t)
 	useFakeGh(t, mergedPR(short, 12, "MERGED"))
 
-	d, err := tuiPlansIn(t, dir).Detail(context.Background(), short)
+	d, err := readDetail(t, tuiPlansIn(t, dir), short)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestTheTUIDoneForMergedPullRequestsNamesThem(t *testing.T) {
 	useFakeGh(t, mergedPR(short, 12, "MERGED"), mergedPR(short, 13, "CLOSED"))
 	p := tuiPlansIn(t, dir)
 	ctx := context.Background()
-	d, err := p.Detail(ctx, short)
+	d, err := readDetail(t, p, short)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestTheTUIDoneForMergesRefusesUnmergedPlans(t *testing.T) {
 		}
 		useFakeGh(t, prs...)
 		p := tuiPlansIn(t, dir)
-		d, err := p.Detail(context.Background(), short)
+		d, err := readDetail(t, p, short)
 		if err != nil || d.AllMerged() {
 			t.Errorf("%s: detail offers done for merges: %v of %v, %v", name, d.MergedPRs, d.CountedPRs, err)
 		}
@@ -297,7 +297,7 @@ func TestAnAgentIsOfferedNoDoneForMerges(t *testing.T) {
 	useFakeGh(t, mergedPR(short, 12, "MERGED"))
 	setEnv(t, agentEnv, "1")
 	p := tuiPlansIn(t, dir)
-	d, err := p.Detail(context.Background(), short)
+	d, err := readDetail(t, p, short)
 	if err != nil || slices.Contains(d.Actions, tui.ActionDone) {
 		t.Errorf("agent detail actions %v, %v", d.Actions, err)
 	}
