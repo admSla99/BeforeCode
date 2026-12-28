@@ -24,3 +24,9 @@ describe("a Change review", () => {
     expect(stepWords({ step: "change-review", state, round: 1, verdict, number: 0 })).toBe(want);
   });
 });
+
+// Plan bfc-8dfc (#323): a Task that waits is not at work, whatever its Claim says.
+it("says of a Queued Task why it waits", () => {
+  const { tasks } = decode.work({ plans: [{ tasks: [{ id: "T-1", state: "open", queued: { reason: "room" } }, { id: "T-2", state: "claimed", queued: { reason: "limit" } }] }] }).plans[0];
+  expect(tasks.map((t) => taskWords(t, { name: "", email: "" }, new Date()))).toEqual(["Queued for room", "Queued at the limit"]);
+});

@@ -106,6 +106,9 @@ func (c checkTurn) run(ctx context.Context, progress func(agent.Event)) (string,
 		case agent.Error:
 			if runErr == nil {
 				runErr = errors.New(e.Text)
+				if limit := limited(e.Err); limit != nil {
+					runErr = limit
+				}
 			}
 		}
 	}

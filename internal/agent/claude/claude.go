@@ -92,7 +92,8 @@ func (Agent) Capabilities() agent.Caps {
 //	<command> -p --output-format stream-json --verbose --strict-mcp-config [--mcp-config <json>] [--resume <session>] [--model <model>] [--effort <level>] [--max-budget-usd <dollars>] [--permission-mode <mode>] [--tools <tool>...] [--allowedTools <tool>...] -- <prompt>
 //
 // in t.Dir, with no MCP servers but those of t, and sends one event for each
-// assistant text, tool call and result; lines of other types are ignored. A result that reports an
+// assistant text, tool call and result, and for a limit that refuses a request;
+// lines of other types are ignored. A result that reports an
 // error, a line that is not JSON, an assistant or result line it cannot
 // read and a non-zero exit each become an error event; so does a cancelled
 // ctx that stopped the process. After cancelling, a caller may stop reading: Run
@@ -169,6 +170,7 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 			}
 		}
 		failed, results := false, 0
+		var refusal *rateLimit
 		r := bufio.NewReader(pr)
 		for {
 			// Keep reading after a cancel, so that the process's output
@@ -177,8 +179,22 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 			if data = bytes.TrimSpace(data); len(data) > 0 && (in == nil || !in.killed) {
 				// The usage of a second result is that of the session too.
 				events, l := parse(data, t.Session != "" || results > 0)
-				if l == "result" {
+				switch l {
+				case "result":
 					results++
+				case "rate_limit_event":
+					var session string
+					if refusal, session = refusedBy(data); refusal != nil {
+						events = []agent.Event{{Kind: agent.Limit, Text: string(data), Session: session}}
+					}
+				}
+				for i, e := range events {
+					switch e.Kind {
+					case agent.Result:
+						refusal = nil
+					case agent.Error:
+						events[i].Err = refusal.cause(e.Err)
+					}
 				}
 				if in != nil {
 					events = append(events, in.answer(l, data, cmd.Process)...)
@@ -198,7 +214,7 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 		case err != nil && ctx.Err() != nil:
 			last = errorEvent(fmt.Errorf("claude was stopped: %w", ctx.Err()), "")
 		case err != nil && !failed:
-			last = errorEvent(exitError(err, stderr.String()), "")
+			last = errorEvent(refusal.cause(exitError(err, stderr.String())), "")
 		default:
 			return
 		}
@@ -212,6 +228,46 @@ func (a Agent) Run(ctx context.Context, t agent.Task) (<-chan agent.Event, error
 		}
 	}()
 	return ch, nil
+}
+
+// rateLimit is what bfc reads of a rate_limit_event.
+type rateLimit struct {
+	// Status says alone whether requests are refused; the status of a window
+	// in the same line does not.
+	Status string `json:"status"`
+	Type   string `json:"rateLimitType"`
+	// ResetsAt is in Unix seconds, 0 when it is not known.
+	ResetsAt float64 `json:"resetsAt"`
+}
+
+// refusedBy returns the limit of the line of a rate_limit_event that refuses
+// requests, nil for every other.
+func refusedBy(data []byte) (l *rateLimit, session string) {
+	var line struct {
+		Session string    `json:"session_id"`
+		Info    rateLimit `json:"rate_limit_info"`
+	}
+	if json.Unmarshal(data, &line) != nil || line.Info.Status != "rejected" {
+		return nil, ""
+	}
+	return &line.Info, line.Session
+}
+
+// cause is the cause of a turn that failed with err after the refusal, err
+// itself without one. The limits of 5 hours and of a week reset by themselves;
+// any other needs a person.
+func (l *rateLimit) cause(err error) error {
+	if l == nil || errors.Is(err, agent.ErrMaxCost) {
+		return err
+	}
+	if l.Type != "five_hour" && !strings.HasPrefix(l.Type, "seven_day") {
+		return &agent.LimitError{Cause: agent.ErrSpendLimit, Message: err.Error()}
+	}
+	out := &agent.LimitError{Cause: agent.ErrUsageLimit, Message: err.Error()}
+	if l.ResetsAt > 0 {
+		out.Reset = time.Unix(int64(l.ResetsAt), 0)
+	}
+	return out
 }
 
 // maxStderr is how much of the standard error of claude Run keeps for an

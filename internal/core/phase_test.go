@@ -122,6 +122,35 @@ func crewmateAtLimit(task string) phaseEdit {
 	}
 }
 
+// crewmateQueued is a Task whose Crewmate waits for room.
+func crewmateQueued(task string) phaseEdit {
+	return func(in *PhaseInput) {
+		if in.Runner.Waiting == nil {
+			in.Runner.Waiting = map[string]CrewWait{}
+		}
+		in.Runner.Waiting[task] = CrewWait{Reason: WaitsRoom, Since: phaseAt, What: "for room on this computer"}
+	}
+}
+
+// waitsAtLimit is a Task, or a step of the runner, that waits at the limit of
+// the subscription.
+func waitsAtLimit(id string) phaseEdit {
+	return func(in *PhaseInput) {
+		if in.Runner.Waiting == nil {
+			in.Runner.Waiting = map[string]CrewWait{}
+		}
+		in.Runner.Waiting[id] = CrewWait{Reason: WaitsLimit, Since: phaseAt, What: "at the limit"}
+	}
+}
+
+// goesOnByItself turns auto resume on for all that waits at the limit.
+func goesOnByItself(in *PhaseInput) {
+	for id, w := range in.Runner.Waiting {
+		w.Auto = true
+		in.Runner.Waiting[id] = w
+	}
+}
+
 // independent makes T-2 a Task that does not wait for T-1.
 func independent(in *PhaseInput) {
 	in.Plan = []byte("## Tasks\n\n- T-1: Add the client.\n- T-2: Wire the flag.\n  after: none\n")
@@ -134,7 +163,7 @@ func taskEventAfterTheRun(in *PhaseInput) { in.Since["T-1"] = phaseAt.Add(time.H
 // detail of plan.md.
 func TestPhaseOf(t *testing.T) {
 	t.Parallel()
-	const run = "bfc run bfc-1234 --background"
+	const run, resume = "bfc run bfc-1234 --background", "bfc crew resume"
 	open, claimed, paused, done := TaskOpen, TaskClaimed, TaskPaused, TaskCompleted
 	cases := []struct {
 		name    string
@@ -164,6 +193,20 @@ func TestPhaseOf(t *testing.T) {
 		// Plan bfc-nkp3 AC-12: a stopped Crewmate waits for its author.
 		{"stopped: a crewmate", phaseWith(phaseBase(claimed, open), crewmateStopped("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew steer bfc-1234/T-1", []string{"T-1 was stopped by the developer"}, "interrupted"},
 		{"working: a crewmate is stopped, another works", phaseWith(phaseBase(claimed, claimed), independent, alive, ran(RunnerRunning, ""), crewmateStopped("T-1"), runnerClaims("T-2")), PhaseWorking, "", []string{"T-2"}, "T-1"},
+		// Plan bfc-8dfc AC-4: a Crewmate that is Queued waits for room.
+		{"queued: every crewmate waits for room", phaseWith(phaseBase(open, open), independent, alive, ran(RunnerRunning, ""), crewmateQueued("T-1"), crewmateQueued("T-2")), PhaseQueued, "", []string{"T-1, T-2 wait for room on this computer."}, "progress"},
+		{"queued: a crewmate that goes on waits for room", phaseWith(phaseBase(claimed, open), alive, ran(RunnerRunning, ""), runnerClaims("T-1"), crewmateQueued("T-1")), PhaseQueued, "", []string{"T-1 waits for room"}, "Ben"},
+		{"working: one works, another waits for room", phaseWith(phaseBase(claimed, open), independent, alive, ran(RunnerRunning, ""), runnerClaims("T-1"), crewmateQueued("T-2")), PhaseWorking, "", []string{"In progress: T-1 by Ben with claude-code. T-2 waits for room"}, ""},
+		// Plan bfc-8dfc AC-10: work at the limit waits for its author to resume it,
+		// also once the runner has ended.
+		{"queued: a crewmate at the limit", phaseWith(phaseBase(claimed, open), ran("limit", "x"), waitsAtLimit("T-1")), PhaseQueued, resume, []string{"T-1 waits at the limit."}, "Ben"},
+		{"queued: one at the limit, one for room", phaseWith(phaseBase(open, open), independent, alive, ran(RunnerRunning, ""), waitsAtLimit("T-2"), crewmateQueued("T-1")), PhaseQueued, resume, []string{"T-1 waits for room on this computer. T-2 waits at the limit."}, ""},
+		{"working: one works, another waits at the limit", phaseWith(phaseBase(claimed, open), independent, alive, ran(RunnerRunning, ""), runnerClaims("T-1"), waitsAtLimit("T-2")), PhaseWorking, "", []string{"T-1 by Ben", "T-2 waits at the limit."}, ""},
+		{"queued: the Change review at the limit", phaseWith(phaseBase(done, done), ran("limit", "x"), atStep(StepChangeReview), waitsAtLimit(StepChangeReview)), PhaseQueued, resume, []string{"The Change review waits at the limit."}, "no pull request"},
+		{"queued: the pull request at the limit", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepPullRequest), waitsAtLimit(StepPullRequest)), PhaseQueued, resume, []string{"The pull request waits at the limit."}, ""},
+		// AC-12, AC-15: with auto resume it waits for nobody.
+		{"queued: a crewmate at the limit goes on by itself", phaseWith(phaseBase(claimed, open), alive, ran(RunnerRunning, ""), waitsAtLimit("T-1"), goesOnByItself), PhaseQueued, "", []string{"T-1 waits at the limit."}, "Ben"},
+		{"queued: a step at the limit goes on by itself", phaseWith(phaseBase(done, done), alive, ran(RunnerRunning, ""), atStep(StepChangeReview), waitsAtLimit(StepChangeReview), goesOnByItself), PhaseQueued, "", []string{"The Change review waits at the limit."}, "Round"},
 		// Plan bfc-1716 AC-11: one at its cost limit waits for more, not for words.
 		{"stopped: a crewmate at its cost limit", phaseWith(phaseBase(claimed, open), crewmateAtLimit("T-1"), ran(RunnerStopped, "x")), PhaseStopped, "bfc crew allow bfc-1234/T-1", []string{"T-1 reached its cost limit ($5.02 of $5.00); bfc crew allow"}, "words"},
 		{"stopped: one at its cost limit, one stuck", phaseWith(phaseBase(claimed, claimed), independent, crewmateAtLimit("T-2"), crewmateStuck("T-1")), PhaseStopped, "bfc crew allow bfc-1234/T-2", []string{"T-2 reached its cost limit", "T-1 is stuck", "words to the crewmate"}, ""},
@@ -250,7 +293,7 @@ func TestPhaseOf(t *testing.T) {
 				t.Errorf("message = %q, says %q", got.Message, c.not)
 			}
 			want := []Person{phaseAda}
-			if slices.Contains(atWork, c.want) {
+			if slices.Contains(atWork, c.want) && c.command != resume {
 				want = nil
 			}
 			if !slices.Equal(got.WaitsOn, want) {
@@ -297,5 +340,19 @@ func TestTaskSince(t *testing.T) {
 	}
 	if got := TaskSince(plan, events[:4], "blob"); !got["T-1"].Equal(events[2].At) {
 		t.Errorf("a Claim that lost counts: %v", got)
+	}
+}
+
+// Plan bfc-8dfc AC-10: a step that waits at the limit does not work.
+func TestAStepAtTheLimitDoesNotWork(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{StepChangeReview, StepPullRequest} {
+		in := phaseWith(phaseBase(TaskCompleted, TaskCompleted), alive, ran(RunnerRunning, ""), atStep(step))
+		if got := StepsOf(in); len(got) != 1 || got[0].State != StepWorking {
+			t.Errorf("%s works: %+v", step, got)
+		}
+		if got := StepsOf(phaseWith(in, waitsAtLimit(step))); len(got) != 0 {
+			t.Errorf("%s at the limit: %+v", step, got)
+		}
 	}
 }

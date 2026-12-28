@@ -228,6 +228,18 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     void this.crew.check(dir);
   }
 
+  /** ResumeCrew starts everything in the clone that waits at the limit of the Claude subscription, and looks at once at what goes on. */
+  async ResumeCrew(dir: string): Promise<void> {
+    await this.bfc.run(dir, ["crew", "resume", "--json"]);
+    await this.crew.check(dir);
+  }
+
+  /** SetAutoResume sets the personal key crewmate.auto_resume; turned on, bfc counts it for what waits already. */
+  async SetAutoResume(dir: string, on: boolean): Promise<void> {
+    await this.bfc.run(dir, ["config", "set", "crewmate.auto_resume", on ? "on" : "off"]);
+    await this.crew.check(dir);
+  }
+
   /** Comment writes a comment that addresses nobody, on the part ref names or, with ref "", on the whole plan. */
   Comment(dir: string, id: string, ref: string, body: string): Promise<Message> {
     return this.write(dir, ["comment", id, ...about(ref), "-m", body, "--json"], false);

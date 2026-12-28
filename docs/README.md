@@ -76,3 +76,4 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`adr/0058-crewmates-report.md`](adr/0058-crewmates-report.md): a Crewmate ends each turn with a report, and a stuck one is helped by the First mate once before its Task is Blocked.
 - [`adr/0059-commands-behind-rtk.md`](adr/0059-commands-behind-rtk.md): in the sessions `bfc` starts, `rtk <command>` is permitted and refused as `<command>` is.
 - [`adr/0060-a-question-without-a-plan-and-a-cost-limit.md`](adr/0060-a-question-without-a-plan-and-a-cost-limit.md): a Crewmate answers a question without a plan in a worktree from which nothing ships, and each Crewmate has a cost limit that only the developer lifts.
+- [`adr/0061-room-and-the-limit-of-the-subscription.md`](adr/0061-room-and-the-limit-of-the-subscription.md): Crewmates start when the computer has room, and wait when the limit of the subscription is used up.

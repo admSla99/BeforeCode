@@ -381,6 +381,42 @@ test("shows the crewmates of two plans and follows a session", async () => {
     await expect(page.getByRole("dialog", { name: "Crewmate on T-4" })).toContainText("Its work is kept");
     await page.keyboard.press("Escape");
 
+    // Plan bfc-8dfc AC-15: two plans wait at the limit of the subscription. It
+    // is one card and one line with the crewmates; the switch and Resume work
+    // with the keyboard. The runner is played here, so nothing starts.
+    const mark = join(run, "limit.json");
+    const now = new Date().toISOString();
+    const reset = new Date(Date.now() + 90 * 60_000);
+    writeFileSync(mark, JSON.stringify({ since: now, last: now, reset: reset.toISOString(), waiting: [`${short}/T-5`, `${other}/T-1`].map((id) => ({ id, at: now })) }));
+    const limit = panel.getByRole("group", { name: "Limit of the Claude subscription" });
+    const card = page.getByRole("region", { name: "For you to decide" }).getByRole("group", { name: "Limit of the Claude subscription" });
+    const time = await page.evaluate((at) => new Date(at).toLocaleTimeString(undefined, { timeStyle: "short" }), reset.toISOString());
+    await expect(limit).toContainText(`resets at ${time}`);
+    await expect(limit).toContainText("2 wait until you resume.");
+    await expect(card).toHaveCount(1);
+    await expect(panel.getByRole("button", { name: /^2 crewmates at work, 2 queued, 1 stopped/ })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /^T-5: Build/ })).toContainText("Queued at the limit");
+    expect(await over(page)).toEqual([]);
+    expect(await wide(page).then((all) => all.filter((x) => !/overflow-auto/.test(x)))).toEqual([]);
+    if (process.env.BFC_SHOTS) await page.screenshot({ path: join(process.env.BFC_SHOTS, "queued.png") });
+    const auto = limit.getByRole("switch", { name: "Auto resume" });
+    await auto.focus();
+    await page.keyboard.press("Space");
+    await expect(card).toHaveCount(0);
+    await expect(auto).toBeChecked();
+    await expect(auto).toBeFocused();
+    await expect(limit).toContainText(`Tries again at ${time}`);
+    expect((await runBfc(bfc, ana, ["config", "--json"])).includes("auto_resume")).toBe(true);
+    await page.keyboard.press("Space");
+    await expect(card).toHaveCount(1);
+    await page.keyboard.press("Tab");
+    await expect(limit.getByRole("button", { name: "Resume" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(limit).toBeHidden();
+    await expect(card).toHaveCount(0);
+    expect(existsSync(mark)).toBe(false);
+    await expect(panel.getByRole("button", { name: /^4 crewmates at work, 1 stopped/ })).toBeVisible();
+
     // Plan bfc-1716 AC-14: a question has a line of its own under the plans, and
     // its sheet the answer above the session. At its cost limit it names the
     // amount; bfc closes it for good. All with the keyboard.

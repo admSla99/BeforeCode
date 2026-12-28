@@ -362,6 +362,20 @@ func TestDoctorSaysThatGateModelDoesNothing(t *testing.T) {
 	wantDoctor(t, mustBfc(t, repo, "doctor"), "ok", "config", "is valid")
 }
 
+// bfc-8dfc AC-3: run.parallel limits nothing any more, so bfc doctor says to
+// remove it, beside the other key that does nothing.
+func TestDoctorSaysThatRunParallelDoesNothing(t *testing.T) {
+	t.Parallel()
+	repo := newLocalRepo(t)
+	cfg := filepath.Join(repo, ".beforecode", "config.yaml")
+	const text = "version: 11\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\n"
+
+	writeFile(t, cfg, text+"run:\n  parallel: 2\n")
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "config", "is valid", "run.parallel does nothing", "remove it")
+	writeFile(t, cfg, text+"gate:\n  model: haiku\nrun:\n  parallel: 2\n")
+	wantDoctor(t, mustBfc(t, repo, "doctor"), "warn", "config", "gate.model does nothing", "run.parallel does nothing")
+}
+
 func TestDoctorOutsideARepository(t *testing.T) {
 	t.Parallel()
 	out, err := bfcIn(t, t.TempDir(), "doctor")

@@ -24,10 +24,6 @@ claude:
     - docs/
     - "**/*.md"
 
-run:
-  # Sessions the runner has at work at once.
-  parallel: 2
-
 check:
   # true: bfc done refuses a plan whose pull requests have no passing plan check.
   required: false

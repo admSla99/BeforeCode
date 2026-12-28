@@ -32,6 +32,7 @@ const quietAfter = 20 * time.Minute
 
 // The states of a Crewmate.
 const (
+	crewQueued      = "queued"      // it waits in the line, see its crewWait
 	crewWorking     = "working"     // the runner is alive and holds the Claim
 	crewStopped     = "stopped"     // bfc crew stop ended its turn; words start it again
 	crewStuck       = "stuck"       // it cannot go on and waits for the First mate; words start it again
@@ -50,7 +51,7 @@ func newCrewCmd() *cobra.Command {
 		Short: "Show, steer and stop the crewmates of this clone: one for each Task its runner started, and one for each question",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewAllowCmd(), newCrewReportCmd(), newCrewSpawnCmd(), newCrewShowCmd(), newCrewCloseCmd(), newCrewWorkCmd())
+	cmd.AddCommand(newCrewStatusCmd(), newCrewLogCmd(), newCrewSteerCmd(), newCrewStopCmd(), newCrewAllowCmd(), newCrewReportCmd(), newCrewSpawnCmd(), newCrewShowCmd(), newCrewCloseCmd(), newCrewResumeCmd(), newCrewWorkCmd())
 	return cmd
 }
 
@@ -63,6 +64,30 @@ type crewJSON struct {
 	// Questions are the Crewmates for a question. They stand apart, so that an
 	// older Desktop app does not take them for those of Tasks.
 	Questions []questionJSON `json:"questions"`
+	// Limit says that work waits at the limit of the subscription, null when
+	// none does.
+	Limit *limitJSON `json:"limit"`
+	// Queued are those of both kinds that are Queued. They are in no other
+	// list, so that an older Desktop app shows no wrong state for them.
+	Queued queuedJSON `json:"queued"`
+}
+
+type queuedJSON struct {
+	Crewmates []crewmateJSON `json:"crewmates"`
+	Questions []questionJSON `json:"questions"`
+}
+
+// takeQueued moves what is Queued out of all.
+func takeQueued[C any](all []C, state func(C) string) (rest, queued []C) {
+	rest, queued = []C{}, []C{}
+	for _, c := range all {
+		if state(c) == crewQueued {
+			queued = append(queued, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	return rest, queued
 }
 
 // finishedPlanJSON is a plan whose Tasks are all merged, after its Change
@@ -90,7 +115,8 @@ type crewmateJSON struct {
 	Task         string     `json:"task"`
 	Text         string     `json:"text"`
 	State        string     `json:"state"`
-	StoppedBy    *string    `json:"stopped_by"` // developer, firstmate or limit
+	StoppedBy    *string    `json:"stopped_by"` // developer, firstmate, limit or spend
+	Wait         *crewWait  `json:"wait,omitempty"`
 	Model        *string    `json:"model"`
 	Start        *time.Time `json:"start"`
 	End          *time.Time `json:"end"`
@@ -134,11 +160,13 @@ func newCrewStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "List the crewmates: what each works on, its state and its last activity",
 		Long: `Lists the crewmates of this clone: each Task that its runner started a session
-for, of the plans bfc work shows. A crewmate is working, stopped (bfc crew stop
-ended its turn, or it used up its cost limit), stuck (it cannot go on and waits for the First mate),
+for, of the plans bfc work shows. A crewmate is queued (it waits for room on this
+computer and starts by itself, or at the limit of the Claude subscription, and
+bfc crew resume starts it), working, stopped (bfc crew stop
+ended its turn, or it used up its cost limit or the credits of the account), stuck (it cannot go on and waits for the First mate),
 interrupted (its Claim is held and no runner works on it), paused, blocked or
 completed. After them come the crewmates for a question (bfc crew spawn), which
-are working, stopped, stuck, interrupted or answered; --all lists the closed
+are queued, working, stopped, stuck, interrupted or answered; --all lists the closed
 ones too. A working one whose session said nothing for 20 minutes is marked quiet; nothing
 stops it. It reads only this clone.`,
 		Args: cobra.NoArgs,
@@ -156,7 +184,17 @@ stops it. It reads only this clone.`,
 				return err
 			}
 			if asJSON {
-				return printIndented(cmd.OutOrStdout(), crewJSON{Crewmates: crew, Finished: finished, Questions: questions})
+				d, err := runDirOf(cmd.Context(), s)
+				if err != nil {
+					return err
+				}
+				out := crewJSON{Finished: finished}
+				if out.Limit, err = limitOf(cmd.Context(), s, d); err != nil {
+					return err
+				}
+				out.Crewmates, out.Queued.Crewmates = takeQueued(crew, func(c crewmateJSON) string { return c.State })
+				out.Questions, out.Queued.Questions = takeQueued(questions, func(q questionJSON) string { return q.State })
+				return printIndented(cmd.OutOrStdout(), out)
 			}
 			if len(crew) > 0 || len(questions) == 0 {
 				if err := printCrew(cmd.OutOrStdout(), crew); err != nil {
@@ -262,7 +300,7 @@ func gatherCrewAndPlans(ctx context.Context, s *store.Store, now time.Time) (cre
 	if err != nil {
 		return nil, nil, err
 	}
-	runner := runnerViews(d, shown)
+	runner, waiting := runnerViews(d, shown), d.waiting()
 	// Without the developer's file the limit is not known; what starts a
 	// Crewmate says so (budgetOf).
 	limit, _ := maxCrewCost(ctx, s)
@@ -276,7 +314,7 @@ func gatherCrewAndPlans(ctx context.Context, s *store.Store, now time.Time) (cre
 			finished = append(finished, finishedPlanJSON{Plan: v.ID.String(), ShortID: v.ShortID, At: *crewTime(at)})
 		}
 		in := crewPlan{
-			Plan: v, now: now, dir: d, runner: runner[v.ID], events: events, limit: limit,
+			Plan: v, now: now, dir: d, runner: runner[v.ID], waiting: waiting, events: events, limit: limit,
 			since:    core.TaskSince(v.ID, events, f.planBlob),
 			handoffs: parsed(f.files["handoff"], core.ParseHandoff),
 		}
@@ -300,6 +338,7 @@ type crewPlan struct {
 	now      time.Time
 	dir      runDir
 	runner   core.RunnerView
+	waiting  map[string]crewWait
 	events   []core.Event
 	since    map[string]time.Time
 	handoffs []core.Handoff
@@ -321,7 +360,11 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 	}
 	hasLog := err == nil
 	rec, hasRecord := p.dir.readRecord(p.ShortID, t.ID)
-	if !hasLog && !hasRecord {
+	wait, queued := p.dir.queuedTask(p.waiting, p.Plan, t.ID)
+	if queued {
+		c.Wait = &wait
+	}
+	if !hasLog && !hasRecord && !queued {
 		return c, false, nil
 	}
 	switch t.State {
@@ -335,6 +378,8 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 			c.State, c.StoppedBy = crewStopped, &st.By
 		case stuck:
 			c.State = crewStuck
+		case queued:
+			c.State = crewQueued
 		case p.runner.Works():
 			c.State = crewWorking
 		default:
@@ -345,10 +390,19 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 		if len(p.blocked[t.ID]) > 0 {
 			c.State = crewBlocked
 		}
+		if queued {
+			c.State = crewQueued
+		}
 	case core.TaskCompleted:
 		c.State = crewCompleted
 	default:
-		return c, false, nil // the runner is about to claim it
+		if !queued {
+			return c, false, nil // the runner is about to claim it
+		}
+		c.State = crewQueued
+	}
+	if c.State != crewQueued {
+		c.Wait = nil
 	}
 	cost, _ := p.dir.readCost(p.ShortID, t.ID)
 	c.Cost = crewBudget{crewCost: cost, Max: p.limit}.json()
@@ -366,7 +420,7 @@ func (p crewPlan) crewmate(t core.TaskView) (c crewmateJSON, ok bool, err error)
 	}
 	if rep, ok := p.dir.newestReport(p.ShortID, t.ID); ok {
 		c.Report = &crewReportJSON{ID: rep.ID, Kind: rep.Kind}
-		if c.State == crewStuck || c.atLimit() {
+		if c.State == crewStuck || c.atLimit() || c.StoppedBy != nil && *c.StoppedBy == bySpend {
 			line := firstLine(rep.Text)
 			c.LastReport = &line
 		}
@@ -560,6 +614,9 @@ func printCrew(w io.Writer, crew []crewmateJSON) error {
 		}
 		if c.atLimit() {
 			note += "; " + allowCommand(c.ID) + " allows more"
+		}
+		if c.Wait != nil {
+			note = c.Wait.text() + " since " + formatTime(c.Wait.Since)
 		}
 		if c.State == crewStuck {
 			note = "waits for the First mate; " + steerCommand(c.ShortID, c.Task) + " says something to it"

@@ -117,7 +117,8 @@ type questionJSON struct {
 	// Plan is the Short ID of the plan it is about.
 	Plan         *string         `json:"plan"`
 	State        string          `json:"state"`
-	StoppedBy    *string         `json:"stopped_by"` // developer, firstmate or limit
+	StoppedBy    *string         `json:"stopped_by"` // developer, firstmate, limit or spend
+	Wait         *crewWait       `json:"wait,omitempty"`
 	Model        *string         `json:"model"`
 	Start        time.Time       `json:"start"`
 	Closed       *time.Time      `json:"closed"`
@@ -153,6 +154,9 @@ func (d runDir) questionState(id string, rec taskRecord, now time.Time) (state s
 	if isFile(d.answeredMark(questionDir, id)) {
 		return crewAnswered, st
 	}
+	if _, waits := d.waiting()[id]; waits {
+		return crewQueued, st
+	}
 	if _, alive, _ := d.questionRun(id).readLock(staleAfter); alive {
 		return crewWorking, st
 	}
@@ -178,6 +182,9 @@ func (d runDir) questionOf(id string, now time.Time, limit float64) (q questionJ
 	state, st := d.questionState(id, rec, now)
 	if q.State = state; state == crewStopped {
 		q.StoppedBy = &st.By
+	}
+	if wait, ok := d.waiting()[id]; ok && state == crewQueued {
+		q.Wait = &wait
 	}
 	if rec.Question.Closed != nil {
 		q.Closed = crewTime(*rec.Question.Closed)
@@ -240,7 +247,7 @@ func gatherQuestions(ctx context.Context, s *store.Store, now time.Time, closed 
 
 // target is the Crewmate for the commands that say something to it.
 func (q questionJSON) target() crewmateJSON {
-	return crewmateJSON{ID: q.ID, ShortID: questionDir, Task: q.ID, Text: q.Goal, State: q.State, StoppedBy: q.StoppedBy, Cost: q.Cost}
+	return crewmateJSON{ID: q.ID, ShortID: questionDir, Task: q.ID, Text: q.Goal, State: q.State, StoppedBy: q.StoppedBy, Wait: q.Wait, Cost: q.Cost}
 }
 
 func printQuestions(w io.Writer, all []questionJSON) error {
@@ -253,6 +260,8 @@ func printQuestions(w io.Writer, all []questionJSON) error {
 		switch {
 		case q.State == crewClosed:
 			note = "bfc crew show " + q.ID + " has its reports"
+		case q.Wait != nil:
+			note = q.Wait.text() + " since " + formatTime(q.Wait.Since)
 		case q.Quiet:
 			note = "quiet since " + formatTime(q.LastActivity)
 		case q.StoppedBy != nil:
@@ -293,12 +302,19 @@ It is for the developer and their First mate: it refuses to run in any other
 agent.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			id, err := spawnQuestion(cmd, q)
+			id, limit, err := spawnQuestion(cmd, q)
 			if err != nil {
 				return fmt.Errorf("bfc crew spawn: %w", err)
 			}
 			if asJSON {
-				return printIndented(cmd.OutOrStdout(), steerJSON{ID: id, State: steerStarting, Message: id + " works on it in the background; bfc crew show " + id + " has what it finds."})
+				out := steerJSON{ID: id, State: steerStarting, Message: id + " works on it in the background; bfc crew show " + id + " has what it finds."}
+				if limit != "" {
+					out.State, out.Message = steerWaiting, limit
+				}
+				return printIndented(cmd.OutOrStdout(), out)
+			}
+			if limit != "" {
+				warn(cmd.ErrOrStderr(), errors.New(limit))
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), id)
 			return err
@@ -311,62 +327,63 @@ agent.`,
 	return cmd
 }
 
-// spawnQuestion starts a Crewmate for the question and returns its ID.
-func spawnQuestion(cmd *cobra.Command, q crewQuestion) (string, error) {
+// spawnQuestion starts a Crewmate for the question and returns its ID, and that
+// it waits at the limit of the subscription when it does.
+func spawnQuestion(cmd *cobra.Command, q crewQuestion) (id, limit string, err error) {
 	ctx := cmd.Context()
 	from, err := crewSender(cmd)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	q.Goal, q.Words = strings.TrimSpace(q.Goal), strings.TrimSpace(q.Words)
 	switch {
 	case q.Goal == "":
-		return "", errors.New("--goal is missing: say in one sentence what the crewmate finds out")
+		return "", "", errors.New("--goal is missing: say in one sentence what the crewmate finds out")
 	case strings.ContainsAny(q.Goal, "\r\n"):
-		return "", errors.New("--goal must be one line: one crewmate has one question")
+		return "", "", errors.New("--goal must be one line: one crewmate has one question")
 	case q.Words == "":
-		return "", errors.New("--words is missing: the words with which the developer asked")
+		return "", "", errors.New("--words is missing: the words with which the developer asked")
 	}
 	s, err := openPlans(cmd, forReading)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if from == fromFirstmate {
 		if err := checkSpawnWords(ctx, s, q.Words); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if q.Plan != "" {
 		v, err := resolvePlan(ctx, s, q.Plan)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		q.Plan = v.ShortID
 	}
 	if _, err := maxCrewCost(ctx, s); err != nil {
-		return "", err
+		return "", "", err
 	}
 	_, model, err := claudeSettings(s)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	d, err := runDirOf(ctx, s)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, line := range closeOldQuestions(ctx, s, d, time.Now()) {
 		warn(cmd.ErrOrStderr(), errors.New(line))
 	}
-	id, err := d.newQuestion(q, model)
+	id, err = d.newQuestion(q, model)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := startQuestion(cmd, d, id); err != nil {
 		_ = os.Remove(d.wake(questionDir, id))
 		_ = os.Remove(d.taskRecord(questionDir, id))
-		return "", err
+		return "", "", err
 	}
-	return id, nil
+	return id, d.limitLine(id), nil
 }
 
 // newQuestion writes the record of a new Crewmate and asks for its process.
@@ -464,6 +481,9 @@ func printQuestion(w io.Writer, q questionShowJSON) error {
 	if q.StoppedBy != nil {
 		state += " by " + senderName(*q.StoppedBy)
 	}
+	if q.Wait != nil {
+		state += ", " + q.Wait.text()
+	}
 	fmt.Fprintf(&b, "State:     %s\n", state)
 	if q.Plan != nil {
 		fmt.Fprintf(&b, "Plan:      %s\n", *q.Plan)
@@ -547,6 +567,8 @@ func closeQuestion(ctx context.Context, s *store.Store, d runDir, id string, sti
 			return nil
 		case q.State == crewWorking:
 			return fmt.Errorf("%s works; bfc crew stop %s ends its turn first", id, id)
+		case q.State == crewQueued:
+			return fmt.Errorf("%s %s; bfc crew stop %s takes it out of the line first", id, q.Wait.text(), id)
 		case q.State == crewClosed:
 			return nil
 		}

@@ -95,7 +95,7 @@ it.concurrent("reads the crewmates of its clone and a session", async (test) => 
   await expect(ana.service.CrewLog(ana.dir, `${short}/T-9`, -1)).rejects.toThrow("bfc crew status");
   await ana.service.OpenRepository(ana.dir);
   // An open Task has a log but no crewmate.
-  expect(await waitFor(() => ana.sent.crew.at(-1), 30_000)).toEqual({ repository: ana.dir, crewmates: [], questions: [] });
+  expect(await waitFor(() => ana.sent.crew.at(-1), 30_000)).toEqual({ repository: ana.dir, crewmates: [], questions: [], queued: { crewmates: [], questions: [] }, limit: null });
 
   // Plan bfc-1716 (#326): a question that was answered, its reports, and closing it.
   const crew = join(ana.dir, ".git", "beforecode", "run", "crew");

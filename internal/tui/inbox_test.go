@@ -431,6 +431,18 @@ func TestInboxQuestionNamesTheTaskItBlocks(t *testing.T) {
 	}
 }
 
+// Plan bfc-8dfc AC-10: the work that waits at the limit of the subscription is
+// one item of Ready for you, however many Crewmates wait.
+func TestInboxShowsTheLimitOnce(t *testing.T) {
+	w := core.Waiting{Limit: &core.WaitingLimit{Waiting: []string{"bfc-5v7x/T-1", "bfc-5v7x/T-2"}, Command: "bfc crew resume"}}
+	out := runInbox(t, &fakePlans{me: adaP, waiting: w}, 160, 24, "1 thing needs you.")
+	for _, want := range []string{"1 limit", "Limit     The limit of the Claude subscription keeps bfc-5v7x/T-1, bfc-5v7x/T-2 waiting; bfc crew resume starts it."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the Inbox lacks %q:\n%s", want, out)
+		}
+	}
+}
+
 // Issue #235 AC-1, AC-2, AC-3: Ready for you lists a Blocked Task, from a
 // failure its agent could not repair or from a Question, with the first line
 // of its Handoff, and the Question with the Task it blocks; the two Tasks

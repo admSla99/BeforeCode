@@ -46,7 +46,7 @@ func newCrewSteerCmd() *cobra.Command {
 		Use:   "steer <Short ID>/T-<n> | <crew-ID> [-m <text>]",
 		Short: "Say something to a crewmate while it works, or start a stopped one again",
 		Long: `Says something to a crewmate. A working one reads it when the command it runs
-ends, and goes on with it in the same session. A stopped, stuck, interrupted or
+ends, and goes on with it in the same session, and a queued one when it starts. A stopped, stuck, interrupted or
 paused one is started again with it, and one that answered a question is asked
 further. The text comes from -m or, without it, from stdin.
 
@@ -87,7 +87,7 @@ func newCrewStopCmd() *cobra.Command {
 		Long: `Ends the turn of a working crewmate, and the command it runs. Its Claim, its
 session and its worktree with every change stay, and the other Tasks go on. It
 stays stopped, also for bfc run <id>, until bfc crew steer says something to
-it. bfc run stop <id> gives the Tasks back instead.
+it. A queued one leaves the line. bfc run stop <id> gives the Tasks back instead.
 
 It is for the developer and their First mate: it refuses to run in any other
 agent.`,
@@ -145,7 +145,11 @@ func (c crewTarget) claim() string {
 	if c.isQuestion() {
 		return c.ID
 	}
-	return c.plan.Status.Tasks[c.Task].Claim.Event.String()
+	ts := c.plan.Status.Tasks[c.Task]
+	if ts.State != core.TaskClaimed {
+		return "" // a Queued one that has not begun
+	}
+	return ts.Claim.Event.String()
 }
 
 // startCrewmate starts the process that takes the Crewmate up again, or tells
@@ -169,7 +173,9 @@ func openCrew(cmd *cobra.Command, id string) (*store.Store, runDir, string, stri
 	}
 	d, err := runDirOf(cmd.Context(), s)
 	if err == nil && !isFile(d.taskLog(short, task)) && !isFile(d.taskRecord(short, task)) {
-		err = noCrewmate(id) // before the lock, which is a file too
+		if _, queued := d.waiting()[id]; !queued { // one that has not begun has no files
+			err = noCrewmate(id) // before the lock, which is a file too
+		}
 	}
 	return s, d, short, task, err
 }
@@ -293,7 +299,7 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 	if err != nil {
 		return fail(err)
 	}
-	wake := false
+	wake, queued := false, false
 	files := fileChanges{}
 	if from == fromFirstmate {
 		if wake, err = inWake(ctx, s); err != nil {
@@ -322,6 +328,14 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 		}
 		// A stop that the runner has not followed yet leaves no turn to read
 		// these words.
+		if c.State == crewQueued && !isFile(d.halt(short, task)) {
+			queued = true
+			out.Message = id + " " + c.Wait.text() + " and reads it when it starts."
+			if c.Wait.Reason == core.WaitsLimit && !d.goesOn(id) {
+				out.Message += " " + resumeCommand + " starts it."
+			}
+			return nil
+		}
 		if c.State != crewWorking || isFile(d.halt(short, task)) {
 			out.State = steerStarting
 			var err error
@@ -355,6 +369,12 @@ func steer(cmd *cobra.Command, id, from, text string) (steerJSON, error) {
 				})))
 		}
 		out.Message = id + " goes on with it: " + line
+		if limit := d.limitLine(id); limit != "" {
+			out.State, out.Message = steerWaiting, limit+" It reads the words then."
+		}
+		return out, nil
+	}
+	if queued {
 		return out, nil
 	}
 	for deadline := time.Now().Add(steerWait); time.Now().Before(deadline); {
@@ -394,14 +414,21 @@ func stopCrewmate(cmd *cobra.Command, id, by string) (steerJSON, error) {
 			return fmt.Errorf("%s is stopped already; %s starts it again", id, startCommand(id, *c.StoppedBy))
 		case d.isMerging(short, task):
 			return fmt.Errorf("the stop came too late: %s has finished and its work is being merged", id)
-		case c.State == crewWorking:
+		case c.State == crewQueued && c.isQuestion() && c.Wait.Reason == core.WaitsLimit:
+			// Its process may have ended: nothing else takes it out.
+			working = true
+			d.takeWake(short, task)
+			return errors.Join(writeJSON(d.halt(short, task), req), d.leaveLimit(func(e string) bool { return e == id }))
+		case c.State == crewQueued && claim == "":
+			return fmt.Errorf("%s has not begun: it %s and has no Claim; bfc run stop %s takes its plan from the runner", id, c.Wait.text(), short)
+		case c.State == crewWorking || c.State == crewQueued && c.isQuestion():
 			working = true
 			d.takeWake(short, task) // of words before this stop, which wins
 			return writeJSON(d.halt(short, task), req)
-		case c.State == crewInterrupted:
+		case c.State == crewInterrupted || c.State == crewQueued:
 			req.Claim = claim
 			d.takeWake(short, task)
-			return writeJSON(d.mark(short, task), req)
+			return errors.Join(writeJSON(d.mark(short, task), req), d.leaveLimit(func(e string) bool { return e == id }))
 		}
 		return fmt.Errorf("%s is %s, so there is no turn to stop", id, c.State)
 	})

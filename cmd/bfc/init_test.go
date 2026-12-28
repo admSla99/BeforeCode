@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/admSla99/BeforeCode/internal/config"
+	"github.com/admSla99/BeforeCode/internal/room"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
@@ -84,7 +86,36 @@ var noConfigDir = filepath.Join(os.TempDir(), "bfc-test-no-config-dir")
 // test's environment.
 func inPlace(t *testing.T, dir string) context.Context {
 	// No user config directory: bfc doctor does not read the user's real one.
-	return withPlace(context.Background(), place{dir: dir, env: envOf(t), configDir: noConfigDir})
+	return withPlace(context.Background(), place{dir: dir, env: envOf(t), configDir: noConfigDir, room: roomIn(t)})
+}
+
+// testRooms holds, per test, what a reading of the computer finds.
+var testRooms sync.Map // *testing.T → func() (room.Reading, error)
+
+// setRoom says for the commands of the test what a reading finds.
+func setRoom(t *testing.T, read func() (room.Reading, error)) {
+	t.Helper()
+	if _, loaded := testRooms.Swap(t, read); !loaded {
+		t.Cleanup(func() { testRooms.Delete(t) })
+	}
+}
+
+// roomFor makes a reading of a computer with room for n Crewmates of the clone.
+// It is older than all of them, so each at work counts and no test waits until
+// one settled.
+func roomFor(n int) (room.Reading, error) {
+	return room.Reading{Began: time.Unix(0, 0), Idle: float64(n) * room.Processors / 0.8, Processors: 1000, Available: 1 << 50, Installed: 1 << 50}, nil
+}
+
+// roomIn reads what the test said last, by default room for many: how loaded
+// the computer of the tests is must not matter.
+func roomIn(t *testing.T) func(context.Context) (room.Reading, error) {
+	return func(context.Context) (room.Reading, error) {
+		if read, ok := testRooms.Load(t); ok {
+			return read.(func() (room.Reading, error))()
+		}
+		return roomFor(100)
+	}
 }
 
 // testEnvs holds, per test, the environment variables that bfc and git get

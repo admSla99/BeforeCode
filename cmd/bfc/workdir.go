@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/admSla99/BeforeCode/internal/room"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
@@ -31,6 +32,9 @@ type place struct {
 	// terminal makes bfc treat its stdin as a terminal, so that tests
 	// can answer the questions bfc asks only on one.
 	terminal bool
+	// room replaces the reading of the computer (internal/room), so that
+	// tests say how many crewmates fit.
+	room func(context.Context) (room.Reading, error)
 }
 
 type placeKey struct{}

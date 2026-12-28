@@ -41,7 +41,7 @@ export function App() {
   // The clock ticks every 5 s; the groups change with the day only.
   const day = s.now.toDateString();
   const groups = useMemo(() => planGroups({ work: s.work, plans: s.plans ?? [], inbox: s.inbox }, new Date(day)), [s.work, s.plans, s.inbox, day]);
-  const cards = useMemo(() => cardsOf(s.inbox), [s.inbox]);
+  const cards = useMemo(() => cardsOf(s.inbox, s.limit), [s.inbox, s.limit]);
   const items = useMemo(() => conversation(s.conversation, s.exchanges), [s.conversation, s.exchanges]);
 
   const crew = useMemo(() => crewPlans(s.work, s.crew, s.now), [s.work, s.crew, s.now]);
@@ -119,10 +119,12 @@ export function App() {
             onAnswer={app.decide.answer}
             onSkip={app.decide.skip}
             onPullRequest={app.openPullRequest}
+            onResume={app.resumeCrew}
+            now={s.now}
             onDone={() => box.current?.focus()}
           />
         )}
-        <CrewPanel plans={crew} questions={questions} open={lineOpen[place]} onFold={(open) => setLineOpen({ ...lineOpen, [place]: open })} onOpen={openCrewmate} />
+        <CrewPanel plans={crew} questions={questions} limit={s.limit} now={s.now} onResume={app.resumeCrew} onAutoResume={app.setAutoResume} open={lineOpen[place]} onFold={(open) => setLineOpen({ ...lineOpen, [place]: open })} onOpen={openCrewmate} />
         <MessageBox
           box={box}
           working={working(s.exchanges)}

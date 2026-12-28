@@ -35,7 +35,8 @@ const doneDays = 7;
 /** groupOf is the one rule for the group of a plan; waits says that the Inbox has an item of it. */
 function groupOf({ state, phase }: Pick<WorkPlan, "state" | "phase">, viewer: Person, waits: boolean): GroupId {
   if (state === "done") return "done";
-  if (waits || waitsOn({ phase }, viewer)) return "you";
+  // What waits at the limit of the subscription is one card for all plans (#323).
+  if (waits || (phase?.name !== "queued" && waitsOn({ phase }, viewer))) return "you";
   if (phase ? ["working", "reviewing", "queued", "stuck"].includes(phase.name) : state === "in-progress") return "working";
   return state === "draft" ? "drafts" : "others";
 }

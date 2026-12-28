@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -77,19 +76,5 @@ func TestClaimSelectsDependencyReadyTask(t *testing.T) {
 	}
 	if _, err := bfcIn(t, dir, "claim", short); err == nil {
 		t.Fatal("claimed a dependency-blocked Task")
-	}
-}
-
-// Issue #223 and ADR 0037: the runner uses the configured limit, default two.
-func TestRunParallelConfig(t *testing.T) {
-	t.Parallel()
-	dir, short, _, _ := implementRepo(t)
-	writeFile(t, filepath.Join(dir, ".beforecode", "config.yaml"), "version: 11\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nrun:\n  parallel: 3\n")
-	su, err := newImplementSetup(inPlace(t, dir), implementIn(t, dir).cmd, short, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if su.parallel != 3 {
-		t.Fatalf("parallel = %d, want 3", su.parallel)
 	}
 }

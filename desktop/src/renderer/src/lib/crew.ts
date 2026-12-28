@@ -1,10 +1,10 @@
 // What the panel of the crewmates and the sheet with a session say (#322).
 // bfc decides who is a crewmate and its state; the plan and its after: lines
 // come from bfc work.
-import type { Crewmate, CrewEntry, CrewQuestion, CrewWords, Person, Work, WorkPlan, WorkTask } from "@shared/types";
+import type { CrewLimit, Crewmate, CrewEntry, CrewQuestion, CrewWords, Person, Work, WorkPlan, WorkTask } from "@shared/types";
 import type { LineTask } from "./crewline";
 import { entryWords } from "./steps";
-import { duration, nameOf, waitsOn } from "./work";
+import { duration, nameOf, queuedWords, waitsOn } from "./work";
 
 /** Mark is the form of a Task on the line; the words under it say the same. */
 export type Mark = "waits" | "works" | "quiet" | "needs" | "stopped" | "done";
@@ -27,6 +27,8 @@ export interface CrewPlan {
   working: number;
   stopped: number;
   stuck: number;
+  /** How many are Queued (#323). */
+  queued: number;
   tasks: CrewTask[];
 }
 
@@ -71,7 +73,24 @@ const quietWords = (c: AnyCrewmate, now: Date) => (c.last_activity ? `Quiet sinc
 /** speaker names who said words to a crewmate or stopped it. */
 export const speaker = (from: string | null | undefined): string => (from === "firstmate" ? "First mate" : "You");
 
-const stoppedWords = (c: AnyCrewmate) => (c.stopped_by === "limit" ? `At its cost limit, ${costWords(c)}` : `Stopped by ${c.stopped_by === "firstmate" ? "the First mate" : "you"}`);
+function stoppedWords(c: AnyCrewmate): string {
+  if (c.stopped_by === "limit") return `At its cost limit, ${costWords(c)}`;
+  if (c.stopped_by === "spend") return "Out of credits or at a spending cap";
+  return `Stopped by ${c.stopped_by === "firstmate" ? "the First mate" : "you"}`;
+}
+
+/** resetWords says when the limit of the subscription resets, in the time of this computer, "" when that is not known. */
+const resetWords = (reset: string | null | undefined, now: Date) => (reset ? `, which ${Date.parse(reset) > now.getTime() ? "resets" : "reset"} at ${clock(reset, now)}` : "");
+
+/** limitWords is the limit of the subscription in a sentence, and what comes next. */
+export function limitWords(limit: CrewLimit, now: Date): { limit: string; next: string } {
+  const next = !limit.auto_resume
+    ? `${limit.waiting.length === 1 ? "1 waits" : `${limit.waiting.length} wait`} until you resume.`
+    : limit.next && Date.parse(limit.next) > now.getTime()
+      ? `Tries again at ${clock(limit.next, now)}.`
+      : "Tries again now.";
+  return { limit: `At the limit of the Claude subscription${resetWords(limit.reset, now)}.`, next };
+}
 
 const stuckWords = "Waits for the First mate";
 
@@ -89,6 +108,8 @@ function stateOf(task: WorkTask, crewmate: Crewmate | null, viewer: Person, mine
       return is("needs", stoppedWords(crewmate!));
     case "stuck":
       return is("stopped", stuckWords);
+    case "queued":
+      return is(crewmate!.start ? "stopped" : "waits", queuedWords(crewmate!.wait));
     case "interrupted":
       return is("stopped", "Interrupted");
     case "paused":
@@ -117,6 +138,7 @@ export function crewPlans(work: Work | null, crewmates: Crewmate[], now: Date): 
       working: [...own.values()].filter(works).length,
       stopped: [...own.values()].filter((c) => c.state === "stopped").length,
       stuck: [...own.values()].filter((c) => c.state === "stuck").length,
+      queued: [...own.values()].filter((c) => c.state === "queued").length,
       tasks: tasks.map((task, i) => {
         const crewmate = own.get(task.id) ?? null;
         const state = stateOf(task, crewmate, viewer, mine, now);
@@ -143,6 +165,8 @@ export function questionLine(question: CrewQuestion, now: Date): QuestionLine {
       return is("needs", stoppedWords(question));
     case "stuck":
       return is("stopped", "Stuck");
+    case "queued":
+      return is(question.start ? "stopped" : "waits", queuedWords(question.wait));
     case "answered":
       return is("done", "Answered");
     case "interrupted":
@@ -153,14 +177,17 @@ export function questionLine(question: CrewQuestion, now: Date): QuestionLine {
 }
 
 /** atWork says how many crewmates work, and how many are in another state. */
-export function atWork(working: number, stopped = 0, stuck = 0, answered = 0, interrupted = 0): string {
-  const parts = [[working, "at work"] as const, [stopped, "stopped"] as const, [stuck, "stuck"] as const, [interrupted, "interrupted"] as const, [answered, "answered"] as const].filter(([count]) => count);
+export function atWork(working: number, stopped = 0, stuck = 0, answered = 0, interrupted = 0, queued = 0): string {
+  const parts = [[working, "at work"] as const, [queued, "queued"] as const, [stopped, "stopped"] as const, [stuck, "stuck"] as const, [interrupted, "interrupted"] as const, [answered, "answered"] as const].filter(([count]) => count);
   if (!parts.length) return "No crewmate at work";
   return parts.map(([count, what], i) => `${count}${i ? "" : count === 1 ? " crewmate" : " crewmates"} ${what}`).join(", ");
 }
 
 /** canSteer says whether bfc can say something to a crewmate and stop it. */
 export const canSteer = (c: AnyCrewmate): boolean => c.stopped_by !== undefined;
+
+/** canStop says whether there is something to stop: a turn, a question that is Queued, which leaves the line, or a Queued Task that has a Claim already. */
+export const canStop = (c: AnyCrewmate): boolean => canSteer(c) && (c.state === "working" || (c.state === "queued" && (isQuestion(c) || c.start !== null)));
 
 /** noWords says why a crewmate takes no words, "" when it does. */
 export const noWords = (c: AnyCrewmate): string => {
@@ -213,7 +240,9 @@ export function crewmateWords(c: AnyCrewmate, now: Date): string {
   const ran = c.start && end ? ` after ${duration(c.start, new Date(end))}` : "";
   const ended = end ? `. Its session ended ${clock(end, now)}${ran}` : ". Its session ended";
   const running = c.start ? ` for ${duration(c.start, now)}` : "";
+  const queued = c.wait?.reason === "limit" ? `Queued at the limit of the Claude subscription${resetWords(c.wait.reset, now)}. Its work is kept` : "Queued. It waits for room on this computer and starts by itself";
   const state = {
+    queued,
     working: c.quiet ? `${quietWords(c, now)}, still at work${running}` : `At work${running}`,
     stopped: `${stoppedWords(c)}. Its work is kept, and it goes on when you ${isSpent(c) ? "allow more" : "say something to it"}`,
     stuck: isQuestion(c) ? "Stuck. It could not find it out; it goes on when you say something to it" : `${stuckWords}. It cannot go on; its work is kept, and it goes on when you say something to it`,

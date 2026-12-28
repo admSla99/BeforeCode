@@ -29,13 +29,15 @@ func (p *tuiPlans) TaskRuns(ctx context.Context, short string) ([]tui.TaskRun, e
 	}
 	st, _ := d.readState(v.ShortID)
 	var runs []tui.TaskRun
+	waiting := d.waiting()
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
 		rec, ours := d.ours(v, t.ID)
 		lines, err := readRunLines(d.taskLog(v.ShortID, t.ID))
 		if err != nil {
 			return nil, err
 		}
-		if !ours && len(lines) == 0 {
+		wait, queued := d.queuedTask(waiting, v, t.ID)
+		if !ours && len(lines) == 0 && !queued {
 			continue
 		}
 		// x gives the Task of a stopped or stuck Crewmate back too.
@@ -45,7 +47,11 @@ func (p *tuiPlans) TaskRuns(ctx context.Context, short string) ([]tui.TaskRun, e
 			cost = mark.Cost
 		}
 		_, stuck := d.stuck(v, t.ID)
-		runs = append(runs, tui.TaskRun{Task: t.ID, Running: stopped || stuck || ours && alive && st.State == runRunning && t.State == core.TaskClaimed, Stopped: stopped, AtLimit: cost, Stuck: stuck, Elapsed: time.Since(rec.Claimed), Lines: lines})
+		run := tui.TaskRun{Task: t.ID, Running: stopped || stuck || ours && alive && st.State == runRunning && t.State == core.TaskClaimed, Stopped: stopped, AtLimit: cost, Stuck: stuck, Elapsed: time.Since(rec.Claimed), Lines: lines}
+		if queued && !stopped && !stuck {
+			run.Queued = wait.text()
+		}
+		runs = append(runs, run)
 	}
 	return runs, nil
 }

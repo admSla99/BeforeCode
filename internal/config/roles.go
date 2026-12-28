@@ -74,7 +74,19 @@ const (
 	KeyMCP      = "mcp"
 	KeyCommands = "commands"
 	KeyMaxCost  = "max_cost"
+	// KeyAutoResume says whether work that waited at the limit of the
+	// subscription goes on by itself.
+	KeyAutoResume = "auto_resume"
 )
+
+// The values of KeyAutoResume. Without the key it is Off.
+const (
+	On  = "on"
+	Off = "off"
+)
+
+// CrewmateKeys are the keys of the role CrewmateRole only.
+var CrewmateKeys = []string{KeyMaxCost, KeyAutoResume}
 
 // RoleKeys are the keys of a role that every file may have, in the order bfc
 // shows them. KeyCommands is one of the First mate only.
@@ -83,15 +95,15 @@ var RoleKeys = []string{KeyEffort, KeySkills, KeyTools, KeyMCP, KeyCommands}
 // CommandsRole is the one role with KeyCommands.
 const CommandsRole = "firstmate"
 
-// CrewmateRole is the one role with KeyMaxCost, which only a personal file
-// has: it says what one developer wants to spend, not what the team relies on.
+// CrewmateRole is the one role with CrewmateKeys, which only a personal file
+// has: they spend what one developer pays for, and the team relies on neither.
 const CrewmateRole = "crewmate"
 
 // KeysOf returns the keys of the role name.
 func KeysOf(name string) []string {
 	keys := slices.DeleteFunc(slices.Clone(RoleKeys), func(key string) bool { return key == KeyCommands && name != CommandsRole })
 	if name == CrewmateRole {
-		keys = append(keys, KeyMaxCost)
+		keys = append(keys, CrewmateKeys...)
 	}
 	return keys
 }
@@ -125,6 +137,8 @@ type Role struct {
 	Commands    []string
 	// MaxCost is max_cost, what one crewmate may cost, in cents. 0 is no limit.
 	MaxCost int64
+	// AutoResume is On or Off, "" without the key.
+	AutoResume string
 }
 
 // MaxCostUSD is MaxCost in dollars.
@@ -145,6 +159,8 @@ func (r Role) Has(key string) bool {
 		return r.AllCommands || r.Commands != nil
 	case KeyMaxCost:
 		return r.MaxCost != 0
+	case KeyAutoResume:
+		return r.AutoResume != ""
 	}
 	return false
 }
@@ -164,6 +180,8 @@ func (r *Role) Take(key string, from Role) {
 		r.AllCommands, r.Commands = from.AllCommands, from.Commands
 	case KeyMaxCost:
 		r.MaxCost = from.MaxCost
+	case KeyAutoResume:
+		r.AutoResume = from.AutoResume
 	}
 }
 
@@ -186,6 +204,10 @@ func (r Role) Value(key string) any {
 		return nil
 	case key == KeyMaxCost:
 		return r.MaxCostUSD()
+	case key == KeyAutoResume && r.AutoResume == "":
+		return Off
+	case key == KeyAutoResume:
+		return r.AutoResume
 	case r.AllCommands:
 		return CommandsAll
 	}
@@ -230,8 +252,8 @@ func parseRoles(n yaml.Node, file string, personal bool) (map[string]Role, error
 			}
 			for j := 0; j+1 < len(body.Content); j += 2 {
 				key := body.Content[j].Value
-				if key == KeyMaxCost && name == CrewmateRole && !personal {
-					return nil, fmt.Errorf("%s: roles.%s.%s is a personal setting: it says what one developer wants to spend; bfc config set %s.%s sets it in your clone", file, name, key, name, key)
+				if slices.Contains(CrewmateKeys, key) && name == CrewmateRole && !personal {
+					return nil, fmt.Errorf("%s: roles.%s.%s is a personal setting, because it spends what one developer pays for; bfc config set %s.%s sets it in your clone", file, name, key, name, key)
 				}
 				if r.Has(key) {
 					return nil, fmt.Errorf("%s: roles.%s.%s stands there twice", file, name, key)
@@ -299,6 +321,14 @@ func (r *Role) set(name, key string, v *yaml.Node) error {
 			return nil
 		}
 		r.Commands, err = names(v, "command prefixes", nil)
+	case KeyAutoResume:
+		if name != CrewmateRole {
+			return fmt.Errorf("is a key of %s only", CrewmateRole)
+		}
+		if v.Kind != yaml.ScalarNode || v.Value != On && v.Value != Off {
+			return fmt.Errorf("must be on or off, not %q", v.Value)
+		}
+		r.AutoResume = v.Value
 	case KeyMaxCost:
 		if name != CrewmateRole {
 			return fmt.Errorf("is a key of %s only", CrewmateRole)
@@ -436,7 +466,7 @@ func valueNode(key, value string) (*yaml.Node, error) {
 		}
 		return &yaml.Node{Kind: yaml.ScalarNode, Value: value}, nil
 	}
-	word := key == KeyEffort ||
+	word := key == KeyEffort || key == KeyAutoResume ||
 		key == KeySkills && slices.Contains([]string{SkillsOff, SkillsProject, SkillsAll}, value) ||
 		key == KeyCommands && value == CommandsAll
 	if word {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/room"
 	"github.com/admSla99/BeforeCode/internal/store"
 )
 
@@ -185,22 +186,24 @@ func TestRunLostClaimStartsNothing(t *testing.T) {
 
 }
 
-// Issue #223 AC-1: even three independent Tasks obey the configured session limit.
-func TestRunParallelLimit(t *testing.T) {
+// bfc-8dfc AC-3: as many independent Tasks run at once as there is room for, also
+// with run.parallel: 2, and the others start by themselves.
+func TestTasksStartByRoom(t *testing.T) {
 	t.Parallel()
-	for _, limit := range []int{1, 2, 3} {
+	for _, limit := range []int{1, 3, 5} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			t.Parallel()
 			dir, short, id, _, record := implementedRepo(t)
-			doc := strings.Replace(twoTasksPlan, "- T-2: Wire the flag,\n  behind the setting.", "- T-2: Separate.\n  after: none\n- T-3: Another.\n  after: none", 1)
+			doc := strings.Replace(twoTasksPlan, "- T-2: Wire the flag,\n  behind the setting.", "- T-2: Separate.\n  after: none\n- T-3: Another.\n  after: none\n- T-4: Fourth.\n  after: none\n- T-5: Fifth.\n  after: none", 1)
 			writeRef(t, dir, "independent Tasks", map[string][]byte{core.PlanDir(id) + "/plan.md": []byte(doc)})
 			as(t, dir, janaP)
 			mustBfc(t, dir, "approve", short)
 			as(t, dir, adaP)
-			writeFile(t, filepath.Join(dir, ".beforecode", "config.yaml"), fmt.Sprintf("version: 11\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  command: '%s'\nrun:\n  parallel: %d\n", fakeClaude(t), limit))
+			writeFile(t, filepath.Join(dir, ".beforecode", "config.yaml"), fmt.Sprintf("version: 11\napproval:\n  required_approvals: 1\nsync:\n  enabled: false\nclaude:\n  command: '%s'\nrun:\n  parallel: 2\n", fakeClaude(t)))
+			started := make(chan struct{}, 5)
+			setRoom(t, func() (room.Reading, error) { return roomFor(limit) })
 			var mu sync.Mutex
 			active, peak := 0, 0
-			started := make(chan struct{}, 3)
 			release := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
@@ -233,6 +236,17 @@ func TestRunParallelLimit(t *testing.T) {
 					t.Fatal("runner did not fill available session slots")
 				}
 			}
+			if limit < 5 {
+				// The others get a new reading, and still no room.
+				d := runDirIn(t, dir)
+				seen := time.Now()
+				for l := d.readRoom(); l.Reading == nil || l.Reading.At.Before(seen); l = d.readRoom() {
+					time.Sleep(20 * time.Millisecond)
+				}
+				if l := d.readRoom(); len(l.Working) != limit || len(l.Line) != 5-limit {
+					t.Errorf("%d at work and %d in the line, want %d and %d", len(l.Working), len(l.Line), limit, 5-limit)
+				}
+			}
 			close(release)
 			select {
 			case err := <-done:
@@ -248,7 +262,7 @@ func TestRunParallelLimit(t *testing.T) {
 			if peak != limit {
 				t.Fatalf("peak sessions = %d, want %d", peak, limit)
 			}
-			if len(sessionDirs(t, record)) != 3 {
+			if len(sessionDirs(t, record)) != 5 {
 				t.Fatal("not all independent Tasks ran")
 			}
 		})

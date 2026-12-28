@@ -9,10 +9,12 @@ import type {
   Crew,
   CrewEntry,
   CrewCost,
+  CrewLimit,
   CrewLog,
   Crewmate,
   CrewQuestion,
   CrewReport,
+  CrewWait,
   CrewWords,
   FirstmateLogEvent,
   FirstmateTurn,
@@ -166,6 +168,8 @@ export const inbox = object<InboxData>({
   }),
 });
 
+const crewWait = object<CrewWait>({ reason: text, since: text, reset: optional(nullable(text)) });
+
 /** work is bfc work --json; the app adds repository and seq. */
 export const work = object<Work>({
   repository: text,
@@ -177,7 +181,7 @@ export const work = object<Work>({
       title: text,
       state: text,
       phase: nullable(object<WorkPhase>({ name: text, message: text, waits_on: list(person), command: text })),
-      tasks: list(object<WorkTask>({ id: text, text, state: text, holder: nullable(person), agent: text, since: nullable(text), waits_for: texts })),
+      tasks: list(object<WorkTask>({ id: text, text, state: text, holder: nullable(person), agent: text, since: nullable(text), waits_for: texts, queued: optional(crewWait) })),
       steps: list(object<WorkStep>({ step: text, state: text, round: number, verdict: text, number })),
     }),
   ),
@@ -191,49 +195,51 @@ const crewEntry = object<CrewEntry>({ at: nullable(text), kind: text, text, tool
 const crewCost = object<CrewCost>({ spent: number, limit: nullable(number), allow: nullable(number) });
 const reportName = nullable(object<{ id: string; kind: string }>({ id: text, kind: text }));
 
+const crewmate = object<Crewmate>({
+  id: text,
+  short_id: text,
+  title: text,
+  task: text,
+  text,
+  state: text,
+  stopped_by: optional(nullable(text)),
+  wait: optional(crewWait),
+  model: nullable(text),
+  start: nullable(text),
+  end: nullable(text),
+  last_activity: nullable(text),
+  quiet: flag,
+  last_report: nullable(text),
+  report: optional(reportName),
+  cost: optional(crewCost),
+  last_entry: nullable(crewEntry),
+});
+
+const crewQuestion = object<CrewQuestion>({
+  id: text,
+  goal: text,
+  words: text,
+  state: text,
+  stopped_by: nullable(text),
+  wait: optional(crewWait),
+  model: nullable(text),
+  start: nullable(text),
+  last_activity: nullable(text),
+  quiet: flag,
+  last_report: nullable(text),
+  report: reportName,
+  cost: crewCost,
+  last_entry: nullable(crewEntry),
+});
+
 /** crew is bfc crew status --json; the app adds repository. */
 export const crew = object<Crew>({
   repository: text,
-  crewmates: list(
-    object<Crewmate>({
-      id: text,
-      short_id: text,
-      title: text,
-      task: text,
-      text,
-      state: text,
-      stopped_by: optional(nullable(text)),
-      model: nullable(text),
-      start: nullable(text),
-      end: nullable(text),
-      last_activity: nullable(text),
-      quiet: flag,
-      last_report: nullable(text),
-      report: optional(reportName),
-      cost: optional(crewCost),
-      last_entry: nullable(crewEntry),
-    }),
-  ),
+  crewmates: list(crewmate),
   finished: optional(list(object<{ short_id: string; at: string }>({ short_id: text, at: text }))),
-  questions: optional(
-    list(
-      object<CrewQuestion>({
-        id: text,
-        goal: text,
-        words: text,
-        state: text,
-        stopped_by: nullable(text),
-        model: nullable(text),
-        start: nullable(text),
-        last_activity: nullable(text),
-        quiet: flag,
-        last_report: nullable(text),
-        report: reportName,
-        cost: crewCost,
-        last_entry: nullable(crewEntry),
-      }),
-    ),
-  ),
+  questions: optional(list(crewQuestion)),
+  queued: optional(object<NonNullable<Crew["queued"]>>({ crewmates: list(crewmate), questions: list(crewQuestion) })),
+  limit: optional(nullable(object<CrewLimit>({ since: text, reset: nullable(text), waiting: texts, auto_resume: flag, next: nullable(text) }))),
 });
 
 /** crewReports are the reports of bfc crew show --json, oldest first. */

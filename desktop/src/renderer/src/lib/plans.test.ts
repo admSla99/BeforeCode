@@ -37,6 +37,12 @@ describe("planGroups", () => {
     expect(groupsOf({ work: plans, plans: [], inbox: inbox() })).toEqual({ working: "working", reviewing: "working", queued: "working Queued" });
   });
 
+  // Plan bfc-8dfc AC-15: the limit is one card, not one item for each plan.
+  it("does not put the plans that wait at the limit before the developer, but one with a Question", () => {
+    const plans = work({ short_id: "a", state: "in-progress", phase: phase("queued", [ada]) }, { short_id: "b", state: "in-progress", phase: phase("queued", [ada]) });
+    expect(groupsOf({ work: plans, plans: [], inbox: inbox({ questions: [ref("b")] }) })).toEqual({ a: "working Queued", b: "you 1" });
+  });
+
   it.each(["questions", "findings", "reviews", "submits", "merges", "blocked"])("puts a plan with an item in %s before the developer, whatever its phase", (kind) => {
     const plans = work({ short_id: "a", state: "in-progress", phase: phase("working") }, { short_id: "b", state: "in-progress", phase: phase("working") });
     expect(groupsOf({ work: plans, plans: [], inbox: inbox({ [kind]: [ref("a")] }) })).toEqual({ a: kind === "questions" ? "you 1" : "you", b: "working" });

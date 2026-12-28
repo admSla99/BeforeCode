@@ -32,6 +32,8 @@ import (
 //	<Short ID>/T-<n>.*      what is said to its Crewmate (crewwords.go), what it
 //	                        reports (crewreport.go) and cost (crewcost.go)
 //	crew/<ID>.*             the same of a Crewmate for a question (crewquestion.go)
+//	room.json, limit.json   the Crewmates at work and in the line (crewroom.go),
+//	                        and what waits at the limit (crewlimit.go)
 //	<Short ID>/pull-request.log  the session that opens the pull request
 
 // runDirName is where the runner keeps its files, beneath the git common
@@ -228,6 +230,7 @@ const (
 	runBlocked  = "blocked"  // the Change review still has blocking Review findings after its last fix round
 	runAsking   = "asking"   // a Task is Blocked: its agent asked the plan author and waits for the answer (#224)
 	runFinished = "finished" // every Task is merged; the pull request step ran
+	runLimit    = "limit"    // work of it waits at the limit of the subscription (crewlimit.go)
 	runIdle     = "idle"     // nothing the runner may run: a Task runs elsewhere, or a merge waits
 )
 

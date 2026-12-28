@@ -82,6 +82,6 @@ describe("cardsOf", () => {
     expect([cards.merges.length, cards.findings.length, cards.count]).toEqual([1, 1, 4]);
   });
   it("is empty before the Inbox is read", () => {
-    expect(cardsOf(null)).toEqual({ questions: [], merges: [], findings: [], count: 0 });
+    expect(cardsOf(null)).toEqual({ questions: [], merges: [], findings: [], limit: null, count: 0 });
   });
 });

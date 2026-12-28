@@ -1202,7 +1202,7 @@ func (m PlanDetailScreen) renderTasks() string {
 			line = "  " + line
 		}
 		lines = append(lines, line)
-		if r, ok := m.runFor(t.ID); ok && r.Running {
+		if r, ok := m.runFor(t.ID); ok && (r.Running || r.Queued != "") {
 			lines = append(lines, "    crewmate: "+r.lastOutput(m.shortID))
 		}
 	}

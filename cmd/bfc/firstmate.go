@@ -24,9 +24,9 @@ import (
 const firstmateMark = "firstmate"
 
 // firstmateCommands are the bfc commands of ADR 0044, the Gates, which bfc
-// takes only on the developer's words (ADR 0049), and those of ADR 0057 and
-// ADR 0060. bfc crew allow is not among them: it spends the developer's money.
-var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, append(slices.Clone(core.Gates), "crew steer", "crew stop", "crew spawn", "crew close")...)
+// takes only on the developer's words (ADR 0049), and those of ADR 0057, 0060
+// and 0061. bfc crew allow is not among them: it spends the developer's money.
+var firstmateCommands = append([]string{"prime", "show", "list", "inbox", "new", "edit", "ask", "comment", "grill", "run", "sync"}, append(slices.Clone(core.Gates), "crew steer", "crew stop", "crew spawn", "crew close", "crew resume")...)
 
 // firstmateReads are the commands that only read (ADR 0051, 0055). The last
 // four cut a long output before it stays in the conversation.

@@ -99,7 +99,35 @@ func workQuestion(ctx context.Context, cmd *cobra.Command, id string) error {
 		return err
 	}
 	defer w.closeLog()
-	return w.runQuestion(id)
+	w.token = lock.token
+	defer func() { _ = errors.Join(d.leaveRoom(id), d.endTry(id)) }()
+	for {
+		held, err := w.waitAtLimit(id)
+		if held {
+			w.say("%s", d.limitLine(id))
+			return nil
+		}
+		if err == nil {
+			held, err = w.waitForRoom(id, w.token)
+		}
+		if w.ctx.Err() != nil {
+			return w.questionInterrupted(id)
+		}
+		if err != nil {
+			return err
+		}
+		if held {
+			continue // the limit was reached meanwhile
+		}
+		w.limited = false
+		if err := w.runQuestion(id); err != nil || !w.limited || !d.autoResume() {
+			return err
+		}
+		// It waits for its turn again, with the room given back.
+		if err := d.leaveRoom(id); err != nil {
+			return err
+		}
+	}
 }
 
 // runQuestion is runTask for a question: there is no Claim to take, nothing to
@@ -108,7 +136,7 @@ func (w *implementWork) runQuestion(id string) error {
 	rec, _ := w.dir.readQuestion(id)
 	state, _ := w.dir.questionState(id, rec, time.Now())
 	if state != crewWorking {
-		return nil // it was stopped or closed before this process began
+		return nil // it was stopped or closed before its session began
 	}
 	w.question = rec.Question
 	fetched := ""
@@ -172,6 +200,7 @@ func (w *implementWork) runQuestion(id string) error {
 	sentBack := false
 	for {
 		err := turn(prompt)
+		limit := limited(err)
 		switch {
 		case errors.Is(err, agent.ErrMaxCost):
 			b, berr := budgetOf(w.ctx, w.s, w.dir, questionDir, id)
@@ -184,6 +213,19 @@ func (w *implementWork) runQuestion(id string) error {
 			return berr
 		case w.ctx.Err() != nil:
 			return w.questionInterrupted(id)
+		case errors.Is(err, agent.ErrSpendLimit):
+			if err := w.dir.stopAtSpend(questionDir, id, id, limit); err != nil {
+				return err
+			}
+			w.say("%s was refused: %s. Its credits are used up or a spending cap is reached; words start it again.", id, strings.TrimSuffix(limit.Message, "."))
+			return nil
+		case limit != nil:
+			halted, err := w.atUsageLimit(questionDir, id, limit)
+			if halted {
+				_, _, err = w.dir.settleHalt(questionDir, id, id)
+			}
+			w.limited = !halted
+			return err
 		case errors.Is(err, errNoBudget):
 			// No process may start: it is interrupted, and words start it again
 			// once the file is right.

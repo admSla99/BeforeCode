@@ -80,7 +80,7 @@ export function TaskList({ plan, viewer, now, notes }: { plan: WorkPlan; viewer:
         Tasks <span className="font-normal text-muted-foreground">{completed(plan)}</span>
       </summary>
       <ul aria-label="Tasks" className="mt-1.5">
-        {plan.tasks.map((t) => row(t.id, marks[t.state] ?? "waits", `${t.id}: ${t.text.split("\n")[0]}`, taskWords(t, viewer, now), t.state === "paused" ? notes[t.id] : ""))}
+        {plan.tasks.map((t) => row(t.id, (!t.queued && marks[t.state]) || "waits", `${t.id}: ${t.text.split("\n")[0]}`, taskWords(t, viewer, now), t.state === "paused" ? notes[t.id] : ""))}
         {plan.steps.map((s) => row(s.step, marks[s.state] ?? "waits", stepTitle(s), stepWords(s)))}
       </ul>
     </details>

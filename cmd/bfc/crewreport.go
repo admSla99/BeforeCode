@@ -40,6 +40,8 @@ const (
 	reportAnswer = "answer"
 	// reportLimit is only written by bfc: the Crewmate used up its cost limit.
 	reportLimit = "limit"
+	// reportSpend is only written by bfc too: the account may spend no more.
+	reportSpend = "spend"
 )
 
 // byBfc marks a report that bfc wrote because the Crewmate did not.

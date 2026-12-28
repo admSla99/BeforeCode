@@ -335,3 +335,56 @@ it("reads the reports of a question, allows more and closes it", async () => {
     ["crew", "close", "crew-ab12"],
   ]);
 });
+
+// Plan bfc-8dfc AC-15 (#323): what is Queued, and the limit of the subscription.
+const wait = (reason: string) => ({ reason, since: "2026-12-27T09:00:00Z" });
+const atLimit = (over: object = {}) => ({ since: "2026-12-27T09:00:00Z", reset: null, waiting: ["bfc-1aaa/T-1"], auto_resume: false, next: null, ...over });
+const queued = (over: object, extra: object = {}) => ({ "crew_status_--json.json": JSON.stringify({ crewmates: [], finished: [], questions: [], queued: { crewmates: [crewmate({ state: "queued", ...over })], questions: [] }, limit: null, ...extra }) });
+
+it("sends what is Queued and the limit, and wakes nobody for the limit or a spending cap", async () => {
+  const { repo, sent } = await opened([], {});
+  write(repo, queued({ wait: { ...wait("limit"), reset: "2026-12-27T14:00:00Z" } }, { limit: atLimit({ reset: "2026-12-27T14:00:00Z" }) }));
+  await waitFor(() => sent.crew.at(-1)?.limit);
+  expect(sent.crew.at(-1)).toMatchObject({ crewmates: [], queued: { crewmates: [{ id: "bfc-1aaa/T-1", state: "queued", wait: { reason: "limit", reset: "2026-12-27T14:00:00Z" } }] }, limit: { waiting: ["bfc-1aaa/T-1"], auto_resume: false } });
+  write(repo, answer([reported(1, "stopped", "spend"), reported(2, "paused", "spend")]));
+  await looks(repo, 3);
+  expect(woken(repo)).toBe(1);
+});
+
+const review = { "crew_status_--json.json": JSON.stringify({ crewmates: [reported(1, "completed", "done")], finished: [], limit: atLimit({ waiting: ["bfc-1aaa/change-review"] }) }) };
+
+it.each([
+  ["often", "one waits for room", queued({ wait: wait("room") })],
+  ["often", "auto resume is on", queued({ wait: wait("limit") }, { limit: atLimit({ auto_resume: true }) })],
+  ["seldom", "all waits for a resume", queued({ wait: wait("limit") }, { limit: atLimit() })],
+  ["seldom", "a step waits for a resume", review],
+])("looks %s without the focus while %s", async (how, _, files) => {
+  const { repo, service } = await opened([], { away: 50, idle: 3_600_000 });
+  write(repo, files);
+  await looks(repo, 2);
+  await service.SetFocused(false);
+  if (how === "often") return looks(repo, 3);
+  await new Promise((r) => setTimeout(r, 150)); // one look may run
+  const before = asked(repo);
+  await new Promise((r) => setTimeout(r, 600));
+  expect(asked(repo)).toBe(before);
+});
+
+it("resumes, and turns auto resume on and off, and hears at once what goes on", async () => {
+  const repo = repoWith(status());
+  const runs: string[] = [];
+  const bfc = fakeBfc();
+  const { service, sent } = newService({ bfc });
+  await service.OpenRepository(repo);
+  await sent.syncs(1);
+  bfc.run = async (_dir, args) => {
+    runs.push(args.join(" "));
+    return args[1] === "status" ? JSON.stringify({ crewmates: [], limit: atLimit({ since: `${runs.length}` }) }) : "{}";
+  };
+  for (const call of [() => service.ResumeCrew(repo), () => service.SetAutoResume(repo, true), () => service.SetAutoResume(repo, false)]) {
+    const before = sent.crew.length;
+    await call();
+    expect(sent.crew.length).toBe(before + 1);
+  }
+  expect(runs).toEqual(["crew resume --json", "crew status --json", "config set crewmate.auto_resume on", "crew status --json", "config set crewmate.auto_resume off", "crew status --json"]);
+});

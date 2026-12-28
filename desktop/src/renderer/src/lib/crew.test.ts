@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as decode from "@shared/decode";
-import { afterOf, atWork, clock, crewmateWords, crewPlans, dollars, isSpent, mayAllow, noWords, questionLine } from "./crew";
+import { afterOf, atWork, clock, crewmateWords, crewPlans, canStop, dollars, isSpent, limitWords, mayAllow, noWords, questionLine } from "./crew";
 
 // Plan bfc-hpc6: the words of the panel and the sheet.
 const ada = { name: "Ada", email: "ada@example.com" };
@@ -116,5 +116,42 @@ describe("a question and the cost limit", () => {
   it("writes dollars as bfc does", () => {
     expect([5, 0.05, 0.0012, 0, 12.345].map(dollars)).toEqual(["$5.00", "$0.05", "$0.0012", "$0.00", "$12.35"]);
     expect(atWork(1, 0, 0, 2, 1)).toBe("1 crewmate at work, 1 interrupted, 2 answered");
+  });
+});
+
+// Plan bfc-8dfc AC-15 (#323).
+describe("what is Queued", () => {
+  const limited = (over: object = {}) => ({ state: "queued", stopped_by: null, wait: { reason: "limit", since: at(13, 0), ...over } });
+  const room = { state: "queued", stopped_by: null, wait: { reason: "room", since: at(14, 0) } };
+
+  it("says why, small when it has not begun, and never as waiting for the developer", () => {
+    const crew = crewmates({ task: "T-1", text: "One.", ...room }, { task: "T-2", text: "Two.", start: at(13, 0), ...room }, { task: "T-3", text: "Three.", start: at(13, 0), ...limited() });
+    const [plan] = crewPlans(null, crew, now);
+    expect(plan.queued).toBe(3);
+    expect(plan.tasks.map((t) => [t.mark, t.state, t.waits])).toEqual([["waits", "Queued for room", true], ["stopped", "Queued for room", false], ["stopped", "Queued at the limit", false]]);
+    const question = decode.crew({ questions: [{ id: "crew-ab12", goal: "Why?", ...room }] }).questions![0];
+    expect(questionLine(question, now)).toMatchObject({ mark: "waits", state: "Queued for room" });
+    expect([...crew, question].map(canStop)).toEqual([false, true, true, true]);
+    expect(atWork(2, 1, 0, 0, 0, 3)).toBe("2 crewmates at work, 3 queued, 1 stopped");
+  });
+
+  it("names the reset in the time of this computer", () => {
+    const words = (c: object) => crewmateWords(crewmates({ task: "T-1", ...c })[0], now);
+    expect(words(room)).toBe("Crewmate on T-1. Queued. It waits for room on this computer and starts by itself.");
+    expect(words(limited())).toBe("Crewmate on T-1. Queued at the limit of the Claude subscription. Its work is kept.");
+    expect(words(limited({ reset: at(18, 0) }))).toBe(`Crewmate on T-1. Queued at the limit of the Claude subscription, which resets at ${clock(at(18, 0), now)}. Its work is kept.`);
+    expect(words({ state: "stopped", stopped_by: "spend" })).toBe("Crewmate on T-1. Out of credits or at a spending cap. Its work is kept, and it goes on when you say something to it.");
+  });
+
+  it("says what comes next after the limit", () => {
+    const say = (over: object) => {
+      const { limit, next } = limitWords(decode.crew({ limit: { waiting: ["bfc-aaaa/T-1"], ...over } }).limit!, now);
+      return `${limit} ${next}`;
+    };
+    expect(say({})).toBe("At the limit of the Claude subscription. 1 waits until you resume.");
+    expect(say({ reset: at(18, 0), waiting: ["a", "b"] })).toBe(`At the limit of the Claude subscription, which resets at ${clock(at(18, 0), now)}. 2 wait until you resume.`);
+    expect(say({ reset: at(9, 0) })).toContain(`which reset at ${clock(at(9, 0), now)}.`);
+    expect(say({ auto_resume: true, next: at(15, 0) })).toBe(`At the limit of the Claude subscription. Tries again at ${clock(at(15, 0), now)}.`);
+    expect(say({ auto_resume: true })).toContain("Tries again now.");
   });
 });

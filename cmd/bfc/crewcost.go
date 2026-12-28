@@ -176,16 +176,21 @@ func startCommand(id, by string) string {
 // and writes the report that says why. Words that it did not read stay unread:
 // they do not start it again.
 func (d runDir) stopAtLimit(short, task, claim string, b crewBudget) error {
+	return d.stopWith(short, task, crewReport{Kind: reportLimit, By: byBfc, Claim: claim, Text: "It reached its cost limit: " + b.String() + ".\n\n" +
+		"Its session, its worktree and every change stay. " + allowCommand(crewName(short, task)) + " allows more and starts it again, and only the developer may."},
+		crewStop{By: byLimit, Claim: claim, Cost: b.String()})
+}
+
+// stopWith makes the Crewmate stopped with a report that bfc writes.
+func (d runDir) stopWith(short, task string, rep crewReport, st crewStop) error {
 	return d.locked(short, task, func() error {
-		id := crewName(short, task)
-		rep := crewReport{Kind: reportLimit, By: byBfc, Claim: claim, Text: "It reached its cost limit: " + b.String() + ".\n\n" +
-			"Its session, its worktree and every change stay. " + allowCommand(id) + " allows more and starts it again, and only the developer may."}
 		if _, err := d.addReport(short, task, rep); err != nil {
 			return err
 		}
 		_ = os.Remove(d.halt(short, task))
 		d.takeWake(short, task)
-		return writeJSON(d.mark(short, task), crewStop{By: byLimit, At: time.Now().UTC(), Claim: claim, Cost: b.String()})
+		st.At = time.Now().UTC()
+		return writeJSON(d.mark(short, task), st)
 	})
 }
 

@@ -46,8 +46,12 @@ type implementWork struct {
 	awaitsReply bool
 	// isStuck says that the Crewmate waits for the First mate.
 	isStuck bool
+	// limited says that the Crewmate waits at the limit of the subscription.
+	limited bool
 	// question is that of a Crewmate without a Task, nil for a plan.
 	question *crewQuestion
+	// token is that of the lock of this process.
+	token string
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -103,9 +107,10 @@ func (w *implementWork) run() error {
 	type outcome struct {
 		task, end, message string
 		awaitsReply, stuck bool
+		limited            bool
 		err                error
 	}
-	done := make(chan outcome, w.su.parallel)
+	done := make(chan outcome)
 	attempted := map[string]bool{}
 	// asked are the Tasks this run left Blocked: once their Questions are
 	// answered they are claimed again, which attempted would forbid.
@@ -114,6 +119,7 @@ func (w *implementWork) run() error {
 	// bfc firstmate makes them Blocked, beside this process.
 	stuck := map[string]bool{}
 	said := map[string]bool{}
+	inLine := map[string]bool{} // the Tasks that were said to wait for room
 	active := 0
 	// running are the Tasks whose session has not ended. Words may wake one
 	// that was just stopped or gave its Task back; it is taken up only after
@@ -136,6 +142,29 @@ func (w *implementWork) run() error {
 	stopped := map[string]bool{}
 	poll := time.NewTicker(stopPoll)
 	defer poll.Stop()
+	// line are the Crewmates that wait for room on this computer: their Tasks
+	// are not claimed for it yet, so another clone may still take them.
+	var line []string
+	// held are those that wait at the limit of the subscription. They wait also
+	// after this run, for bfc crew resume.
+	var held []string
+	lock, _, err := w.dir.readLock(staleAfter)
+	if err != nil {
+		return err
+	}
+	w.token = lock.Token
+	saidLimit := ""
+	watch, stopWatching := context.WithCancel(w.ctx)
+	problems := make(chan string)
+	go w.watchRoom(watch, lock.Token, problems)
+	defer func() {
+		stopWatching()
+		_ = w.dir.stayInLine(lock.Token, nil)
+		// However the run ended, the runner lives on, and something else tries.
+		if err := w.dir.endTryOf(w.su.plan.ShortID); err != nil {
+			w.say("%v", err)
+		}
+	}()
 	for {
 		w.stateMu.Lock()
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
@@ -206,10 +235,8 @@ func (w *implementWork) run() error {
 			}
 			record(outcome{task: t.ID})
 		}
+		line, held = nil, nil
 		for _, t := range core.TaskViews(v.Status, v.Plan) {
-			if active >= w.su.parallel {
-				break
-			}
 			if running[t.ID] {
 				continue
 			}
@@ -255,6 +282,36 @@ func (w *implementWork) run() error {
 				w.say("%s is claimed by %s, not by this runner: it runs elsewhere, and its holder releases it with bfc handoff.", t.ID, t.Holder.Email)
 				continue
 			}
+			if ours && w.dir.taskStopRequested(v.ShortID, t.ID) {
+				// It has its Claim, but waits for room: no turn has to end.
+				attempted[t.ID] = true
+				w.releaseStopped(t.ID)
+				w.dir.clearTaskStop(v.ShortID, t.ID)
+				continue
+			}
+			id := crewName(v.ShortID, t.ID)
+			if atLimit, err := w.dir.holdAtLimit(id, w.token); err != nil {
+				errs = append(errs, err)
+				attempted[t.ID] = true
+				continue
+			} else if atLimit {
+				held = append(held, id)
+				delete(inLine, t.ID)
+				continue
+			}
+			if starts, err := w.dir.askRoom(id, lock.Token); err != nil {
+				errs = append(errs, err)
+				attempted[t.ID] = true
+				continue
+			} else if !starts {
+				line = append(line, id)
+				if !inLine[t.ID] {
+					inLine[t.ID] = true
+					w.say("%s %s.", t.ID, waitsForRoom)
+				}
+				continue
+			}
+			delete(inLine, t.ID)
 			attempted[t.ID] = true
 			record(outcome{task: t.ID})
 			delete(stopped, t.ID)
@@ -262,7 +319,7 @@ func (w *implementWork) run() error {
 			running[t.ID] = true
 			child := *w
 			child.log, child.end, child.endMsg = nil, "", ""
-			child.awaitsReply, child.isStuck = false, false
+			child.awaitsReply, child.isStuck, child.limited = false, false, false
 			taskCtx, cancelTask := context.WithCancelCause(w.ctx)
 			child.ctx = taskCtx
 			stopWatch := make(chan struct{})
@@ -297,17 +354,44 @@ func (w *implementWork) run() error {
 				cancelTask(nil)
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				w.dir.endTurn(v.ShortID, t.ID)
+				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)), w.dir.endTry(crewName(v.ShortID, t.ID)))
 				child.stateMu.Unlock()
-				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck}
+				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck, limited: child.limited}
 			}(v, t, ours)
 		}
+		// One that tries again after the limit is in the line or runs.
+		stay := slices.Concat(held, line)
+		for id := range running {
+			stay = append(stay, crewName(v.ShortID, id))
+		}
+		if err := errors.Join(w.dir.stayInLine(lock.Token, line), w.dir.staysAtLimit(v.ShortID, stay)); err != nil {
+			errs = append(errs, err)
+		}
+		auto := len(held) > 0 && w.dir.autoResume()
+		if auto {
+			if s := w.dir.limitLine(v.ShortID); s != saidLimit {
+				saidLimit = s
+				w.say("%s", s)
+			}
+		}
 		w.stateMu.Unlock()
-		if active == 0 {
+		if active == 0 && len(line) == 0 && !auto {
 			var last outcome
 			if len(ended) > 0 {
 				last = ended[len(ended)-1]
 			}
 			lines := w.dir.waitingLines(v)
+			if len(held) > 0 {
+				all := []string{w.dir.limitLine(v.ShortID)}
+				if len(blocked) > 0 {
+					all = append(all, blockedSummary(v.ShortID, blocked))
+				}
+				if all = append(all, lines...); last.message != "" {
+					all = append(all, last.message)
+				}
+				w.stop(runLimit, "%s", strings.Join(all, " "))
+				return errors.Join(errs...)
+			}
 			if len(blocked) > 0 && last.end != runFailed {
 				w.stop(runAsking, "%s", strings.Join(append([]string{blockedSummary(w.su.plan.ShortID, blocked)}, lines...), " "))
 				return errors.Join(errs...)
@@ -338,6 +422,9 @@ func (w *implementWork) run() error {
 				if res.stuck {
 					stuck[res.task] = true
 				}
+				if res.limited {
+					delete(attempted, res.task)
+				}
 				waiting = false
 			case <-poll.C:
 				// Replies and person-requested retries wake this scheduler;
@@ -346,9 +433,19 @@ func (w *implementWork) run() error {
 					w.dir.unqueue(w.su.plan.ShortID)
 					waiting = false
 				}
-				if active < w.su.parallel && slices.ContainsFunc(w.dir.woken(w.su.plan.ShortID), func(task string) bool { return !running[task] }) {
+				if w.ctx.Err() != nil || w.dir.roomFor(line) || w.dir.lifted(held) || auto != (len(held) > 0 && w.dir.autoResume()) || slices.ContainsFunc(slices.Concat(line, held), func(id string) bool {
+					_, task, _ := strings.Cut(id, "/")
+					return w.dir.taskStopRequested(w.su.plan.ShortID, task)
+				}) {
 					waiting = false
 				}
+				if slices.ContainsFunc(w.dir.woken(w.su.plan.ShortID), func(task string) bool { return !running[task] }) {
+					waiting = false
+				}
+			case problem := <-problems:
+				w.stateMu.Lock()
+				w.say("%s", unreadRoom(problem))
+				w.stateMu.Unlock()
 			}
 		}
 	}
@@ -614,6 +711,12 @@ func (w *implementWork) runTask(v index.Plan, t core.TaskView, resuming bool) (s
 			}
 			sessErr = nil // somebody took its Task back: there is nothing to stop
 		}
+		if limit := limited(sessErr); limit != nil {
+			if state == core.TaskClaimed {
+				return true, w.refused(after, task, limit)
+			}
+			sessErr = nil // as above
+		}
 		if errors.Is(sessErr, errNoBudget) {
 			w.stop(runFailed, "%s does not go on: %v. Its worktree %s stays.", task, sessErr, osPath(wt.Path))
 			return true, fmt.Errorf("%s: %w", task, sessErr)
@@ -703,6 +806,28 @@ func (w *implementWork) atLimit(v index.Plan, task string) error {
 		return fmt.Errorf("%s reached its cost limit and could not be stopped: %w", task, err)
 	}
 	w.say("%s", staysStopped(w.dir, v, task))
+	return nil
+}
+
+// refused keeps the Crewmate of the Task whose session a limit of the account
+// refused, with everything it has: it waits for the reset, or it is stopped
+// when a person has to help.
+func (w *implementWork) refused(v index.Plan, task string, limit *agent.LimitError) error {
+	if errors.Is(limit, agent.ErrSpendLimit) {
+		if err := w.dir.stopAtSpend(v.ShortID, task, v.Status.Tasks[task].Claim.Event.String(), limit); err != nil {
+			return fmt.Errorf("%s was refused and could not be stopped: %w", task, err)
+		}
+		w.say("%s", staysStopped(w.dir, v, task))
+		return nil
+	}
+	halted, err := w.atUsageLimit(v.ShortID, task, limit)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s is at the limit of the subscription, which could not be noted: %w", task, err)
+	case halted:
+		return w.halted(task)
+	}
+	w.limited = true
 	return nil
 }
 
@@ -1054,15 +1179,28 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 	if err != nil {
 		return "", false, fmt.Errorf("starting %s: %w", w.su.agent.CommandLine(t)[0], err)
 	}
+	limitID := crewName(short, task)
+	if task == "" {
+		limitID = short + "/" + core.StepPullRequest
+	}
+	answered := w.answers(limitID)
 	var runErr error
 	acted, kept := false, t.Session
+	refused := false // what it says then is of Claude Code, not an answer
 	for e := range events {
+		switch e.Kind {
+		case agent.Limit:
+			refused = true
+		case agent.ToolUse, agent.Result:
+			refused = false
+		}
+		answered(e)
 		if e.Kind == agent.Read {
 			heard.read(e.WordsID, e.Session)
 			continue
 		}
 		// The words in the prompt go into the log before what it says to them.
-		if e.Kind == agent.Text || e.Kind == agent.ToolUse || e.Kind == agent.Result {
+		if e.Kind == agent.Text && !refused || e.Kind == agent.ToolUse || e.Kind == agent.Result {
 			heard.readPrompt(e.Session)
 		}
 		// What Claude Code prints of a turn that was stopped is no failure.
@@ -1088,12 +1226,13 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 		}
 		switch e.Kind {
 		case agent.Text, agent.ToolUse:
-			acted = true
+			acted = acted || !refused
 		case agent.Result:
 			result = joinAnswers(result, e.Text)
 		case agent.Error:
 			switch {
-			case errors.Is(e.Err, agent.ErrMaxCost) && !errors.Is(runErr, errNoBudget):
+			case errors.Is(runErr, errNoBudget):
+			case errors.Is(e.Err, agent.ErrMaxCost), limited(e.Err) != nil:
 				runErr = e.Err
 			case runErr == nil:
 				runErr = fmt.Errorf("%s", firstLine(e.Text))
@@ -1102,8 +1241,8 @@ func (w *implementWork) session(t agent.Task, task string) (result string, resum
 	}
 	// Only a resume that failed before the agent did anything starts a new
 	// session; otherwise its work would be done twice.
-	limited := errors.Is(runErr, agent.ErrMaxCost) || errors.Is(runErr, errNoBudget)
-	return result, t.Session != "" && runErr != nil && !limited && !acted && w.ctx.Err() == nil, runErr
+	atLimit := errors.Is(runErr, agent.ErrMaxCost) || errors.Is(runErr, errNoBudget) || limited(runErr) != nil
+	return result, t.Session != "" && runErr != nil && !atLimit && !acted && w.ctx.Err() == nil, runErr
 }
 
 // hearing passes the words for the Crewmate of a Task to one session of it.
@@ -1378,15 +1517,30 @@ func (w *implementWork) finish() error {
 	if err := w.useLog("pull-request"); err != nil {
 		return err
 	}
+	if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
+		return err
+	}
 	w.atStep(core.StepPullRequest)
 	if err := w.s.PushBranch(w.ctx, w.su.remote, plan); err != nil {
 		w.stop(runFailed, "pushing %s failed: %v", plan, err)
 		return fmt.Errorf("pushing %s: %w", plan, err)
 	}
 	w.say("pushed %s to %s", plan, w.su.remote)
-	result, _, err := w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
-	if w.ctx.Err() != nil {
-		return w.interrupted("")
+	var result string
+	for again := true; again; {
+		if stop, err := w.stepAtLimit(core.StepPullRequest); err != nil || stop {
+			return err
+		}
+		result, _, err = w.session(pullRequestTask(v.ShortID, plan, w.su.model, w.su.root), "")
+		if w.ctx.Err() != nil {
+			return w.interrupted("")
+		}
+		limit := limited(err)
+		if again = limit != nil; again {
+			if again, err = w.stepRefused(core.StepPullRequest, "opening the pull request", limit); !again {
+				return err
+			}
+		}
 	}
 	if err != nil {
 		w.stop(runFailed, "opening the pull request failed: %v", err)
@@ -1428,12 +1582,38 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 		w.say("The Change review passed %s as it stands.", su.branch)
 		return false, nil
 	}
+	if stop, err := w.stepAtLimit(core.StepChangeReview); err != nil || stop {
+		return true, err
+	}
 	w.atStep(core.StepChangeReview)
-	run := &changeReviewRun{ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say}
+	id := su.plan.ShortID + "/" + core.StepChangeReview
+	run := &changeReviewRun{
+		ctx: w.ctx, cmd: w.cmd, setup: su, say: w.say,
+		mayStart: func() error {
+			held, err := w.waitAtLimit(id)
+			if held {
+				err = errHeld
+			}
+			return err
+		},
+		answers: func() func(agent.Event) { return w.answers(id) },
+	}
 	res, err := run.run()
+	for limit := limited(err); limit != nil && w.ctx.Err() == nil; limit = limited(err) {
+		if again, err := w.stepRefused(core.StepChangeReview, "the Change review", limit); !again {
+			return true, err
+		}
+		res, err = run.run()
+	}
+	if terr := w.dir.endTry(id); terr != nil {
+		w.say("%v", terr)
+	}
 	switch {
 	case w.ctx.Err() != nil:
 		return true, w.interrupted("")
+	case errors.Is(err, errHeld):
+		w.stop(runLimit, "%s", w.dir.limitLine(su.plan.ShortID))
+		return true, nil
 	case err != nil:
 		w.stop(runFailed, "the Change review failed: %v", err)
 		return true, err
@@ -1467,6 +1647,10 @@ func passedAtHead(ctx context.Context, su reviewSetup) (bool, error) {
 func (w *implementWork) autoCheck() {
 	cfg, _, err := readConfig(w.s)
 	if err != nil || !cfg.AutoCheck() {
+		return
+	}
+	if w.dir.readLimit().usedUp(time.Now()) {
+		w.say("the plan check was not started: the limit of the Claude subscription is used up; bfc check run %s starts it.", w.su.plan.ShortID)
 		return
 	}
 	env := extraEnv(w.cmd)

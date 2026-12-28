@@ -10,7 +10,7 @@ Tasks have no dependencies (ADR 0013): they run in the order of `plan.md`, one a
 
 - A Task in `## Tasks` may carry a continuation line, indented under its list item like any continuation line: `after: T-1, T-3`. It may name only Tasks above it. `after: none` marks a Task that waits for nothing.
 - A Task without an `after:` line waits for the Task directly above it. A plan written before this ADR therefore runs as it did: one Task after another.
-- The runner starts a Task when every Task it names is completed and merged into the plan branch, up to `run.parallel` at once (ADR 0037). `bfc claim` without a Task takes the first Task whose `after:` Tasks are completed.
+- The runner starts a Task when every Task it names is completed and merged into the plan branch, as far as the computer has room ([ADR 0061](0061-room-and-the-limit-of-the-subscription.md); until 2026-12-27 up to `run.parallel` at once). `bfc claim` without a Task takes the first Task whose `after:` Tasks are completed.
 - `bfc submit` and `bfc edit` refuse an `after:` line that names an unknown Task, the Task itself or a Task below it, and say which. Since a Task may wait only for Tasks above it, a plan has no cycles.
 - The data format stays v2 and needs no `bfc migrate`: the line is text inside the Task, so an older `bfc` reads it as part of the Task's text and runs the plan in order.
 - The `write-plan` skill tells the agent to give Tasks that touch separate files only the `after:` Tasks they need, and to let Tasks that touch the same file wait for each other.

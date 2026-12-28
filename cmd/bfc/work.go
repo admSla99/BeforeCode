@@ -98,6 +98,8 @@ type workTaskJSON struct {
 	// AtLimit is what its Crewmate in this clone cost of its limit when it was
 	// used up, such as "$5.02 of $5.00".
 	AtLimit string `json:"at_limit,omitempty"`
+	// Queued says why its Crewmate in this clone waits to start.
+	Queued *crewWait `json:"queued,omitempty"`
 }
 
 type workStepJSON struct {
@@ -332,10 +334,10 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 		// The lock comes first: a runner that ends between the two reads has
 		// written its last state by then.
 		rec, alive, _ := d.readLock(staleAfter)
-		queued := d.queued()
+		queued, waiting := d.queued(), d.waiting()
 		out := map[ulid.ULID]core.RunnerView{}
 		for _, v := range plans {
-			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}, AtLimit: map[string]string{}, Stuck: map[string]string{}}
+			r := core.RunnerView{Alive: alive, Started: rec.Started, Queued: slices.Contains(queued, v.ShortID), Claims: map[string]bool{}, Stopped: map[string]string{}, AtLimit: map[string]string{}, Stuck: map[string]string{}, Waiting: map[string]core.CrewWait{}}
 			if st, ok := d.readState(v.ShortID); ok {
 				r.State, r.Step, r.Message, r.At = st.State, st.Step, st.Message, st.At
 			}
@@ -351,6 +353,18 @@ func runnerViews(d runDir, plans []index.Plan) map[ulid.ULID]core.RunnerView {
 				}
 				if rep, ok := d.stuck(v, id); ok {
 					r.Stuck[id] = firstLine(rep.Text)
+				}
+			}
+			for _, t := range core.TaskViews(v.Status, v.Plan) {
+				_, stopped := r.Stopped[t.ID]
+				_, stuck := r.Stuck[t.ID]
+				if w, ok := d.queuedTask(waiting, v, t.ID); ok && !stopped && !stuck {
+					r.Waiting[t.ID] = w.core()
+				}
+			}
+			for _, step := range []string{core.StepChangeReview, core.StepPullRequest} {
+				if w, ok := waiting[v.ShortID+"/"+step]; ok {
+					r.Waiting[step] = w.core()
 				}
 			}
 			out[v.ID] = r
@@ -383,6 +397,9 @@ func toWorkPlanJSON(v index.Plan, in core.PhaseInput) workPlanJSON {
 		}
 		_, j.Stuck = in.Runner.Stuck[t.ID]
 		j.AtLimit = in.Runner.AtLimit[t.ID]
+		if w, ok := in.Runner.Waiting[t.ID]; ok {
+			j.Queued = &crewWait{Reason: w.Reason, Since: w.Since, Reset: w.Reset}
+		}
 		out.Tasks = append(out.Tasks, j)
 	}
 	for _, st := range core.StepsOf(in) {
@@ -452,6 +469,9 @@ func taskNote(short string, t workTaskJSON) string {
 	}
 	if len(t.WaitsFor) > 0 {
 		out = append(out, "waits for "+strings.Join(t.WaitsFor, ", "))
+	}
+	if t.Queued != nil {
+		out = append(out, "queued, "+t.Queued.text())
 	}
 	if t.Stuck {
 		out = append(out, "stuck, waits for the First mate; "+steerCommand(short, t.ID)+" says something to it")

@@ -35,9 +35,15 @@ type toldReport struct {
 }
 
 // wakes reports whether the report starts a turn of its own: work that is done
-// and a Crewmate that went on need nobody, and one at its cost limit waits for
+// and a Crewmate that went on need nobody, and one that a limit stopped waits for
 // the developer.
-func (r toldReport) wakes() bool { return r.Kind != reportDone && r.Kind != reportLimit && !r.over }
+func (r toldReport) wakes() bool {
+	return r.Kind != reportDone && r.Kind != reportLimit && r.Kind != reportSpend && !r.over
+}
+
+// spendAdvice is what the First mate does about a Crewmate that the account
+// stopped.
+const spendAdvice = "It waits for the developer, not for you: tell them what Claude Code said. Once they solved it, their words start it again."
 
 // gatherReports returns the reports of the Crewmates of v that came after
 // before, the ID of the last one told by Crewmate, and brings told up to date.
@@ -61,8 +67,8 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 			reps = append(reps, mark)
 		}
 		st, stopped := d.stopped(v, t.ID)
-		atLimit := stopped && st.By == byLimit
-		// The turn is over once the Crewmate is stuck or at its cost limit, or
+		atLimit := stopped && (st.By == byLimit || st.By == bySpend)
+		// The turn is over once the Crewmate is stuck or a limit stopped it, or
 		// its Claim has ended.
 		claim := ""
 		if t.State == core.TaskClaimed && !stuck && !atLimit {
@@ -87,6 +93,8 @@ func gatherReports(d runDir, v index.Plan, first bool, before, told map[string]s
 				r.now = "Its work is merged."
 			case rep.Kind == reportLimit && atLimit && i == len(reps)-1:
 				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
+			case rep.Kind == reportSpend && atLimit && i == len(reps)-1:
+				r.now = spendAdvice
 			case t.State == core.TaskPaused:
 				r.now = "Its Task is Blocked and in the Inbox."
 			default:
@@ -115,7 +123,7 @@ func gatherQuestionReports(d runDir, now time.Time, first bool, before, told map
 			told[id] = last
 		}
 		state, st := d.questionState(id, rec, now)
-		if state == crewWorking {
+		if state == crewWorking || state == crewQueued {
 			continue
 		}
 		reps := d.reports(questionDir, id, last)
@@ -136,6 +144,8 @@ func gatherQuestionReports(d runDir, now time.Time, first bool, before, told map
 				r.now = "Help it once, or tell the developer why it is stuck. It stays as it is."
 			case state == crewStopped && st.By == byLimit:
 				r.now = "It waits for the developer, not for you: tell them what it cost, and that " + allowCommand(id) + " or the button in the app allows more."
+			case state == crewStopped && st.By == bySpend:
+				r.now = spendAdvice
 			default:
 				r.over, r.now = true, "Nothing to do: it is "+state+"."
 			}
@@ -221,10 +231,15 @@ func warn(w io.Writer, err error) {
 	}
 }
 
-// checkSpawnWords refuses a Crewmate that no message of the developer asks for:
-// words must be whole sentences of the message that this turn of the First mate
-// answers. So no wake starts one.
+// checkSpawnWords refuses a Crewmate that no message of the developer asks for,
+// so no wake starts one.
 func checkSpawnWords(ctx context.Context, s *store.Store, words string) error {
+	return checkTurnWords(ctx, s, words, "start a crewmate for a question; offer it to them")
+}
+
+// checkTurnWords refuses what only the words of the developer do: words must be
+// whole sentences of the message that this turn of the First mate answers.
+func checkTurnWords(ctx context.Context, s *store.Store, words, do string) error {
 	r, err := openWords(ctx, s, firstmateMark)
 	if err != nil {
 		return err
@@ -238,7 +253,7 @@ func checkSpawnWords(ctx context.Context, s *store.Store, words string) error {
 		case e.Ask != "":
 			continue
 		case e.Wake:
-			return errors.New("no message of the developer started this turn, and only their words start a crewmate for a question; offer it to them")
+			return errors.New("no message of the developer started this turn, and only their words " + do)
 		case !quotes(e.Text, words):
 			return fmt.Errorf("the developer did not write %q in the message of this turn: quote one or more whole sentences of it, word for word", words)
 		}

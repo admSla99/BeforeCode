@@ -114,7 +114,7 @@ bfc show                        # without an ID: the Current plan, the one named
 
 ## Tasks
 
-The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. A Task without an `after:` continuation line waits for the Task above it. Use `after: none` for independent work or `after: T-1, T-3` for the Tasks it needs, all above it. The runner waits for those Tasks to complete and merge, and runs at most `run.parallel` sessions at once (default 2; an optional positive integer in config version 11). Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
+The work is split into the Tasks `T-1`, `T-2`, … of `plan.md`. A Task without an `after:` continuation line waits for the Task above it. Use `after: none` for independent work or `after: T-1, T-3` for the Tasks it needs, all above it. The runner waits for those Tasks to complete and merge, and starts as many sessions as the computer has room for: each needs half a processor and 2 GiB of memory. The others wait as Queued and start by themselves. `run.parallel` has no effect any more; remove it. Whoever works on a Task, a person or an agent, claims it first and leaves a Handoff when they stop, so the next one continues from the note:
 
 ```
 bfc ready                       # Tasks nobody holds: open ones, then Paused ones with their last note
@@ -176,6 +176,22 @@ bfc config set crewmate.max_cost 5
 ```
 
 No crewmate of this clone then costs more than 5 dollars, but for the last request to the model, which may go a little over it. `bfc` adds up all its sessions. At the limit it stops with its Task, its session and every change, and the other Tasks go on. `bfc crew allow bfc-5v7x/T-2` allows 5 dollars more and starts it again, and `bfc crew allow bfc-5v7x/T-2 2.50` another amount. Only you can do that, not an agent. The dollars are the list prices of the API, also when you pay a subscription. The setting is yours alone and is never committed.
+
+## When the limit of your subscription is used up
+
+A crewmate that Claude Code refuses for the 5-hour or the weekly limit waits: its Task, its session and every change stay, and nothing new starts before the reset. The Change review and the pull request wait in the same way. The Inbox shows it once, with the time of the reset when it is known. After the reset you start everything again:
+
+```
+bfc crew resume
+```
+
+You can also ask the First mate to resume. When the limit is still used up, everything waits again and nothing is lost. To let the work go on by itself:
+
+```
+bfc config set crewmate.auto_resume on
+```
+
+One crewmate then tries after the reset, or every 30 minutes when the reset is not known, and the others follow once it got an answer. This works while the computer runs; after a restart, resume by hand. Used up credits and spending caps do not reset by themselves: such a crewmate is stopped with the message of Claude Code, and `bfc crew steer` starts it again once you solved it.
 
 ## When a crewmate cannot go on
 
