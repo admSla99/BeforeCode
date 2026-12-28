@@ -253,7 +253,7 @@ func (b planBranchRef) kindText(remote string) string {
 // branches that carry the Short ID are bfc start's error. The prompt of p
 // names it; the run of i merges into it instead.
 func implementBranch(ctx context.Context, s *store.Store, v index.Plan) (switchBranch, error) {
-	if cur, err := currentPlan(ctx, s); err == nil && cur.ID == v.ID {
+	if cur, err := currentID(ctx, s); err == nil && cur == v.ID {
 		return switchBranch{}, nil
 	}
 	remote, err := syncRemote(s, "", false)

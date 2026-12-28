@@ -110,6 +110,9 @@ func (s *Store) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // CommonDir returns the absolute path of the repository's git directory,
 // shared by all its worktrees. Local caches of bfc live beneath it.
 func (s *Store) CommonDir(ctx context.Context) (string, error) {
+	if s.commonDir != "" {
+		return s.commonDir, nil
+	}
 	return s.gitLine(ctx, nil, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 

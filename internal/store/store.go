@@ -34,6 +34,9 @@ var ErrNotFound = errors.New("store: path not found in " + Ref)
 type Store struct {
 	dir string
 	env []string
+	// gitDir and commonDir are the answers of GitDir and CommonDir, which
+	// Open reads with the root, so that neither starts git again.
+	gitDir, commonDir string
 }
 
 // Open returns a Store for the git repository whose working tree contains
@@ -51,13 +54,17 @@ func Open(dir string, env ...string) (*Store, error) {
 	if !ok {
 		return nil, fmt.Errorf("store: BeforeCode needs git %s or newer, found %q", MinGitVersion, found)
 	}
-	out, stderr, err := s.run(context.Background(), nil, nil, "rev-parse", "--show-toplevel")
+	out, stderr, err := s.run(context.Background(), nil, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		// git's own message tells "not a git repository" from, say, a
 		// repository git refuses because of its owner (safe.directory).
 		return nil, fmt.Errorf("store: %s is not inside a git working tree (git: %s)", dir, firstGitLine(stderr, err))
 	}
-	s.dir = strings.TrimSpace(string(out))
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 3 {
+		return nil, fmt.Errorf("store: unexpected output of git rev-parse in %s: %q", dir, out)
+	}
+	s.dir, s.gitDir, s.commonDir = lines[0], lines[1], lines[2]
 	return s, nil
 }
 
@@ -123,6 +130,23 @@ func (s *Store) ReadAt(ctx context.Context, commit, path string) ([]byte, error)
 		return nil, fmt.Errorf("%w: %s is not a file", ErrNotFound, path)
 	}
 	return s.git(ctx, nil, nil, "cat-file", "blob", e.id)
+}
+
+// ReadFile is Read with one git call instead of three, for a file that
+// every command reads first. It takes a path without a newline.
+func (s *Store) ReadFile(ctx context.Context, path string) ([]byte, error) {
+	out, err := s.git(ctx, nil, []byte(Ref+":"+path+"\n"), "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	header, rest, ok := bytes.Cut(out, []byte("\n"))
+	if f := strings.Fields(string(header)); ok && len(f) == 3 && f[1] == "blob" {
+		if size, err := strconv.Atoi(f[2]); err == nil && size <= len(rest) {
+			return rest[:size:size], nil
+		}
+	}
+	// Read tells what is wrong: no ref, no such path, or not a file.
+	return s.Read(ctx, path)
 }
 
 // List returns the names of the entries directly inside dir at the current

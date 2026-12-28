@@ -306,8 +306,11 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 	if err != nil {
 		return tui.PlanDetail{}, err
 	}
-	v, err := resolvePlan(ctx, s, shortID)
+	v, refs, err := resolvePlanAmong(ctx, s, shortID)
 	if err != nil {
+		return tui.PlanDetail{}, err
+	}
+	if ctx, err = readPlanDir(ctx, s, v.ID, refs); err != nil {
 		return tui.PlanDetail{}, err
 	}
 	actor, err := currentUser(ctx, s)

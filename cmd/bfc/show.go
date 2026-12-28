@@ -38,14 +38,20 @@ Questions and every Message.`,
 				return err
 			}
 			var v index.Plan
+			var refs []core.PlanHandle
 			if len(args) == 0 {
-				v, err = currentPlan(cmd.Context(), s)
+				v, refs, err = currentPlanAmong(cmd.Context(), s)
 			} else {
-				v, err = resolvePlan(cmd.Context(), s, args[0])
+				v, refs, err = resolvePlanAmong(cmd.Context(), s, args[0])
 			}
 			if err != nil {
 				return err
 			}
+			ctx, err := readPlanDir(cmd.Context(), s, v.ID, refs)
+			if err != nil {
+				return err
+			}
+			cmd.SetContext(ctx)
 			msgs, err := readMessages(cmd.Context(), s, v.ID)
 			if err != nil {
 				return err
@@ -311,27 +317,29 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, actions
 // resolvePlan returns the plan the query names (see core.ResolveID), with
 // its documents, and errors that list candidates or point to bfc list.
 func resolvePlan(ctx context.Context, s *store.Store, query string) (index.Plan, error) {
-	var p index.Plan
-	err := withIndex(ctx, s, func(ix *index.Index) error {
-		views, err := ix.Plans(ctx)
-		if err != nil {
-			return err
-		}
-		byID, refs := planHandles(views)
-		id, err := core.ResolveID(query, refs)
-		var amb *core.AmbiguousIDError
-		switch {
-		case errors.As(err, &amb):
-			return ambiguousError(amb, byID)
-		case errors.Is(err, core.ErrUnknownID):
-			return &unknownPlanError{query: query}
-		case err != nil:
-			return err
-		}
-		p, err = ix.Plan(ctx, id)
-		return err
-	})
+	p, _, err := resolvePlanAmong(ctx, s, query)
 	return p, err
+}
+
+// resolvePlanAmong is resolvePlan that also returns the handles of all
+// plans, read with it.
+func resolvePlanAmong(ctx context.Context, s *store.Store, query string) (index.Plan, []core.PlanHandle, error) {
+	views, err := loadPlansWithDocuments(ctx, s)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	byID, refs := planHandles(views)
+	id, err := core.ResolveID(query, refs)
+	var amb *core.AmbiguousIDError
+	switch {
+	case errors.As(err, &amb):
+		return index.Plan{}, nil, ambiguousError(amb, byID)
+	case errors.Is(err, core.ErrUnknownID):
+		return index.Plan{}, nil, &unknownPlanError{query: query}
+	case err != nil:
+		return index.Plan{}, nil, err
+	}
+	return byID[id], refs, nil
 }
 
 // planHandles returns the plans by ULID, and their handles for

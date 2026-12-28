@@ -39,7 +39,7 @@ type checkCacheEntry struct {
 // read returns the pull requests of v and its plan check problems, from
 // the cache while the Plans ref is at the same tip and the entry is fresh.
 func (c *checkCache) read(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, []core.RequirementProblem, error) {
-	tip, _ := s.Tip(ctx)
+	tip := planTip(ctx, s)
 	c.mu.Lock()
 	e, ok := c.entries[v.ShortID]
 	c.mu.Unlock()

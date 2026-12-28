@@ -331,8 +331,16 @@ func writeEvent(ctx context.Context, s *store.Store, query string, typ core.Even
 
 // currentUser is the person git names as the commit author.
 func currentUser(ctx context.Context, s *store.Store) (core.Person, error) {
+	r := readingOf(ctx)
+	if r != nil && r.me != nil {
+		return *r.me, nil
+	}
 	name, email, err := s.Author(ctx)
-	return core.Person{Name: name, Email: email}, err
+	me := core.Person{Name: name, Email: email}
+	if r != nil && err == nil {
+		r.me = &me
+	}
+	return me, err
 }
 
 // requiredApprovals is the Approval policy in force now:

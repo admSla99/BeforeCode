@@ -16,6 +16,9 @@ import (
 // tree. Unlike CommonDir it is a worktree's own, so state kept there, such
 // as the plan set with bfc use, belongs to one worktree.
 func (s *Store) GitDir(ctx context.Context) (string, error) {
+	if s.gitDir != "" {
+		return s.gitDir, nil
+	}
 	return s.gitLine(ctx, nil, nil, "rev-parse", "--absolute-git-dir")
 }
 
@@ -30,13 +33,30 @@ func (s *Store) Branch(ctx context.Context) (string, error) {
 	return out, err
 }
 
-// LocalBranches returns the short names of the local branches.
-func (s *Store) LocalBranches(ctx context.Context) ([]string, error) {
-	out, err := s.git(ctx, nil, nil, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
-	if err != nil {
-		return nil, err
+// Branches returns the short names of the local branches and, when remote is
+// not empty, the branch names its remote-tracking branches stand for, without
+// the "<remote>/" prefix and without HEAD, with one git call.
+func (s *Store) Branches(ctx context.Context, remote string) (local, theirs []string, err error) {
+	args := []string{"for-each-ref", "--format=%(refname) %(refname:short)", "refs/heads/"}
+	prefix := "refs/remotes/" + remote + "/"
+	if remote != "" {
+		args = append(args, prefix)
 	}
-	return strings.Fields(string(out)), nil
+	out, err := s.git(ctx, nil, nil, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		ref, short, ok := strings.Cut(strings.TrimSpace(line), " ")
+		switch {
+		case !ok:
+		case strings.HasPrefix(ref, "refs/heads/"):
+			local = append(local, short)
+		case ref != prefix+"HEAD":
+			theirs = append(theirs, strings.TrimPrefix(ref, prefix))
+		}
+	}
+	return local, theirs, nil
 }
 
 // HasUncommittedChanges reports whether the working tree has changes that
@@ -90,23 +110,6 @@ func (s *Store) FetchBranches(ctx context.Context, remote string) error {
 		return remoteError(remote, "fetch the branches of", stderr, err)
 	}
 	return nil
-}
-
-// RemoteBranches returns the branch names the remote-tracking branches of
-// remote stand for, without the "<remote>/" prefix and without HEAD.
-func (s *Store) RemoteBranches(ctx context.Context, remote string) ([]string, error) {
-	prefix := "refs/remotes/" + remote + "/"
-	out, err := s.git(ctx, nil, nil, "for-each-ref", "--format=%(refname)", prefix)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, ref := range strings.Fields(string(out)) {
-		if name := strings.TrimPrefix(ref, prefix); name != "HEAD" {
-			names = append(names, name)
-		}
-	}
-	return names, nil
 }
 
 // Behind returns how many commits the branch lacks from its upstream, and
