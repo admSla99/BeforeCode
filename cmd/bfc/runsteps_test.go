@@ -242,6 +242,55 @@ func TestAStoppedStepGivesItsRoomBack(t *testing.T) {
 	}
 }
 
+// The pull request step that is stopped while it gets its room gives it back.
+func TestAPullRequestStepStoppedWhileItGetsRoomGivesItBack(t *testing.T) {
+	t.Parallel()
+	r := newStepsRun(t)
+	empty := r.toTheSteps()
+	// The reviewer, its fix session and the reviewer again.
+	for n := 3; n <= 5; n++ {
+		id := r.short + "/" + core.StepChangeReview
+		r.until("the Change review in the line", func() bool { return slices.Contains(roomIDs(r.d.readRoom().Line), id) })
+		empty()
+		r.until(fmt.Sprintf("session %d", n), func() bool { return r.started(n) })
+		empty = r.fill()
+		r.release(n)
+	}
+	id := r.short + "/" + core.StepPullRequest
+	r.until("the pull request in the line", func() bool { return slices.Contains(roomIDs(r.d.readRoom().Line), id) })
+
+	// The step hangs on the lock of the room while the stop arrives, and then
+	// finds that nothing works.
+	if err := lockedFile(filepath.Join(string(r.d), "room.lock"), "the room", func() error {
+		l := r.d.readRoom()
+		l.Working = nil
+		if err := writeJSON(r.d.roomFile(), l); err != nil {
+			return err
+		}
+		time.Sleep(3 * stopPoll) // the step is at the lock now
+		if err := r.d.requestStop(r.short); err != nil {
+			return err
+		}
+		time.Sleep(5 * stopPoll) // the runner has seen the stop
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.wait(); err != nil {
+		t.Fatalf("run: %v\n%s", err, r.out.String())
+	}
+	if r.started(6) {
+		t.Error("the session of the pull request started")
+	}
+	if st, _ := r.d.readState(r.short); st.State != runStopped {
+		t.Errorf("state = %+v", st)
+	}
+	if got := r.stepsOfPlan(); len(got) != 0 {
+		t.Errorf("left in the room: %q", got)
+	}
+}
+
 // A step whose session the limit of the subscription refuses gives its place
 // back.
 func TestARefusedStepGivesItsRoomBack(t *testing.T) {

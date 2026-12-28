@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/room"
 )
 
 // Plan bfc-ayas T-2: one runner works several plans at once.
@@ -210,6 +213,70 @@ func TestRunnerWorksPlansSideBySide(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A step that waits for room reads the computer beside the other plans: one of
+// them claims its Task while the reading hangs.
+func TestAReadingOfAStepHoldsNoOtherPlanUp(t *testing.T) {
+	t.Parallel()
+	p := newTwoPlans(t)
+	var fits, readers atomic.Int32
+	var hang atomic.Bool
+	fits.Store(100)
+	read := make(chan struct{})
+	answer := sync.OnceFunc(func() { close(read) })
+	t.Cleanup(answer)
+	setRoom(t, func() (room.Reading, error) {
+		if hang.Load() {
+			readers.Add(1)
+			<-read
+		}
+		return roomFor(int(fits.Load()))
+	})
+	p.mark(p.a+"/T-2", "hold")
+	p.mark(p.b+"/T-1", "hold")
+	p.run()
+	p.untilStarted(p.a + "/T-2")
+
+	// A question takes the last room, so that b waits in the line before the
+	// Change review of a.
+	forget := func() {
+		if err := p.d.changeRoom(func(l *roomLedger) bool {
+			l.Reading = nil
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forget()
+	if _, err := p.d.lookAround(t.Context(), roomIn(t)); err != nil {
+		t.Fatal(err)
+	}
+	empty := holdRoom(t, p.d)
+	fits.Store(0)
+	forget()
+	p.handB()
+	p.until(p.b+" in the line", func() bool { return slices.Contains(roomIDs(p.d.readRoom().Line), p.b+"/T-1") })
+	hang.Store(true)
+	forget()
+	p.release(p.a + "/T-2")
+	// One reading is of the Tasks of b, the other of the Change review of a.
+	p.until("both readings", func() bool { return readers.Load() >= 2 })
+
+	empty() // nothing works, so b is next, whatever a reading says
+
+	p.untilStarted(p.b + "/T-1")
+	if got := taskStates(t, p.dir, p.idB)["T-1"]; got != core.TaskClaimed {
+		t.Errorf("T-1 of the other plan is %s", got)
+	}
+	fits.Store(100)
+	answer()
+	p.release(p.b + "/T-1")
+	if err := p.wait(); err != nil {
+		t.Fatalf("run: %v\n%s", err, p.out.String())
+	}
+	p.delivered(p.a, p.idA, p.a+"-payments")
+	p.delivered(p.b, p.idB, p.b+"-exports")
 }
 
 // AC-9: bfc run stop of one plan releases its Task; the other plan goes on to

@@ -1547,6 +1547,10 @@ func (w *implementWork) finish() error {
 		leave, held, werr := w.waitForStep(core.StepPullRequest)
 		switch {
 		case w.ctx.Err() != nil:
+			// The stop may have come while the step got its room.
+			if leave != nil {
+				leave()
+			}
 			return w.interrupted("")
 		case held:
 			w.stop(runLimit, "%s", w.dir.limitLine(v.ShortID))

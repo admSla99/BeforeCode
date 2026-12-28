@@ -470,7 +470,11 @@ func (w *implementWork) waitForStep(step string) (leave func(), held bool, err e
 				w.say("%s of %s %s.", what, short, waitsForRoom)
 			}
 			var problem string
-			if problem, err = w.dir.lookAround(w.ctx, readRoomOf(placeOf(w.cmd))); problem != "" {
+			// A reading takes a while: the other plans go on meanwhile.
+			resume := w.idle()
+			problem, err = w.dir.lookAround(w.ctx, readRoomOf(placeOf(w.cmd)))
+			resume()
+			if problem != "" {
 				w.say("%s", unreadRoom(problem))
 			}
 		}
