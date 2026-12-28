@@ -100,6 +100,8 @@ npm run build && npx electron-builder --publish never    # into release/
 - The Windows installer is for one user, needs no administrator and is not signed.
 - The AppImage needs no `libfuse2`. Where `unshare -Ur true` fails, its start script adds `--no-sandbox` itself, so Chromium's sandbox is off there. The `.deb` sets the sandbox up when it is installed.
 
+The `overrides` in `package.json` give `electron-builder` and `electron-updater` the fixed versions of `tar`, `minimatch` and `semver`, which the ranges they declare do not reach (#346). Each names the range it replaces, so packages that need `minimatch` 3 or 5 keep it. Remove an override when `npm audit` stays clean without it.
+
 ## Test
 
 ```
