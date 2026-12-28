@@ -29,6 +29,7 @@ type twoPlans struct {
 	a, b       string
 	idA, idB   ulid.ULID
 	gate       string
+	d          runDir // resolved once: until polls, and git may not read a config that is being written
 	ctx        context.Context
 	done       chan error
 	out        bytes.Buffer // read it only after wait
@@ -40,7 +41,7 @@ func newTwoPlans(t *testing.T) *twoPlans {
 	t.Helper()
 	dir, _, _ := twoClones(t)
 	commit(t, dir)
-	p := &twoPlans{t: t, dir: dir, gate: t.TempDir()}
+	p := &twoPlans{t: t, dir: dir, gate: t.TempDir(), d: runDirIn(t, dir)}
 	p.a, p.idA = approvedTwoTasks(t, dir, "Payments")
 	p.b, p.idB = approvedTwoTasks(t, dir, "Exports")
 	writeFile(t, filepath.Join(dir, ".beforecode", "config.yaml"), "version: 3\napproval:\n  required_approvals: 1\nsync:\n  enabled: true\n  remote: origin\nclaude:\n  command: '"+fakeClaude(t)+"'\n")
@@ -110,11 +111,16 @@ func (p *twoPlans) untilStarted(name string) {
 // run starts the runner on a.
 func (p *twoPlans) run() {
 	p.t.Helper()
+	p.runWith(p.ctx)
+}
+
+// runWith starts the runner on a until ctx ends.
+func (p *twoPlans) runWith(ctx context.Context) {
+	p.t.Helper()
 	cmd := &cobra.Command{}
 	cmd.SetContext(inPlace(p.t, p.dir))
-	d := runDirIn(p.t, p.dir)
 	p.done, p.hasStarted = make(chan error, 1), true
-	go func() { p.done <- runRunner(p.ctx, cmd, d, p.a, &p.out) }()
+	go func() { p.done <- runRunner(ctx, cmd, p.d, p.a, &p.out) }()
 }
 
 // handB gives b to the runner that is alive.
@@ -139,7 +145,7 @@ func (p *twoPlans) wait() error {
 }
 
 func (p *twoPlans) state(short string) string {
-	st, _ := runDirIn(p.t, p.dir).readState(short)
+	st, _ := p.d.readState(short)
 	return st.State
 }
 

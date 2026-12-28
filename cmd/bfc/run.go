@@ -167,8 +167,9 @@ func spawnDetached(cmd *cobra.Command, d runDir, log string, args ...string) err
 	return c.Process.Release()
 }
 
-// runRunner is the runner: it takes the lock of the clone and works the plan
-// and the plans handed to it, all at once, each with its dependency-ready
+// runRunner is the runner: it takes the lock of the clone and works the plan,
+// the plans the last runner left unfinished and the plans handed to it, all at
+// once, each with its dependency-ready
 // sessions, and ends when none is left. When a runner is alive it hands the
 // plan to it instead. It returns the failures of the plans it worked, joined.
 func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, out io.Writer) error {
@@ -208,7 +209,7 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 	running := map[string]bool{}
 	// start works a plan. It is taken off the queue as its run starts, so that
 	// a hand-over that arrives later is told from the one that started it.
-	start := func(short string) {
+	start := func(short string, left bool) {
 		d.unqueue(short)
 		running[short] = true
 		// What the plan writes names it: its Tasks have the IDs of any other's.
@@ -217,19 +218,27 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 		lines := &planLines{short: short, w: out}
 		c.SetOut(lines)
 		c.SetErr(&planLines{short: short, w: warnings})
-		go func() { done <- ended{short, runPlan(rctx, c, d, short, state, lines)} }()
+		p := runnerPlan{short: short, left: left, owns: lock.owns}
+		go func() { done <- ended{short, runPlan(rctx, c, d, p, state, lines)} }()
 	}
 	startQueued := func() {
 		for _, q := range d.queued() {
 			if !running[q] {
-				start(q)
+				start(q, false)
 			}
 		}
 	}
 
 	var errs []error
 	d.clearStop(short)
-	start(short)
+	// Read before any plan of this runner writes its state.
+	left := d.unfinished()
+	start(short, false)
+	for _, l := range left {
+		if !running[l] {
+			start(l, true)
+		}
+	}
 	startQueued()
 	tick := time.NewTicker(stopPoll)
 	defer tick.Stop()
@@ -248,7 +257,7 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 				// failure or stop is what the person was told, not a reason to
 				// claim its Tasks again.
 				if answeredWhileEnding(d, res.short) {
-					start(res.short)
+					start(res.short, false)
 				} else {
 					d.unqueue(res.short)
 				}
@@ -350,13 +359,58 @@ func answeredWhileEnding(d runDir, short string) bool {
 // stopPoll is how often the runner looks for a stop request.
 const stopPoll = 200 * time.Millisecond
 
+// runnerPlan is one plan as the runner takes it up.
+type runnerPlan struct {
+	short string
+	// left says that the last runner left it unfinished; nobody asked for it
+	// now.
+	left bool
+	// owns says whether the runner still holds its lock.
+	owns func() bool
+}
+
+// noWork returns the plan when it has left the states in which it is
+// implemented.
+func noWork(ctx context.Context, cmd *cobra.Command, short string) (index.Plan, bool) {
+	s, err := openPlans(cmd, forReading)
+	if err != nil {
+		return index.Plan{}, false // newImplementSetup reports it
+	}
+	v, err := resolvePlan(ctx, s, short)
+	return v, err == nil && !core.HasWork(v.Status.State)
+}
+
 // runPlan works one plan of the runner until it has nothing to run, and
 // records how it ended in the plan's state file. A failed session is its
 // error; the runner goes on with its other plans. state is what the plans
 // share (implementWork.stateMu).
-func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, state *sync.Mutex, out io.Writer) error {
+func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, p runnerPlan, state *sync.Mutex, out io.Writer) error {
+	short := p.short
+	// A runner that lost its lock leaves the plan's files to the new one.
+	lost := func() bool { return errors.Is(context.Cause(ctx), errLockLost) || !p.owns() }
+	writeState := func(st planState) {
+		if !lost() {
+			_ = d.writeState(st)
+		}
+	}
+	// interrupt marks st as stopped by the runner's own end, so that the next
+	// runner goes on with the plan.
+	interrupt := func(st *planState, cause error) {
+		st.State, st.Interrupted = runStopped, true
+		st.Message = "interrupted: " + cause.Error() + "; bfc run " + short + " continues it."
+	}
 	// Reading the plan may fetch, beside the git work of the other plans.
 	state.Lock()
+	if p.left {
+		if v, idle := noWork(ctx, cmd, short); idle {
+			state.Unlock()
+			st := planState{Plan: v.ID.String(), ShortID: short, State: runIdle, Message: fmt.Sprintf("%s is %s: nothing to run.", short, v.Status.State)}
+			d.clearStop(short)
+			writeState(st)
+			_, _ = fmt.Fprintln(out, st.Message)
+			return nil
+		}
+	}
 	su, err := newImplementSetup(ctx, cmd, short, true)
 	var s *store.Store
 	if err == nil {
@@ -364,7 +418,11 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, st
 	}
 	state.Unlock()
 	if err != nil {
-		_ = d.writeState(planState{ShortID: short, State: runFailed, Message: err.Error()})
+		st := planState{ShortID: short, State: runFailed, Message: err.Error()}
+		if ctx.Err() != nil {
+			interrupt(&st, ctx.Err())
+		}
+		writeState(st)
 		_, _ = fmt.Fprintf(out, "%s: %v\n", short, err)
 		return err
 	}
@@ -372,12 +430,12 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, st
 	if d.stopRequested(short) {
 		d.clearStop(short)
 		st.State, st.Message = runStopped, short+" was stopped with bfc run stop before it started."
-		_ = d.writeState(st)
+		writeState(st)
 		_, _ = fmt.Fprintln(out, st.Message)
 		return nil
 	}
 	st.State = runRunning
-	_ = d.writeState(st)
+	writeState(st)
 
 	pctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -403,10 +461,18 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, st
 	}
 	runErr := w.run()
 	w.closeLog()
+	if lost() {
+		return runErr
+	}
+	// An interrupt ends the plan whatever one of its Tasks ended in before; a
+	// stop that was asked for stays a stop.
+	interrupted := ctx.Err() != nil && runErr != nil && w.end != runFinished && !d.stopRequested(short)
 	d.clearStop(short)
 
 	st.State, st.Message = w.end, w.endMsg
 	switch {
+	case interrupted:
+		interrupt(&st, runErr)
 	case runErr != nil && w.end == "":
 		st.State, st.Message = runStopped, "interrupted: "+runErr.Error()+"; bfc run "+short+" continues it."
 	case st.State == "":
@@ -417,7 +483,7 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, st
 			runErr = errors.Join(runErr, err)
 		}
 	}
-	_ = d.writeState(st)
+	writeState(st)
 	return runErr
 }
 
@@ -476,7 +542,9 @@ func runStop(cmd *cobra.Command, query string) error {
 			}
 		}
 	} else {
+		// Nor does the next runner take it from the queue.
 		d.clearStop(v.ShortID)
+		d.unqueue(v.ShortID)
 	}
 	// What the runner released is Paused by now; a Claim still held belongs to
 	// a runner that is gone.

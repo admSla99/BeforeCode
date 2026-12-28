@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 
@@ -243,8 +244,11 @@ type planState struct {
 	// Step is the work after the last Task the runner is at, one of
 	// core.StepChangeReview and core.StepPullRequest; "" before it, once the
 	// run ended, and from an older bfc.
-	Step string    `json:"step,omitempty"`
-	At   time.Time `json:"at"`
+	Step string `json:"step,omitempty"`
+	// Interrupted says that the runner's own end stopped the plan, not bfc run
+	// stop: the next runner goes on with it.
+	Interrupted bool      `json:"interrupted,omitempty"`
+	At          time.Time `json:"at"`
 }
 
 func (d runDir) writeState(st planState) error {
@@ -283,6 +287,15 @@ func (d runDir) stateShorts() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// unfinished lists the plans a runner that is gone left to go on with: those
+// it was running when it was killed, and those its interrupt stopped.
+func (d runDir) unfinished() []string {
+	return slices.DeleteFunc(d.stateShorts(), func(short string) bool {
+		st, ok := d.readState(short)
+		return !ok || st.State != runRunning && !st.Interrupted
+	})
 }
 
 // taskRecord is what the runner keeps of one Task it claimed: the session
