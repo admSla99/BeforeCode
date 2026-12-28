@@ -181,8 +181,12 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
     return this.bfc.json(dir, ["list", "--json"], decode.plans);
   }
 
+  /**
+   * Plan reads one plan without its pull requests, which the app takes from
+   * Work: asking gh for them would hold the plan back.
+   */
   Plan(dir: string, id: string): Promise<PlanDetail> {
-    return this.bfc.json(dir, ["show", id, "--json"], decode.planDetail);
+    return this.bfc.json(dir, ["show", id, "--json", "--no-prs"], decode.planDetail);
   }
 
   Inbox(dir: string): Promise<InboxData> {

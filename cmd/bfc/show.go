@@ -18,7 +18,7 @@ import (
 )
 
 func newShowCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, noPRs bool
 	cmd := &cobra.Command{
 		Use:   "show [id]",
 		Short: "Print a plan: header, intent.md, plan.md, checks and the discussion",
@@ -30,7 +30,8 @@ Short ID (bfc-5v7x), a prefix of at least four characters, or the full ULID.
 Without an ID it prints the Current plan (bfc start, bfc use). --json prints
 one JSON object for scripts and agents, with the acceptance criteria IDs, the
 Tasks, the newest plan check of each pull request and its Findings, the open
-Questions and every Message.`,
+Questions and every Message. --no-prs does not ask gh about the pull requests
+of an in-progress plan, so it says nothing of which are merged.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := openPlans(cmd, forReading)
@@ -68,7 +69,12 @@ Questions and every Message.`,
 			if err != nil {
 				return err
 			}
-			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
+			var merges core.Merges
+			// A done plan names its pull requests from its done Event,
+			// without gh.
+			if !noPRs || v.Status.State != core.StateInProgress {
+				merges = showMerges(cmd.Context(), extraEnv(cmd), s, v)
+			}
 			rigor := rigorOf(s, v)
 			said, err := approvalsInWords(cmd.Context(), s, v)
 			if err != nil {
@@ -90,6 +96,7 @@ Questions and every Message.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
+	cmd.Flags().BoolVar(&noPRs, "no-prs", false, "do not read the pull requests with gh")
 	return cmd
 }
 

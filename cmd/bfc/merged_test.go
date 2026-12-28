@@ -308,3 +308,43 @@ func TestAnAgentIsOfferedNoDoneForMerges(t *testing.T) {
 		t.Errorf("event = %+v", e)
 	}
 }
+
+// Plan bfc-pn5b AC-8: bfc show --no-prs of an in-progress plan starts no gh
+// and leaves the pull requests out; a done plan still names those of its
+// done Event.
+func TestShowNoPRsStartsNoGh(t *testing.T) {
+	t.Parallel()
+	dir, short, _ := claimedPlan(t)
+	log := useFakeGh(t, mergedPR(short, 12, "MERGED"))
+
+	out := mustBfc(t, dir, "show", short, "--json", "--no-prs")
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"merged_prs", "counted_prs"} {
+		if v, ok := got[key]; ok {
+			t.Errorf("bfc show --json --no-prs prints %s: %v", key, v)
+		}
+	}
+	if got["state"] != "in-progress" || got["short_id"] != short {
+		t.Errorf("bfc show --json --no-prs = %s", out)
+	}
+	if text := mustBfc(t, dir, "show", short, "--no-prs"); strings.Contains(text, "Merged:") {
+		t.Errorf("bfc show --no-prs:\n%s", text)
+	}
+	if calls := ghCalls(t, log); calls != "" {
+		t.Errorf("bfc show --no-prs ran gh:\n%s", calls)
+	}
+
+	s, err := store.Open(dir, envOf(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDone(context.Background(), s, short, "", false, []int{12}); err != nil {
+		t.Fatal(err)
+	}
+	if out := mustBfc(t, dir, "show", short, "--no-prs"); !strings.Contains(out, "Done:       finished because pull requests #12 were merged\n") {
+		t.Errorf("bfc show --no-prs of a done plan:\n%s", out)
+	}
+}
