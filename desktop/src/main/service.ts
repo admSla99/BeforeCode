@@ -183,10 +183,17 @@ export class Service implements Omit<Calls, "OpenURL" | "CopyText"> {
 
   /**
    * Plan reads one plan without its pull requests, which the app takes from
-   * Work: asking gh for them would hold the plan back.
+   * Work: asking gh for them would hold the plan back. A bfc from before
+   * --no-prs refuses it, and is asked again without it.
    */
-  Plan(dir: string, id: string): Promise<PlanDetail> {
-    return this.bfc.json(dir, ["show", id, "--json", "--no-prs"], decode.planDetail);
+  async Plan(dir: string, id: string): Promise<PlanDetail> {
+    const show = ["show", id, "--json"];
+    try {
+      return await this.bfc.json(dir, [...show, "--no-prs"], decode.planDetail);
+    } catch (e) {
+      if (!(e as Error).message.startsWith("unknown flag: --no-prs")) throw e;
+      return this.bfc.json(dir, show, decode.planDetail);
+    }
   }
 
   Inbox(dir: string): Promise<InboxData> {
