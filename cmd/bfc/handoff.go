@@ -166,7 +166,7 @@ func planHandoffs(ctx context.Context, s *store.Store, v index.Plan) ([]core.Han
 	if err != nil {
 		return nil, nil, err
 	}
-	blob, err := s.ObjectID(ctx, core.PlanDir(v.ID)+"/plan.md")
+	blob, err := planMDID(ctx, s, v.ID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, nil, err
 	}

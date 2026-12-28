@@ -176,7 +176,7 @@ func (w *implementWork) run() error {
 		stopWatching()
 		_ = w.dir.stayInLine(lock.Token, w.su.plan.ShortID, nil)
 		// However the run ended, the runner lives on, and something else tries.
-		if err := w.dir.endTryOf(w.su.plan.ShortID); err != nil {
+		if err := w.endTryOfPlan(); err != nil {
 			w.say("%v", err)
 		}
 	}()
@@ -184,6 +184,10 @@ func (w *implementWork) run() error {
 		w.stateMu.Lock()
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
 		if err != nil || !core.HasWork(v.Status.State) || w.ctx.Err() != nil {
+			// Sessions may take a moment to end; a try that waits for room ends now.
+			for _, id := range line {
+				errs = append(errs, w.endTry(id))
+			}
 			w.stateMu.Unlock()
 			for active > 0 {
 				res := <-done
@@ -366,10 +370,12 @@ func (w *implementWork) run() error {
 				_, e := child.runTask(v, t, resume)
 				child.closeLog()
 				close(stopWatch)
+				// Before cancelTask: it asks how the context of the Task ended.
+				e = errors.Join(e, child.endTry(crewName(v.ShortID, t.ID)))
 				cancelTask(nil)
 				w.dir.clearTaskStop(v.ShortID, t.ID)
 				w.dir.endTurn(v.ShortID, t.ID)
-				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)), w.dir.endTry(crewName(v.ShortID, t.ID)))
+				e = errors.Join(e, w.dir.leaveRoom(crewName(v.ShortID, t.ID)))
 				child.stateMu.Unlock()
 				done <- outcome{task: t.ID, end: child.end, message: child.endMsg, err: e, awaitsReply: child.awaitsReply, stuck: child.isStuck, limited: child.limited}
 			}(v, t, ours)
@@ -379,8 +385,14 @@ func (w *implementWork) run() error {
 		for id := range running {
 			stay = append(stay, crewName(v.ShortID, id))
 		}
-		if err := errors.Join(w.dir.stayInLine(lock.Token, v.ShortID, line), w.dir.staysAtLimit(v.ShortID, stay)); err != nil {
+		if err := w.dir.stayInLine(lock.Token, v.ShortID, line); err != nil {
 			errs = append(errs, err)
+		}
+		// An interrupt during this pass may have hidden a Task that waits.
+		if w.ctx.Err() == nil {
+			if err := w.dir.staysAtLimit(v.ShortID, stay); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		auto := len(held) > 0 && w.dir.autoResume()
 		if auto {
@@ -489,7 +501,11 @@ func (w *implementWork) interrupted(task string) error {
 		return nil
 	}
 	if task != "" {
-		w.say("%s is interrupted; `bfc run %s` continues it in the same worktree.", task, w.su.plan.ShortID)
+		line := w.dir.waitsInterrupted(task, crewName(w.su.plan.ShortID, task))
+		if line == "" {
+			line = fmt.Sprintf("%s is interrupted; `bfc run %s` continues it in the same worktree.", task, w.su.plan.ShortID)
+		}
+		w.say("%s", line)
 	}
 	return w.ctx.Err()
 }
@@ -1634,7 +1650,7 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 		}
 		res, err = run.run()
 	}
-	if terr := w.dir.endTry(id); terr != nil {
+	if terr := w.endTry(id); terr != nil {
 		w.say("%v", terr)
 	}
 	switch {

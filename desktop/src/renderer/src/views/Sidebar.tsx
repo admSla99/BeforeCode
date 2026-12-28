@@ -86,7 +86,8 @@ export function Sidebar({ groups, plans, cards, current, error = "", onHome, onO
         {top}
         <Input ref={search} type="search" className="h-7" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={keyDown} placeholder="Find a plan" aria-label="Find a plan" />
       </div>
-      <nav aria-label="Plans" className="min-h-0 flex-1 overflow-y-auto px-2.5 pt-1 pb-3">
+      {/* relative: an sr-only text is absolute, and without it would make the window scroll. */}
+      <nav aria-label="Plans" className="relative min-h-0 flex-1 overflow-y-auto px-2.5 pt-1 pb-3">
         {found ? (
           <section aria-label="Found">
             <h2 className={cn(heading, "mt-1 text-muted-foreground")} role="status">

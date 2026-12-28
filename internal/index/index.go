@@ -27,7 +27,7 @@ import (
 // meaning of a column changes, and whenever reading a plan gives another
 // result for the same files (core.Derive, core.ParseIntent, searchText):
 // plans whose directory did not change are not read again.
-const schemaVersion = 7
+const schemaVersion = 8
 
 // File is where the index lives, relative to the git common directory.
 const File = "beforecode/index.db"

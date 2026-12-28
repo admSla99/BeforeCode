@@ -224,11 +224,10 @@ func readPlanPullRequests(ctx context.Context, env []string, s *store.Store, v i
 	if err != nil {
 		return nil, err
 	}
-	views, err := loadPlans(ctx, s)
+	plans, err := planRefs(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	_, plans := planHandles(views)
 	return planPullRequests(ctx, g, s, v, plans)
 }
 

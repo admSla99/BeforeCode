@@ -488,7 +488,7 @@ func (m *App) forward(msg tea.Msg) []tea.Cmd {
 		toInbox, toList, toDetail, toGrill = true, false, false, false
 	case plansLoadedMsg, PlanCreatedMsg:
 		toInbox, toList, toDetail, toGrill = false, true, false, false
-	case detailLoadedMsg, reviewDoneMsg, checkAckedMsg, PlanEditedMsg, MessageWrittenMsg, aiTurnStartedMsg, aiTurnEventMsg, AITurnEndedMsg:
+	case detailLoadedMsg, pullRequestsReadMsg, reviewDoneMsg, checkAckedMsg, PlanEditedMsg, MessageWrittenMsg, aiTurnStartedMsg, aiTurnEventMsg, AITurnEndedMsg:
 		toInbox, toList, toDetail, toGrill = false, false, m.detail != nil, false
 	case grillLoadedMsg, grillEventMsg, grillStartedMsg, grillAnsweredMsg, grillTickMsg, reloadGrillMsg:
 		toInbox, toList, toDetail = false, false, false

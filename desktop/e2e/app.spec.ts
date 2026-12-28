@@ -271,6 +271,47 @@ const over = (page: Page) =>
     return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.width && b.width && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5).map((b) => `${a.text} / ${b.text}`));
   });
 
+// Plan bfc-zveg AC-1, AC-2: only a layout shows that the window itself does not
+// scroll beside the conversation and the list of plans.
+test("has no scroll bar of its own beside a long conversation and a long list", async () => {
+  test.setTimeout(180_000);
+  const [home, parent] = [tempDir(), tempDir()];
+  const { ana, short } = await newProject(bfc, parent);
+  const log = join(ana, ".git", "beforecode", "firstmate");
+  mkdirSync(log, { recursive: true });
+  const turn = (_: unknown, i: number) => ({ at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), message: `Message ${i + 1}.`, reply: `Reply ${i + 1}.`, events: [] });
+  writeFileSync(join(log, "log.jsonl"), Array.from({ length: 40 }, turn).map((t) => JSON.stringify(t) + "\n").join(""));
+  // A row with an open Question has a text for a screen reader.
+  const plans = [short];
+  for (let i = 1; i < 30; i++) plans.push((await runBfc(bfc, ana, ["new", "--no-edit", `Plan ${i}`])).split(/\s+/)[0]);
+  for (const plan of plans) await runBfc(bfc, ana, ["ask", plan, "--to", "ana@example.com", "-m", "Which one?"]);
+  mkdirSync(join(configDir(home), "BeforeCode"), { recursive: true });
+  writeFileSync(join(configDir(home), "BeforeCode", "settings.json"), JSON.stringify({ repository: ana }));
+  const started = await start(home, bfc);
+  app = started.app;
+  const { page } = started;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 640));
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+  const list = page.getByRole("navigation", { name: "Plans" });
+  await expect(list.getByRole("region", { name: "Waits for you" }).getByRole("button")).toHaveCount(30);
+  const talk = page.getByRole("log");
+  await expect(talk.getByRole("article")).toHaveCount(40);
+
+  const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollHeight, client: document.documentElement.clientHeight }));
+  expect(size.scroll).toBe(size.client);
+
+  // Each of the two still scrolls on its own.
+  for (const box of [talk.locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')]"), list]) {
+    const moved = await box.evaluate((el) => {
+      el.scrollTop = 0;
+      el.scrollTop = 100;
+      return el.scrollTop;
+    });
+    expect(moved).toBe(100);
+  }
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 // Plan bfc-hpc6 AC-7, AC-9, AC-13, AC-14: the crewmates of two plans, laid out
 // and live. The files of a runner are written here, so that no session runs.
 test("shows the crewmates of two plans and follows a session", async () => {

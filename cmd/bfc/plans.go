@@ -90,7 +90,7 @@ func openPlans(cmd *cobra.Command, mode access) (*store.Store, error) {
 // checkPlansRef is the check of openPlans on an open store, without asking
 // the remote: a missing plans ref is store.ErrNotInitialised.
 func checkPlansRef(cmd *cobra.Command, s *store.Store, mode access) error {
-	data, err := s.Read(cmd.Context(), "format-version")
+	data, err := s.ReadFile(cmd.Context(), "format-version")
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return fmt.Errorf("the plans ref %s has no format-version file; run bfc doctor", store.Ref)

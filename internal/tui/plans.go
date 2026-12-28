@@ -121,6 +121,12 @@ type PlanDetail struct {
 	// was finished for (the merged_prs of its done Event). Both are nil
 	// without them, and without gh (plan bfc-1qqj).
 	MergedPRs, CountedPRs []int
+	// PullRequestsStale is set when what the detail shows of the pull
+	// requests of an in-progress plan is missing or old: the screen then
+	// reads them (PullRequestReader) and loads the plan again.
+	// PullRequestsUnread is set with it while nothing is known of them yet;
+	// Actions then has no done (plan bfc-pn5b).
+	PullRequestsStale, PullRequestsUnread bool
 	// Tasks are the Tasks of plan.md in its order, with their state.
 	Tasks []TaskRow
 	// CanImplement is set when an agent may be started on the Tasks now
@@ -145,6 +151,14 @@ type PlanDetail struct {
 	// Checks are the newest plan check of each pull request, by pull
 	// request number (core.PullRequestChecks).
 	Checks []CheckRow
+}
+
+// PullRequestReader reads the pull requests of an in-progress plan from
+// GitHub, which Detail does not wait for (plan bfc-pn5b). The next Detail
+// shows what it read, also when GitHub could not be asked; an error means
+// that nothing was read.
+type PullRequestReader interface {
+	ReadPullRequests(ctx context.Context, shortID string) error
 }
 
 // AllMerged reports whether every counted pull request of an in-progress
