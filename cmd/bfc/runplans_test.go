@@ -59,7 +59,8 @@ func newTwoPlans(t *testing.T) *twoPlans {
 		_ = os.RemoveAll(p.gate)
 		if p.hasStarted && !p.hasEnded {
 			select {
-			case <-p.done:
+			case err := <-p.done:
+				t.Logf("the runner ended in the cleanup: %v", err)
 			case <-time.After(30 * time.Second):
 			}
 		}

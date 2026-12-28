@@ -50,7 +50,8 @@ func newStepsRun(t *testing.T) *stepsRun {
 		_ = os.RemoveAll(r.gate)
 		if !r.ended {
 			select {
-			case <-r.done:
+			case err := <-r.done:
+				t.Logf("the runner ended in the cleanup: %v", err)
 			case <-time.After(30 * time.Second):
 			}
 		}
