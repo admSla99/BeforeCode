@@ -419,10 +419,14 @@ func (w *implementWork) waitAtLimit(id string) (held bool, err error) {
 			said = line
 			w.say("%s", line)
 		}
+		resume := w.idle()
 		select {
 		case <-w.ctx.Done():
-			return false, w.ctx.Err()
 		case <-time.After(stopPoll):
+		}
+		resume()
+		if err := w.ctx.Err(); err != nil {
+			return false, err
 		}
 	}
 }

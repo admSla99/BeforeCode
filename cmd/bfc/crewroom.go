@@ -190,10 +190,13 @@ func (d runDir) leaveRoom(ids ...string) error {
 	})
 }
 
-// stayInLine takes the Tasks of the runner with the token out of the line that
-// are not among ids: they cannot start any more.
-func (d runDir) stayInLine(token string, ids []string) error {
-	gone := func(e roomEntry) bool { return e.Token == token && !slices.Contains(ids, e.ID) }
+// stayInLine takes the Tasks of the plan with the Short ID short, run by the
+// process with the token, out of the line that are not among ids: they cannot
+// start any more. The other plans of the runner keep their places.
+func (d runDir) stayInLine(token, short string, ids []string) error {
+	gone := func(e roomEntry) bool {
+		return e.Token == token && shortOf(e.ID) == short && !slices.Contains(ids, e.ID)
+	}
 	if !slices.ContainsFunc(d.readRoom().Line, gone) {
 		return nil
 	}

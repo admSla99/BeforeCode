@@ -28,9 +28,14 @@ import (
 var errStopped = errors.New("stopped with bfc run stop")
 
 // implementWork schedules dependency-ready Tasks in isolated worktrees.
-// State-changing operations are serialized; only agent sessions overlap.
+// State-changing operations are serialized; only agent sessions and waits
+// overlap.
 type implementWork struct {
-	ctx     context.Context
+	ctx context.Context
+	// stateMu serializes Claims, worktrees, merges, writes to the plans ref,
+	// pushes and the git work after the last Task, of all the plans the runner
+	// works at once. It is never held during an agent turn or a wait. nil for a
+	// Crewmate for a question.
 	stateMu *sync.Mutex
 	cmd     *cobra.Command
 	s       *store.Store
@@ -52,6 +57,17 @@ type implementWork struct {
 	question *crewQuestion
 	// token is that of the lock of this process.
 	token string
+}
+
+// idle releases stateMu, when the work has one and the caller holds it, for
+// an agent turn or a wait: the other plans go on meanwhile. resume takes it
+// again.
+func (w *implementWork) idle() (resume func()) {
+	if w.stateMu == nil {
+		return func() {}
+	}
+	w.stateMu.Unlock()
+	return w.stateMu.Lock
 }
 
 // useLog makes the log of the next lines <Short ID>/<name>.log.
@@ -103,7 +119,6 @@ func (w *implementWork) stop(state, format string, a ...any) {
 // run works the Tasks of the plan until none is left to run. It returns the
 // error that ended it, nil when the plan is finished or waits (see end).
 func (w *implementWork) run() error {
-	w.stateMu = &sync.Mutex{}
 	type outcome struct {
 		task, end, message string
 		awaitsReply, stuck bool
@@ -159,7 +174,7 @@ func (w *implementWork) run() error {
 	go w.watchRoom(watch, lock.Token, problems)
 	defer func() {
 		stopWatching()
-		_ = w.dir.stayInLine(lock.Token, nil)
+		_ = w.dir.stayInLine(lock.Token, w.su.plan.ShortID, nil)
 		// However the run ended, the runner lives on, and something else tries.
 		if err := w.dir.endTryOf(w.su.plan.ShortID); err != nil {
 			w.say("%v", err)
@@ -364,7 +379,7 @@ func (w *implementWork) run() error {
 		for id := range running {
 			stay = append(stay, crewName(v.ShortID, id))
 		}
-		if err := errors.Join(w.dir.stayInLine(lock.Token, line), w.dir.staysAtLimit(v.ShortID, stay)); err != nil {
+		if err := errors.Join(w.dir.stayInLine(lock.Token, v.ShortID, line), w.dir.staysAtLimit(v.ShortID, stay)); err != nil {
 			errs = append(errs, err)
 		}
 		auto := len(held) > 0 && w.dir.autoResume()
@@ -1141,12 +1156,9 @@ func questionLines(q core.AnsweredQuestion) (question, answer string) {
 // says that a resumed session failed before it did anything, so that the
 // caller may start a new one; the error is then why.
 func (w *implementWork) session(t agent.Task, task string) (result string, resumeFailed bool, err error) {
-	// The caller holds stateMu through Claims, worktree creation and merging.
-	// Release it only for the isolated agent turn, then reacquire before state reads.
-	if w.stateMu != nil && task != "" {
-		w.stateMu.Unlock()
-		defer w.stateMu.Lock()
-	}
+	// The caller holds stateMu through Claims, worktree creation, merging and
+	// the push. Release it for the agent turn, then reacquire before state reads.
+	defer w.idle()()
 	what := work{role: roleTask, plan: w.su.plan.ShortID, task: task}
 	switch {
 	case w.question != nil:
@@ -1479,6 +1491,8 @@ func (w *implementWork) releaseStopped(task string) {
 // completed and merged, it pushes the plan branch and has one more session
 // open the pull request.
 func (w *implementWork) finish() error {
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
 	v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
 	if err != nil {
 		return err
@@ -1597,6 +1611,7 @@ func (w *implementWork) changeReview() (stop bool, err error) {
 			return err
 		},
 		answers: func() func(agent.Event) { return w.answers(id) },
+		idle:    w.idle,
 	}
 	res, err := run.run()
 	for limit := limited(err); limit != nil && w.ctx.Err() == nil; limit = limited(err) {
@@ -1671,7 +1686,9 @@ func (w *implementWork) autoCheck() {
 			continue
 		}
 		w.say("plan check of pull request %d, log %s", pr, turn.Log)
+		resume := w.idle()
 		result, err := turn.run(w.ctx, nil)
+		resume()
 		if err != nil {
 			w.say("the plan check of pull request %d failed: %v", pr, err)
 			continue

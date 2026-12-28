@@ -197,6 +197,17 @@ type changeReviewRun struct {
 	answers func() func(agent.Event)
 	// say gets each line of progress; nil prints nothing.
 	say func(format string, a ...any)
+	// idle releases what the caller holds while a session runs, and resume
+	// takes it again; nil for a review by hand.
+	idle func() (resume func())
+}
+
+// session runs the turn with what the caller holds released.
+func (r *changeReviewRun) session(turn checkTurn, progress func(agent.Event)) (string, error) {
+	if r.idle != nil {
+		defer r.idle()()
+	}
+	return turn.run(r.ctx, progress)
 }
 
 func (r *changeReviewRun) tell(format string, a ...any) {
@@ -383,7 +394,7 @@ func (r *changeReviewRun) reviewOnce(round int, prev *core.ChangeReview, wt stor
 	if err := r.allowed(); err != nil {
 		return core.ChangeReview{}, err
 	}
-	result, runErr := turn.run(r.ctx, r.heard())
+	result, runErr := r.session(turn, r.heard())
 	if r.ctx.Err() != nil {
 		return core.ChangeReview{}, r.ctx.Err()
 	}
@@ -495,10 +506,10 @@ func (r *changeReviewRun) fix(rev core.ChangeReview, wt store.TaskWorktree, sess
 			first.task.Session = session
 			first.task.Prompt = "This session was interrupted before the Review findings were fixed. Continue where you left off with the same rules: check `git status` and `git log`, fix what is left, run the checks and commit."
 		}
-		_, err = first.run(r.ctx, look)
+		_, err = r.session(first, look)
 		if session != "" && err != nil && limited(err) == nil && !acted && r.ctx.Err() == nil {
 			r.tell("the fix session could not be resumed (%v); starting a new one", err)
-			_, err = turn.run(r.ctx, look)
+			_, err = r.session(turn, look)
 		}
 	}
 	if limited(err) != nil || errors.Is(err, errHeld) {

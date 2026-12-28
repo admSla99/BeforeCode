@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -166,10 +167,10 @@ func spawnDetached(cmd *cobra.Command, d runDir, log string, args ...string) err
 	return c.Process.Release()
 }
 
-// runRunner is the runner: it takes the lock of the clone and works the
-// plan, then the plans handed to it, with dependency-ready sessions, and ends when none
-// is left. When a runner is alive it hands the plan to it instead. It
-// returns the failures of the plans it worked, joined.
+// runRunner is the runner: it takes the lock of the clone and works the plan
+// and the plans handed to it, all at once, each with its dependency-ready
+// sessions, and ends when none is left. When a runner is alive it hands the
+// plan to it instead. It returns the failures of the plans it worked, joined.
 func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, out io.Writer) error {
 	if err := os.MkdirAll(d.queue(), 0o755); err != nil {
 		return err
@@ -193,35 +194,78 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 	defer cancel(nil)
 	lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
 
+	// The plans write side by side, to out and to the warnings of bfc.
+	var writing sync.Mutex
+	out, warnings := &syncWriter{mu: &writing, w: out}, &syncWriter{mu: &writing, w: cmd.ErrOrStderr()}
+	// state is shared by the plans (see implementWork.stateMu).
+	state := &sync.Mutex{}
+
+	type ended struct {
+		short string
+		err   error
+	}
+	done := make(chan ended)
+	running := map[string]bool{}
+	// start works a plan. It is taken off the queue as its run starts, so that
+	// a hand-over that arrives later is told from the one that started it.
+	start := func(short string) {
+		d.unqueue(short)
+		running[short] = true
+		// What the plan writes names it: its Tasks have the IDs of any other's.
+		c := &cobra.Command{}
+		c.SetContext(cmd.Context())
+		lines := &planLines{short: short, w: out}
+		c.SetOut(lines)
+		c.SetErr(&planLines{short: short, w: warnings})
+		go func() { done <- ended{short, runPlan(rctx, c, d, short, state, lines)} }()
+	}
+	startQueued := func() {
+		for _, q := range d.queued() {
+			if !running[q] {
+				start(q)
+			}
+		}
+	}
+
 	var errs []error
 	d.clearStop(short)
-	d.unqueue(short)
-	queue := append([]string{short}, d.queued()...)
+	start(short)
+	startQueued()
+	tick := time.NewTicker(stopPoll)
+	defer tick.Stop()
 	for {
-		for len(queue) > 0 {
-			next := queue[0]
-			for {
-				// The plan is taken off the queue as its run starts, so that a
-				// hand-over that arrives later is told from the one that
-				// started it.
-				d.unqueue(next)
-				if err := runPlan(rctx, cmd, d, next, out); err != nil {
-					errs = append(errs, fmt.Errorf("%s: %w", next, err))
+		for len(running) > 0 {
+			select {
+			case res := <-done:
+				delete(running, res.short)
+				if res.err != nil {
+					errs = append(errs, &planError{short: res.short, err: res.err})
 				}
 				if rctx.Err() != nil {
-					lock.release()
-					return errors.Join(append(errs, context.Cause(rctx))...)
+					continue
 				}
-				if !answeredWhileEnding(d, next) {
-					break
+				// A plan handed over while it ran is the plan just worked: its
+				// failure or stop is what the person was told, not a reason to
+				// claim its Tasks again.
+				if answeredWhileEnding(d, res.short) {
+					start(res.short)
+				} else {
+					d.unqueue(res.short)
+				}
+			case <-tick.C:
+				// A hand-over of a plan that runs stays for its run.
+				if rctx.Err() == nil {
+					startQueued()
 				}
 			}
-			// A plan handed over while it ran is the plan just worked: its
-			// failure or stop is what the person was told, not a reason to
-			// claim its Tasks again. The queue is read from disk, where a
-			// plan stays until it has been worked.
-			d.unqueue(next)
-			queue = d.queued()
+		}
+		// A lost lock or an interrupt ended all of them.
+		if rctx.Err() != nil {
+			lock.release()
+			return errors.Join(append(errs, context.Cause(rctx))...)
+		}
+		if startQueued(); len(running) > 0 {
+			continue
 		}
 		// Nothing is left. Release the lock first, then look once more: a
 		// plan handed over while the runner was deciding to end is taken by
@@ -236,9 +280,55 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 		}
 		lock = again
 		lock.keepAlive(rctx, heartbeat, func() { cancel(errLockLost) })
-		queue = d.queued()
+		startQueued()
 	}
 }
+
+// syncWriter writes one at a time; writers that share mu do not interleave.
+type syncWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// planLines names its plan on each line written to it that does not begin
+// with the Short ID. Each write is whole lines.
+type planLines struct {
+	short string
+	w     io.Writer
+}
+
+func (p *planLines) Write(b []byte) (int, error) {
+	if _, err := io.WriteString(p.w, namePlan(p.short, strings.TrimSuffix(string(b), "\n"))+"\n"); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
+// namePlan puts the Short ID before each line of text that lacks it there.
+func namePlan(short, text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(l, short) {
+			lines[i] = short + ": " + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// planError is the failure of one plan of the runner.
+type planError struct {
+	short string
+	err   error
+}
+
+func (e *planError) Error() string { return namePlan(e.short, e.err.Error()) }
+func (e *planError) Unwrap() error { return e.err }
 
 // answeredWhileEnding says whether a plan's run ended with Tasks Blocked, or
 // waiting at the limit of the subscription, and
@@ -262,9 +352,17 @@ const stopPoll = 200 * time.Millisecond
 
 // runPlan works one plan of the runner until it has nothing to run, and
 // records how it ended in the plan's state file. A failed session is its
-// error; the runner goes on with the plans handed to it.
-func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, out io.Writer) error {
+// error; the runner goes on with its other plans. state is what the plans
+// share (implementWork.stateMu).
+func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, state *sync.Mutex, out io.Writer) error {
+	// Reading the plan may fetch, beside the git work of the other plans.
+	state.Lock()
 	su, err := newImplementSetup(ctx, cmd, short, true)
+	var s *store.Store
+	if err == nil {
+		s, err = openPlans(cmd, forWriting)
+	}
+	state.Unlock()
 	if err != nil {
 		_ = d.writeState(planState{ShortID: short, State: runFailed, Message: err.Error()})
 		_, _ = fmt.Fprintf(out, "%s: %v\n", short, err)
@@ -277,10 +375,6 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, ou
 		_ = d.writeState(st)
 		_, _ = fmt.Fprintln(out, st.Message)
 		return nil
-	}
-	s, err := openPlans(cmd, forWriting)
-	if err != nil {
-		return err
 	}
 	st.State = runRunning
 	_ = d.writeState(st)
@@ -303,7 +397,7 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, short string, ou
 		}
 	}()
 
-	w := &implementWork{ctx: pctx, cmd: cmd, s: s, su: su, dir: d, out: out}
+	w := &implementWork{ctx: pctx, stateMu: state, cmd: cmd, s: s, su: su, dir: d, out: out}
 	if err := w.useLog("plan"); err != nil {
 		return err
 	}
