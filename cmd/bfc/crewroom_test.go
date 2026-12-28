@@ -115,6 +115,63 @@ func TestQuestionsStartBeforeTasks(t *testing.T) {
 	}
 }
 
+// Plan bfc-ayas AC-3, AC-4, AC-5: plans take turns. After the questions, room
+// goes to the plan with the fewest at work, among equals to who waits longest.
+func TestPlansTakeTurnsForRoom(t *testing.T) {
+	t.Parallel()
+	entries := func(ids []string) (out []roomEntry) {
+		for _, id := range ids {
+			out = append(out, roomEntry{ID: id})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		working, line []string
+		want          string
+	}{
+		"fewest at work": {
+			working: []string{"bfc-aaaa/T-1"},
+			line:    []string{"bfc-aaaa/T-2", "bfc-bbbb/T-1"},
+			want:    "bfc-bbbb/T-1",
+		},
+		"equals: who waits longest": {
+			working: []string{"bfc-aaaa/T-1", "bfc-bbbb/T-1"},
+			line:    []string{"bfc-bbbb/T-2", "bfc-aaaa/T-2"},
+			want:    "bfc-bbbb/T-2",
+		},
+		"nothing at work": {
+			line: []string{"bfc-aaaa/T-1", "bfc-bbbb/T-1"},
+			want: "bfc-aaaa/T-1",
+		},
+		"a step at work counts for its plan": {
+			working: []string{"bfc-aaaa/change-review"},
+			line:    []string{"bfc-aaaa/T-2", "bfc-bbbb/T-1"},
+			want:    "bfc-bbbb/T-1",
+		},
+		"a step in the line takes turns": {
+			working: []string{"bfc-aaaa/T-1"},
+			line:    []string{"bfc-aaaa/T-2", "bfc-bbbb/pull-request"},
+			want:    "bfc-bbbb/pull-request",
+		},
+		"questions at work count for no plan": {
+			working: []string{"crew-1111", "bfc-bbbb/T-1"},
+			line:    []string{"bfc-bbbb/T-2", "bfc-aaaa/T-1"},
+			want:    "bfc-aaaa/T-1",
+		},
+		"a question first": {
+			working: []string{"bfc-aaaa/T-1"},
+			line:    []string{"bfc-bbbb/T-1", "bfc-cccc/change-review", "crew-2222", "crew-3333"},
+			want:    "crew-2222",
+		},
+		"an empty line": {working: []string{"bfc-aaaa/T-1"}},
+	} {
+		l := roomLedger{Working: entries(c.working), Line: entries(c.line)}
+		if got := l.first(); got != c.want {
+			t.Errorf("%s: first = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 // holdRoom is a question of this process that is at work in the clone.
 func holdRoom(t *testing.T, d runDir) (release func()) {
 	t.Helper()

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/admSla99/BeforeCode/internal/core"
@@ -105,18 +106,33 @@ func (l *roomLedger) prune(alive func(roomEntry) bool) bool {
 	return len(l.Working)+len(l.Line) != n
 }
 
-// first is the ID of the next Crewmate in the line: the questions stand before
-// the Tasks, each group in the order it came.
+// first is the ID of the next in the line. The questions stand before the rest,
+// in the order they came. Then the plans take turns: the one with the fewest at
+// work is next, among equals the one that waits longest.
 func (l roomLedger) first() string {
 	for _, e := range l.Line {
 		if store.IsCrewID(e.ID) {
 			return e.ID
 		}
 	}
-	if len(l.Line) > 0 {
-		return l.Line[0].ID
+	working := map[string]int{}
+	for _, e := range l.Working {
+		working[shortOf(e.ID)]++
 	}
-	return ""
+	next, fewest := "", 0
+	for _, e := range l.Line {
+		if n := working[shortOf(e.ID)]; next == "" || n < fewest {
+			next, fewest = e.ID, n
+		}
+	}
+	return next
+}
+
+// shortOf is the Short ID in the ID of a Task or a step, as bfc-ab12 in
+// bfc-ab12/T-1.
+func shortOf(id string) string {
+	plan, _, _ := strings.Cut(id, "/")
+	return plan
 }
 
 // free reports whether one more Crewmate may start now. Without one at work the
