@@ -169,6 +169,10 @@ func (w *implementWork) run() error {
 		w.stateMu.Lock()
 		v, err := loadPlan(w.ctx, w.s, w.su.plan.ID)
 		if err != nil || !core.HasWork(v.Status.State) || w.ctx.Err() != nil {
+			// Sessions may take a moment to end; a try that waits for room ends now.
+			for _, id := range line {
+				errs = append(errs, w.endTry(id))
+			}
 			w.stateMu.Unlock()
 			for active > 0 {
 				res := <-done
@@ -369,7 +373,7 @@ func (w *implementWork) run() error {
 		if err := w.dir.stayInLine(lock.Token, line); err != nil {
 			errs = append(errs, err)
 		}
-		// A run that ended meanwhile may have missed a Task that waits.
+		// An interrupt during this pass may have hidden a Task that waits.
 		if w.ctx.Err() == nil {
 			if err := w.dir.staysAtLimit(v.ShortID, stay); err != nil {
 				errs = append(errs, err)

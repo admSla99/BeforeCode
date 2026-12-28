@@ -839,3 +839,82 @@ func TestAFailedSessionEndsTheTry(t *testing.T) {
 		t.Errorf("the mark after the failed session = %+v", m)
 	}
 }
+
+// bfc-qyk7 AC-4: the try of a Task that waits for room is over while a session
+// of the interrupted run still ends.
+func TestAnInterruptedTryIsOverBeforeTheSessionsEnd(t *testing.T) {
+	t.Parallel()
+	r := newCrewRun(t)
+	r.independentTasks()
+	d, two := runDirIn(t, r.dir), r.short+"/T-2"
+	mustBfc(t, r.dir, "config", "set", autoOn, "on")
+	setRoom(t, func() (room.Reading, error) { return roomFor(0) })
+	begins(t)
+	setEnv(t, "FAKECLAUDE_HANG", "deaf") // it ends only by the kill after 5 seconds
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := goRunner(ctx, t, r.dir, r.short)
+	eventually(t, "T-1 at work and T-2 in the line", func() bool {
+		rec, _ := d.readRecord(r.short, "T-1")
+		return rec.Session == "try-1" && slices.ContainsFunc(d.readRoom().Line, byID(two))
+	})
+	deadTry(t, d, two)
+	// Words make the runner look at its Tasks again.
+	if err := os.WriteFile(d.wake(r.short, "T-2"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the try of T-2", func() bool { return d.readLimit().tries(two) })
+	cancel()
+	eventually(t, "the end of the try", func() bool { return d.readLimit().Trying == nil })
+	select {
+	case <-done:
+		t.Fatal("the try ended only with the process")
+	default:
+	}
+	if !d.readLimit().waits(two) {
+		t.Error("T-2 does not wait any more")
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("the interrupted runner ended with %v", err)
+	}
+}
+
+// writerFunc is a function that gets what is written.
+type writerFunc func(p []byte)
+
+func (f writerFunc) Write(p []byte) (int, error) { f(p); return len(p), nil }
+
+// bfc-qyk7 AC-1: an interrupt while the runner looks at its Tasks, so that it
+// cannot see that T-3 may start, takes nothing out of the mark.
+func TestAnInterruptWhileTheRunnerLooksAtItsTasks(t *testing.T) {
+	t.Parallel()
+	r := newCrewRun(t)
+	doc := strings.Replace(twoTasksPlan, "- T-2: Wire the flag,\n  behind the setting.", "- T-2: Wire the flag.\n  after: none\n- T-3: Combine.\n  after: T-1", 1)
+	writeRef(t, r.dir, "three Tasks", map[string][]byte{core.PlanDir(r.id) + "/plan.md": []byte(doc)})
+	as(t, r.dir, janaP)
+	mustBfc(t, r.dir, "approve", r.short)
+	as(t, r.dir, adaP)
+	mustBfc(t, r.dir, "claim", r.short, "T-1")
+	mustBfc(t, r.dir, "handoff", r.short, "T-1", "--done", "--no-checks", "none here", "-m", "Done.")
+	d, both := runDirIn(t, r.dir), []string{r.short + "/T-2", r.short + "/T-3"}
+	setRoom(t, func() (room.Reading, error) { return roomFor(0) })
+	holdRoom(t, d)
+	deadTry(t, d, both[0], both[1])
+	mustBfc(t, r.dir, "config", "set", autoOn, "on")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cut := false
+	out := writerFunc(func(p []byte) {
+		if strings.Contains(string(p), "T-2 "+waitsForRoom) {
+			cut = true
+			cancel() // T-3 comes after T-2 in the same pass
+		}
+	})
+	cmd := &cobra.Command{}
+	cmd.SetContext(inPlace(t, r.dir))
+	if err := runRunner(ctx, cmd, d, r.short, out); !errors.Is(err, context.Canceled) || !cut {
+		t.Errorf("the interrupted runner ended with %v, interrupted as T-2 waited: %v", err, cut)
+	}
+	waitsForResume(t, r.dir, both...)
+}
