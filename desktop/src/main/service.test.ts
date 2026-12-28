@@ -40,10 +40,10 @@ describe("the plans", () => {
     await expect(newService({ bfc: new Bfc({}) }).service.Plans(repo)).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("decodes one with bfc show", async () => {
+  it("decodes one with bfc show, without its pull requests (bfc-pn5b AC-8)", async () => {
     const repo = tempDir();
     write(repo, {
-      "show_bfc-1aaa_--json.json": `{"id":"01","short_id":"bfc-1aaa","state":"in-review","title":"Pay","labels":["x"],"author":{"name":"Ada","email":"ada@example.com"},
+      "show_bfc-1aaa_--json_--no-prs.json": `{"id":"01","short_id":"bfc-1aaa","state":"in-review","title":"Pay","labels":["x"],"author":{"name":"Ada","email":"ada@example.com"},
 "created":"2026-12-01T10:00:00Z","intent":"---\\ntitle: Pay\\n---\\n\\n## Problem\\n","plan":"## Context\\n","acceptance_criteria":["AC-1"],
 "refs":[{"label":"intent.md","ref":"intent.md"}],"viewer":{"name":"Ben","email":"ben@example.com"}}`,
     });
@@ -56,6 +56,21 @@ describe("the plans", () => {
       refs: [{ label: "intent.md", ref: "intent.md" }],
       acceptance_criteria: ["AC-1"],
     });
+  });
+
+  it("asks a bfc from before --no-prs again without it", async () => {
+    const repo = tempDir();
+    write(repo, {
+      "show_bfc-1aaa_--json_--no-prs.err": "Error: unknown flag: --no-prs\n",
+      "show_bfc-1aaa_--json.json": `{"id":"01","short_id":"bfc-1aaa","state":"draft","title":"Pay","labels":[],"author":{"name":"Ada","email":"ada@example.com"},
+"created":"2026-12-01T10:00:00Z","intent":"","plan":"## Context\\n","acceptance_criteria":[],"refs":[],"viewer":{"name":"Ben","email":"ben@example.com"}}`,
+    });
+    const { service } = newService();
+    expect(await service.Plan(repo, "bfc-1aaa")).toMatchObject({ short_id: "bfc-1aaa", plan: "## Context\n" });
+    expect(calls(repo)).toEqual(["show|bfc-1aaa|--json|--no-prs", "show|bfc-1aaa|--json"]);
+
+    write(repo, { "show_bfc-2bbb_--json_--no-prs.err": "Error: no plan bfc-2bbb\n" });
+    await expect(service.Plan(repo, "bfc-2bbb")).rejects.toThrow(/^no plan bfc-2bbb$/);
   });
 });
 

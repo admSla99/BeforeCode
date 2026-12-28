@@ -108,6 +108,8 @@ func tuiOptions(cmd *cobra.Command) tui.AppOptions {
 	return opts
 }
 
+var _ tui.PullRequestReader = (*tuiPlans)(nil)
+
 // tuiPlans is the Plans adapter of the TUI on the Plans ref. It reads and
 // writes plans with the code of the CLI commands, and runs bfc new and
 // bfc edit for anything that needs the editor.
@@ -299,15 +301,35 @@ var reviewEvents = map[tui.ReviewAction]core.EventType{
 	tui.ActionDone:           core.Done,
 }
 
+// ReadPullRequests implements tui.PullRequestReader: it asks gh for the
+// pull requests of the plan and keeps the answer for Detail.
+func (p *tuiPlans) ReadPullRequests(ctx context.Context, shortID string) error {
+	s, err := openPlans(p.cmd, forReading)
+	if err != nil {
+		return err
+	}
+	v, err := resolvePlan(ctx, s, shortID)
+	if err != nil {
+		return err
+	}
+	p.checks.read(ctx, extraEnv(p.cmd), s, v)
+	return nil
+}
+
 // Detail returns one plan with the review actions the current user may
-// take, checked with the same rules as the CLI commands.
+// take, checked with the same rules as the CLI commands. It starts no gh:
+// what it shows of the pull requests of an in-progress plan is what
+// ReadPullRequests last read (plan bfc-pn5b).
 func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, error) {
 	s, err := openPlans(p.cmd, forReading)
 	if err != nil {
 		return tui.PlanDetail{}, err
 	}
-	v, err := resolvePlan(ctx, s, shortID)
+	v, refs, err := resolvePlanAmong(ctx, s, shortID)
 	if err != nil {
+		return tui.PlanDetail{}, err
+	}
+	if ctx, err = readPlanDir(ctx, s, v.ID, refs); err != nil {
 		return tui.PlanDetail{}, err
 	}
 	actor, err := currentUser(ctx, s)
@@ -341,7 +363,12 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		return tui.PlanDetail{}, err
 	}
 	d.Checks = tuiChecks(v.Status, actor, checks, checkPerson(p.cmd) == nil)
-	detailMerges(ctx, &p.checks, extraEnv(p.cmd), s, v, &d)
+	var gh checkCacheEntry
+	if v.Status.State == core.StateInProgress {
+		e, known, fresh := p.checks.peek(ctx, s, v.ShortID)
+		gh, d.PullRequestsStale, d.PullRequestsUnread = e, !fresh, !known
+	}
+	detailMerges(gh, v, &d)
 	author := v.Status.Author.Email
 	for _, r := range core.GrillRounds(msgs, author) {
 		for _, q := range r {
@@ -380,7 +407,9 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		d.BlockingQuestions = len(open)
 		d.GrillBlocking = !slices.ContainsFunc(open, func(q core.Message) bool { return !core.IsGrillQuestion(q, author) })
 	}
-	if allowed(actions, actionDone) {
+	// done waits for the first read of the pull requests, which says whether
+	// they are merged and what the plan check misses.
+	if allowed(actions, actionDone) && !d.PullRequestsUnread {
 		d.Actions = append(d.Actions, tui.ActionDone)
 		if d.DoneWarnings, err = doneWarnings(ctx, s, v); err != nil {
 			return tui.PlanDetail{}, err
@@ -389,7 +418,7 @@ func (p *tuiPlans) Detail(ctx context.Context, shortID string) (tui.PlanDetail, 
 		if err != nil {
 			return tui.PlanDetail{}, err
 		}
-		detailCheck(ctx, &p.checks, extraEnv(p.cmd), s, v, cfg, &d)
+		detailCheck(gh, cfg, &d)
 	}
 	return d, nil
 }

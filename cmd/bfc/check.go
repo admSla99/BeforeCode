@@ -203,7 +203,7 @@ func planChecks(ctx context.Context, s *store.Store, plan ulid.ULID, msgs []core
 			checks = append(checks, c)
 		}
 	}
-	blob, err := s.ObjectID(ctx, core.PlanDir(plan)+"/plan.md")
+	blob, err := planMDID(ctx, s, plan)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
@@ -220,6 +220,9 @@ type planFile struct {
 // plan (messages, checks, handoff with .md; events with .yaml) at the tip of
 // the plans ref, in ULID order. Other entries are ignored.
 func readPlanFiles(ctx context.Context, s *store.Store, plan ulid.ULID, dir, ext string) ([]planFile, error) {
+	if r := readingOf(ctx); r != nil && r.plan == plan {
+		return r.files[dir], nil
+	}
 	tip, err := s.Tip(ctx)
 	if err != nil {
 		return nil, err

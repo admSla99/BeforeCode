@@ -18,7 +18,7 @@ import (
 )
 
 func newShowCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, noPRs bool
 	cmd := &cobra.Command{
 		Use:   "show [id]",
 		Short: "Print a plan: header, intent.md, plan.md, checks and the discussion",
@@ -30,7 +30,8 @@ Short ID (bfc-5v7x), a prefix of at least four characters, or the full ULID.
 Without an ID it prints the Current plan (bfc start, bfc use). --json prints
 one JSON object for scripts and agents, with the acceptance criteria IDs, the
 Tasks, the newest plan check of each pull request and its Findings, the open
-Questions and every Message.`,
+Questions and every Message. --no-prs does not ask gh about the pull requests
+of an in-progress plan, so it says nothing of which are merged.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := openPlans(cmd, forReading)
@@ -38,14 +39,20 @@ Questions and every Message.`,
 				return err
 			}
 			var v index.Plan
+			var refs []core.PlanHandle
 			if len(args) == 0 {
-				v, err = currentPlan(cmd.Context(), s)
+				v, refs, err = currentPlanAmong(cmd.Context(), s)
 			} else {
-				v, err = resolvePlan(cmd.Context(), s, args[0])
+				v, refs, err = resolvePlanAmong(cmd.Context(), s, args[0])
 			}
 			if err != nil {
 				return err
 			}
+			ctx, err := readPlanDir(cmd.Context(), s, v.ID, refs)
+			if err != nil {
+				return err
+			}
+			cmd.SetContext(ctx)
 			msgs, err := readMessages(cmd.Context(), s, v.ID)
 			if err != nil {
 				return err
@@ -62,7 +69,12 @@ Questions and every Message.`,
 			if err != nil {
 				return err
 			}
-			merges := showMerges(cmd.Context(), extraEnv(cmd), s, v)
+			var merges core.Merges
+			// A done plan names its pull requests from its done Event,
+			// without gh.
+			if !noPRs || v.Status.State != core.StateInProgress {
+				merges = showMerges(cmd.Context(), extraEnv(cmd), s, v)
+			}
 			rigor := rigorOf(s, v)
 			said, err := approvalsInWords(cmd.Context(), s, v)
 			if err != nil {
@@ -84,6 +96,7 @@ Questions and every Message.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts and agents")
+	cmd.Flags().BoolVar(&noPRs, "no-prs", false, "do not read the pull requests with gh")
 	return cmd
 }
 
@@ -311,27 +324,29 @@ func printPlanJSON(cmd *cobra.Command, v index.Plan, viewer core.Person, actions
 // resolvePlan returns the plan the query names (see core.ResolveID), with
 // its documents, and errors that list candidates or point to bfc list.
 func resolvePlan(ctx context.Context, s *store.Store, query string) (index.Plan, error) {
-	var p index.Plan
-	err := withIndex(ctx, s, func(ix *index.Index) error {
-		views, err := ix.Plans(ctx)
-		if err != nil {
-			return err
-		}
-		byID, refs := planHandles(views)
-		id, err := core.ResolveID(query, refs)
-		var amb *core.AmbiguousIDError
-		switch {
-		case errors.As(err, &amb):
-			return ambiguousError(amb, byID)
-		case errors.Is(err, core.ErrUnknownID):
-			return &unknownPlanError{query: query}
-		case err != nil:
-			return err
-		}
-		p, err = ix.Plan(ctx, id)
-		return err
-	})
+	p, _, err := resolvePlanAmong(ctx, s, query)
 	return p, err
+}
+
+// resolvePlanAmong is resolvePlan that also returns the handles of all
+// plans, read with it.
+func resolvePlanAmong(ctx context.Context, s *store.Store, query string) (index.Plan, []core.PlanHandle, error) {
+	views, err := loadPlansWithDocuments(ctx, s)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	byID, refs := planHandles(views)
+	id, err := core.ResolveID(query, refs)
+	var amb *core.AmbiguousIDError
+	switch {
+	case errors.As(err, &amb):
+		return index.Plan{}, nil, ambiguousError(amb, byID)
+	case errors.Is(err, core.ErrUnknownID):
+		return index.Plan{}, nil, &unknownPlanError{query: query}
+	case err != nil:
+		return index.Plan{}, nil, err
+	}
+	return byID[id], refs, nil
 }
 
 // planHandles returns the plans by ULID, and their handles for

@@ -165,17 +165,15 @@ func repoPullRequests(ctx context.Context, g gh, plans []core.PlanHandle) (map[u
 // planBranches are the names of the local branches and of the branches of
 // the sync remote that hold the Short ID, without the remote's name.
 func planBranches(ctx context.Context, s *store.Store, shortID string) ([]string, error) {
-	names, err := s.LocalBranches(ctx)
+	remote, err := syncRemote(s, "", false)
+	if err != nil {
+		remote = ""
+	}
+	local, theirs, err := branches(ctx, s, remote)
 	if err != nil {
 		return nil, err
 	}
-	if remote, err := syncRemote(s, "", false); err == nil && remote != "" {
-		theirs, err := s.RemoteBranches(ctx, remote)
-		if err != nil {
-			return nil, err
-		}
-		names = append(names, theirs...)
-	}
+	names := slices.Concat(local, theirs)
 	var out []string
 	for _, n := range names {
 		if short, ok := core.ShortIDInBranch(n); ok && strings.EqualFold(short, shortID) && !slices.Contains(out, n) {

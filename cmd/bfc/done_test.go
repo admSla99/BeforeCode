@@ -119,7 +119,7 @@ func TestListHidesDonePlans(t *testing.T) {
 func TestTUIAdapterOffersDoneWhileInProgress(t *testing.T) {
 	t.Parallel()
 	dir, short, _ := claimedPlan(t)
-	d, err := adapterIn(t, dir).Detail(t.Context(), short)
+	d, err := readDetail(t, reviewAdapter(t, dir), short)
 	if err != nil {
 		t.Fatal(err)
 	}

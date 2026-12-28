@@ -36,24 +36,31 @@ type checkCacheEntry struct {
 	err      error
 }
 
-// read returns the pull requests of v and its plan check problems, from
-// the cache while the Plans ref is at the same tip and the entry is fresh.
-func (c *checkCache) read(ctx context.Context, env []string, s *store.Store, v index.Plan) ([]core.PullRequest, []core.RequirementProblem, error) {
-	tip, _ := s.Tip(ctx)
+// peek returns what gh last said about the plan short, without asking it:
+// known when it was asked before, and fresh while the Plans ref is at the
+// same tip as then and checkCacheFor has not passed.
+func (c *checkCache) peek(ctx context.Context, s *store.Store, short string) (e checkCacheEntry, known, fresh bool) {
+	tip := planTip(ctx, s)
 	c.mu.Lock()
-	e, ok := c.entries[v.ShortID]
-	c.mu.Unlock()
-	if ok && e.tip == tip && time.Since(e.at) < checkCacheFor {
-		return e.prs, e.problems, e.err
+	defer c.mu.Unlock()
+	e, known = c.entries[short]
+	return e, known, known && e.tip == tip && time.Since(e.at) < checkCacheFor
+}
+
+// read asks gh for the pull requests of v and its plan check problems and
+// keeps the answer, also a failed one, unless the entry is still fresh.
+func (c *checkCache) read(ctx context.Context, env []string, s *store.Store, v index.Plan) {
+	tip := planTip(ctx, s)
+	if _, _, fresh := c.peek(ctx, s, v.ShortID); fresh {
+		return
 	}
 	prs, problems, err := planGhState(ctx, env, s, v)
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.entries == nil {
 		c.entries = map[string]checkCacheEntry{}
 	}
 	c.entries[v.ShortID] = checkCacheEntry{tip: tip, at: time.Now(), prs: prs, problems: problems, err: err}
-	c.mu.Unlock()
-	return prs, problems, err
 }
 
 // mergeCache keeps, for the plan list, the pull requests of every plan
@@ -87,22 +94,21 @@ func (c *mergeCache) pullRequests(ctx context.Context, env []string, s *store.St
 	return c.byPlan, c.err
 }
 
-// detailCheck fills what the plan detail shows of the plan check of v, an
-// in-progress plan (ADR 0035): the problems that keep it from done under
-// check.required, and the pull requests to check under check.run: auto.
-// Without either it starts no gh.
-func detailCheck(ctx context.Context, cache *checkCache, env []string, s *store.Store, v index.Plan, cfg config.Config, d *tui.PlanDetail) {
+// detailCheck fills what the plan detail shows of the plan check of an
+// in-progress plan (ADR 0035), from what gh said in e: the problems that
+// keep it from done under check.required, and the pull requests to check
+// under check.run: auto.
+func detailCheck(e checkCacheEntry, cfg config.Config, d *tui.PlanDetail) {
 	if !cfg.CheckRequired && !cfg.AutoCheck() {
 		return
 	}
-	_, problems, err := cache.read(ctx, env, s, v)
-	if err != nil {
+	if e.err != nil {
 		if cfg.CheckRequired {
-			d.CheckProblems = []string{"the pull requests cannot be read: " + firstLine(err.Error())}
+			d.CheckProblems = []string{"the pull requests cannot be read: " + firstLine(e.err.Error())}
 		}
 		return
 	}
-	for _, p := range problems {
+	for _, p := range e.problems {
 		if cfg.CheckRequired {
 			d.CheckProblems = append(d.CheckProblems, p.Text)
 		}
@@ -113,19 +119,18 @@ func detailCheck(ctx context.Context, cache *checkCache, env []string, s *store.
 }
 
 // detailMerges fills the merged pull requests the detail shows of v (plan
-// bfc-1qqj): for an in-progress plan those gh reports, read through the
-// cache; for a plan finished by its merge, those of its done Event. Without
-// gh, or with gh logged out, it fills nothing.
-func detailMerges(ctx context.Context, cache *checkCache, env []string, s *store.Store, v index.Plan, d *tui.PlanDetail) {
+// bfc-1qqj): for an in-progress plan those gh reported in e; for a plan
+// finished by its merge, those of its done Event. Without gh, or with gh
+// logged out, it fills nothing.
+func detailMerges(e checkCacheEntry, v index.Plan, d *tui.PlanDetail) {
 	switch v.Status.State {
 	case core.StateDone:
 		d.MergedPRs = v.Status.MergedPRs
 	case core.StateInProgress:
-		prs, _, err := cache.read(ctx, env, s, v)
-		if err != nil {
+		if e.err != nil {
 			return
 		}
-		m := core.MergeState(prs)
+		m := core.MergeState(e.prs)
 		d.MergedPRs, d.CountedPRs = m.Merged, m.Counted
 	}
 }

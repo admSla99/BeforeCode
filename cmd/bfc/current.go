@@ -134,42 +134,55 @@ func usedPlan(ctx context.Context, s *store.Store) (ulid.ULID, error) {
 // says what to do when the branch or bfc use names a plan that does not
 // exist.
 func currentPlan(ctx context.Context, s *store.Store) (index.Plan, error) {
+	p, _, err := currentPlanAmong(ctx, s)
+	return p, err
+}
+
+// currentPlanAmong is currentPlan that also returns the handles of all
+// plans, read with it.
+func currentPlanAmong(ctx context.Context, s *store.Store) (index.Plan, []core.PlanHandle, error) {
+	views, err := loadPlansWithDocuments(ctx, s)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	byID, refs := planHandles(views)
+	id, err := currentPlanID(ctx, s, byID, refs)
+	if err != nil {
+		return index.Plan{}, nil, err
+	}
+	return byID[id], refs, nil
+}
+
+// currentPlanID returns the ULID of the Current plan among the plans refs,
+// with the errors of currentPlan. byID, the plans by ULID, names the
+// candidates of an ambiguous branch.
+func currentPlanID(ctx context.Context, s *store.Store, byID map[ulid.ULID]index.Plan, refs []core.PlanHandle) (ulid.ULID, error) {
 	branch, err := s.Branch(ctx)
 	if err != nil {
-		return index.Plan{}, err
+		return ulid.ULID{}, err
 	}
 	used, err := usedPlan(ctx, s)
 	if err != nil {
-		return index.Plan{}, err
+		return ulid.ULID{}, err
 	}
-	var p index.Plan
-	err = withIndex(ctx, s, func(ix *index.Index) error {
-		views, err := ix.Plans(ctx)
-		if err != nil {
-			return err
-		}
-		byID, refs := planHandles(views)
-		cur, err := core.CurrentPlan(branch, used, refs)
-		var be *core.BranchPlanError
-		var amb *core.AmbiguousIDError
-		// An ambiguous Short ID in the branch is also a BranchPlanError, so
-		// it is told apart first.
-		switch {
-		case errors.As(err, &amb) && errors.As(err, &be):
-			return currentPlanError(fmt.Sprintf("the branch %s names %s, which matches several plans; rename the branch with a longer ID:%s", be.Branch, be.ShortID, candidates(amb, byID)))
-		case errors.As(err, &be):
-			return currentPlanError(fmt.Sprintf("the branch %s names %s, but this clone has no such plan: run bfc pull if someone else created it; otherwise the branch name is wrong (bfc list shows the plans)", be.Branch, be.ShortID))
-		case errors.Is(err, core.ErrUnknownID):
-			return currentPlanError(fmt.Sprintf("the plan %s set with bfc use does not exist here; run bfc pull, or bfc use --clear", used))
-		case err != nil:
-			return err
-		case cur.Source == core.NoCurrent:
-			return errNoCurrentPlan
-		}
-		p, err = ix.Plan(ctx, cur.ID)
-		return err
-	})
-	return p, err
+	cur, err := core.CurrentPlan(branch, used, refs)
+	var be *core.BranchPlanError
+	var amb *core.AmbiguousIDError
+	// An ambiguous Short ID in the branch is also a BranchPlanError, so it
+	// is told apart first.
+	switch {
+	case errors.As(err, &amb) && errors.As(err, &be):
+		return ulid.ULID{}, currentPlanError(fmt.Sprintf("the branch %s names %s, which matches several plans; rename the branch with a longer ID:%s", be.Branch, be.ShortID, candidates(amb, byID)))
+	case errors.As(err, &be):
+		return ulid.ULID{}, currentPlanError(fmt.Sprintf("the branch %s names %s, but this clone has no such plan: run bfc pull if someone else created it; otherwise the branch name is wrong (bfc list shows the plans)", be.Branch, be.ShortID))
+	case errors.Is(err, core.ErrUnknownID):
+		return ulid.ULID{}, currentPlanError(fmt.Sprintf("the plan %s set with bfc use does not exist here; run bfc pull, or bfc use --clear", used))
+	case err != nil:
+		return ulid.ULID{}, err
+	case cur.Source == core.NoCurrent:
+		return ulid.ULID{}, errNoCurrentPlan
+	}
+	return cur.ID, nil
 }
 
 func newStartCmd() *cobra.Command {
@@ -361,15 +374,9 @@ func planBranch(ctx context.Context, s *store.Store, v index.Plan, remote string
 	if err != nil {
 		return planBranchRef{}, err
 	}
-	local, err := s.LocalBranches(ctx)
+	local, theirs, err := branches(ctx, s, remote)
 	if err != nil {
 		return planBranchRef{}, err
-	}
-	var theirs []string
-	if remote != "" {
-		if theirs, err = s.RemoteBranches(ctx, remote); err != nil {
-			return planBranchRef{}, err
-		}
 	}
 	for _, place := range []struct {
 		kind     branchKind
@@ -413,6 +420,9 @@ func branchPlan(ctx context.Context, s *store.Store, branch string) (ulid.ULID, 
 
 // planRefs returns the handles of every plan, from the index.
 func planRefs(ctx context.Context, s *store.Store) ([]core.PlanHandle, error) {
+	if r := readingOf(ctx); r != nil {
+		return r.refs, nil
+	}
 	views, err := loadPlans(ctx, s)
 	_, refs := planHandles(views)
 	return refs, err
