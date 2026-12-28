@@ -82,7 +82,8 @@ type RunnerView struct {
 	// the First mate, each with the first line of its report.
 	Stuck map[string]string
 	// Waiting are the Tasks whose Crewmate is Queued, and the steps after the
-	// last Task that wait at the limit. A Task that has not begun has no Claim.
+	// last Task that wait for room or at the limit. A Task that has not begun
+	// has no Claim.
 	Waiting map[string]CrewWait
 }
 
@@ -189,7 +190,7 @@ func PhaseOf(in PhaseInput) (p Phase, ok bool) {
 		}
 		return Phase{Name: PhaseWorking, Message: msg}, true
 	}
-	if line, atLimit, byHand := queuedLine(tasks, run); atLimit {
+	if line, atLimit, byHand := queuedLine(tasks, run); atLimit || run.waits(StepChangeReview) || run.waits(StepPullRequest) {
 		return queued(line, byHand), true
 	}
 	if run.Works() {
