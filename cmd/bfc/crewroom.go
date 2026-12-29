@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/admSla99/BeforeCode/internal/core"
@@ -24,7 +25,8 @@ import (
 //	room.lock  held for each change of it, briefly
 //
 // A Crewmate that started is not in a reading yet, so it counts with all that it
-// needs until a reading that began settled later.
+// needs until a reading that began settled later. The sessions of the runner's
+// steps after the last Task wait and count like Crewmates, as <Short ID>/<step>.
 
 const (
 	// settled is how long after its start a Crewmate shows in a reading.
@@ -42,7 +44,8 @@ type roomLedger struct {
 	Reading *roomReading `json:"reading,omitempty"`
 }
 
-// roomEntry is a Crewmate at work or in the line, by its ID. At is since when.
+// roomEntry is a Crewmate or a step at work or in the line, by its ID. At is
+// since when.
 type roomEntry struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
@@ -105,18 +108,33 @@ func (l *roomLedger) prune(alive func(roomEntry) bool) bool {
 	return len(l.Working)+len(l.Line) != n
 }
 
-// first is the ID of the next Crewmate in the line: the questions stand before
-// the Tasks, each group in the order it came.
+// first is the ID of the next in the line. The questions stand before the rest,
+// in the order they came. Then the plans take turns: the one with the fewest at
+// work is next, among equals the one that waits longest.
 func (l roomLedger) first() string {
 	for _, e := range l.Line {
 		if store.IsCrewID(e.ID) {
 			return e.ID
 		}
 	}
-	if len(l.Line) > 0 {
-		return l.Line[0].ID
+	working := map[string]int{}
+	for _, e := range l.Working {
+		working[shortOf(e.ID)]++
 	}
-	return ""
+	next, fewest := "", 0
+	for _, e := range l.Line {
+		if n := working[shortOf(e.ID)]; next == "" || n < fewest {
+			next, fewest = e.ID, n
+		}
+	}
+	return next
+}
+
+// shortOf is the Short ID in the ID of a Task or a step, as bfc-ab12 in
+// bfc-ab12/T-1.
+func shortOf(id string) string {
+	plan, _, _ := strings.Cut(id, "/")
+	return plan
 }
 
 // free reports whether one more Crewmate may start now. Without one at work the
@@ -174,10 +192,13 @@ func (d runDir) leaveRoom(ids ...string) error {
 	})
 }
 
-// stayInLine takes the Tasks of the runner with the token out of the line that
-// are not among ids: they cannot start any more.
-func (d runDir) stayInLine(token string, ids []string) error {
-	gone := func(e roomEntry) bool { return e.Token == token && !slices.Contains(ids, e.ID) }
+// stayInLine takes the Tasks of the plan with the Short ID short, run by the
+// process with the token, out of the line that are not among ids: they cannot
+// start any more. The other plans of the runner keep their places.
+func (d runDir) stayInLine(token, short string, ids []string) error {
+	gone := func(e roomEntry) bool {
+		return e.Token == token && shortOf(e.ID) == short && !slices.Contains(ids, e.ID)
+	}
 	if !slices.ContainsFunc(d.readRoom().Line, gone) {
 		return nil
 	}
@@ -268,7 +289,7 @@ func (w crewWait) what() string {
 func (w crewWait) text() string { return "waits " + w.what() }
 
 // waiting are the Crewmates of the clone that are Queued and the steps of the
-// runner that wait at the limit, by ID.
+// runner that wait for room or at the limit, by ID.
 func (d runDir) waiting() map[string]crewWait {
 	l := d.readRoom()
 	l.prune(d.holds)

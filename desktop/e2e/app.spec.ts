@@ -431,7 +431,12 @@ test("shows the crewmates of two plans and follows a session", async () => {
     writeFileSync(mark, JSON.stringify({ since: now, last: now, reset: reset.toISOString(), waiting: [`${short}/T-5`, `${other}/T-1`].map((id) => ({ id, at: now })) }));
     const limit = panel.getByRole("group", { name: "Limit of the Claude subscription" });
     const card = page.getByRole("region", { name: "For you to decide" }).getByRole("group", { name: "Limit of the Claude subscription" });
-    const time = await page.evaluate((at) => new Date(at).toLocaleTimeString(undefined, { timeStyle: "short" }), reset.toISOString());
+    // The window names the day too when the reset is tomorrow, as late in the evening.
+    const time = await page.evaluate((at) => {
+      const date = new Date(at);
+      const clock = date.toLocaleTimeString(undefined, { timeStyle: "short" });
+      return date.toDateString() === new Date().toDateString() ? clock : `${date.toLocaleDateString(undefined, { dateStyle: "medium" })}, ${clock}`;
+    }, reset.toISOString());
     await expect(limit).toContainText(`resets at ${time}`);
     await expect(limit).toContainText("2 wait until you resume.");
     await expect(card).toHaveCount(1);

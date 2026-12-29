@@ -427,7 +427,7 @@ func TestImplementRunPushesThePlanBranchAndOpensThePullRequest(t *testing.T) {
 	if first, _, _ := strings.Cut(readFile(t, argsFile), "\n"); !sameDir(t, strings.TrimPrefix(first, "dir="), ana) {
 		t.Errorf("the last session ran in %s, want the checkout %s", first, ana)
 	}
-	if lines := strings.Split(strings.TrimSpace(ev.Result), "\n"); lines[len(lines)-1] != "hi" || !strings.Contains(ev.Result, "pushed "+plan+" to origin") {
+	if lines := strings.Split(strings.TrimSpace(ev.Result), "\n"); lines[len(lines)-1] != short+": hi" || !strings.Contains(ev.Result, "pushed "+plan+" to origin") {
 		t.Errorf("the result does not end with the pull request's line:\n%s", ev.Result)
 	}
 	if got := checkoutOf(t, ana); got != before {

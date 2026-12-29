@@ -1,6 +1,6 @@
 # ADR 0061: Crewmates start when the computer has room, and wait when the subscription's limit is used up
 
-Date: 2026-12-27. Status: accepted. Decided by the maintainer in #312 and in the Grill of plan bfc-8dfc (#323). Amends [ADR 0037](0037-the-runner.md) (`run.parallel` limits nothing any more), [ADR 0055](0055-crewmates.md) (the state Queued) and [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md), decision 9 (questions are counted). Adds the key `auto_resume` to the personal file of [ADR 0051](0051-what-a-session-starts-with.md) and a command to those of [ADR 0044](0044-the-first-mate.md).
+Date: 2026-12-27. Status: accepted. Decided by the maintainer in #312 and in the Grill of plan bfc-8dfc (#323). Amends [ADR 0037](0037-the-runner.md) (`run.parallel` limits nothing any more), [ADR 0055](0055-crewmates.md) (the state Queued) and [ADR 0060](0060-a-question-without-a-plan-and-a-cost-limit.md), decision 9 (questions are counted). Adds the key `auto_resume` to the personal file of [ADR 0051](0051-what-a-session-starts-with.md) and a command to those of [ADR 0044](0044-the-first-mate.md). Amended by [ADR 0062](0062-the-runner-works-several-plans-at-once.md) on 2026-12-28: the runner works several plans at once, which take turns for room, and the steps after the last Task take room too (decisions 4, 5 and 12).
 
 ## Context
 

@@ -447,10 +447,77 @@ func (w *implementWork) waitAtLimit(id string) (held bool, err error) {
 			said = line
 			w.say("%s", line)
 		}
+		resume := w.idle()
 		select {
 		case <-w.ctx.Done():
-			return false, w.ctx.Err()
 		case <-time.After(stopPoll):
+		}
+		resume()
+		if err := w.ctx.Err(); err != nil {
+			return false, err
+		}
+	}
+}
+
+// waitForStep waits until a session of the step of the plan may start: not at
+// the limit of the subscription and with room on this computer. It counts in
+// the room like a Crewmate until the caller calls leave, when the session ended.
+// held says that the limit keeps it from starting, as in waitAtLimit.
+func (w *implementWork) waitForStep(step string) (leave func(), held bool, err error) {
+	short := w.su.plan.ShortID
+	id := short + "/" + step
+	leave = func() {
+		if err := w.dir.leaveRoom(id); err != nil {
+			w.say("%v", err)
+		}
+	}
+	what := "the Change review"
+	if step == core.StepPullRequest {
+		what = "the pull request"
+	}
+	said := false
+	for {
+		held, err = w.dir.holdAtLimit(id, w.token)
+		if err == nil && held {
+			// One that waits at the limit is not in the line.
+			leave()
+			held, err = w.waitAtLimit(id)
+		}
+		if err == nil && !held {
+			var starts bool
+			if starts, err = w.dir.askRoom(id, w.token); err == nil && starts {
+				if said {
+					w.say("%s of %s has room now.", what, short)
+				}
+				return leave, false, nil
+			}
+		}
+		if err == nil && !held {
+			if !said {
+				said = true
+				w.say("%s of %s %s.", what, short, waitsForRoom)
+			}
+			var problem string
+			// A reading takes a while: the other plans go on meanwhile.
+			resume := w.idle()
+			problem, err = w.dir.lookAround(w.ctx, readRoomOf(placeOf(w.cmd)))
+			resume()
+			if problem != "" {
+				w.say("%s", unreadRoom(problem))
+			}
+		}
+		if err == nil && !held {
+			resume := w.idle()
+			select {
+			case <-w.ctx.Done():
+			case <-time.After(stopPoll):
+			}
+			resume()
+			err = w.ctx.Err()
+		}
+		if err != nil || held {
+			leave()
+			return nil, held, err
 		}
 	}
 }

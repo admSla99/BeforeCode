@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 
@@ -196,8 +197,8 @@ func (l *runLock) release() {
 	}
 }
 
-// handOver gives a plan to the live runner: it reads the queue when it has
-// done a plan and before it ends.
+// handOver gives a plan to the live runner: it looks at the queue every
+// stopPoll and before it ends, and starts a plan that does not run yet.
 func (d runDir) handOver(short string) error {
 	if err := os.MkdirAll(d.queue(), 0o755); err != nil {
 		return err
@@ -243,8 +244,11 @@ type planState struct {
 	// Step is the work after the last Task the runner is at, one of
 	// core.StepChangeReview and core.StepPullRequest; "" before it, once the
 	// run ended, and from an older bfc.
-	Step string    `json:"step,omitempty"`
-	At   time.Time `json:"at"`
+	Step string `json:"step,omitempty"`
+	// Interrupted says that the runner's own end stopped the plan, not bfc run
+	// stop: the next runner goes on with it.
+	Interrupted bool      `json:"interrupted,omitempty"`
+	At          time.Time `json:"at"`
 }
 
 func (d runDir) writeState(st planState) error {
@@ -252,17 +256,16 @@ func (d runDir) writeState(st planState) error {
 		return err
 	}
 	st.At = time.Now().UTC()
-	data, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(d.state(st.ShortID), data, 0o600)
+	return writeJSON(d.state(st.ShortID), st)
 }
 
 // readState returns the state of a plan, false when the runner never saw it.
 func (d runDir) readState(short string) (planState, bool) {
-	data, err := os.ReadFile(d.state(short))
-	if err != nil {
+	var data []byte
+	if whileInUse(func() (err error) {
+		data, err = os.ReadFile(d.state(short))
+		return err
+	}) != nil {
 		return planState{}, false
 	}
 	var st planState
@@ -283,6 +286,15 @@ func (d runDir) stateShorts() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// unfinished lists the plans a runner that is gone left to go on with: those
+// it was running when it was killed, and those its interrupt stopped.
+func (d runDir) unfinished() []string {
+	return slices.DeleteFunc(d.stateShorts(), func(short string) bool {
+		st, ok := d.readState(short)
+		return !ok || st.State != runRunning && !st.Interrupted
+	})
 }
 
 // taskRecord is what the runner keeps of one Task it claimed: the session
