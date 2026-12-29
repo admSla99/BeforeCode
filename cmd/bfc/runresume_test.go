@@ -12,6 +12,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/admSla99/BeforeCode/internal/core"
+	"github.com/admSla99/BeforeCode/internal/index"
 )
 
 // Plan bfc-ayas T-4: a new runner goes on with the plans of the last one.
@@ -193,5 +194,32 @@ func TestRunnerThatLostItsLockWritesNoState(t *testing.T) {
 	}
 	if st, _ := d.readState(short); st.Message != "the new runner" || st.State != runRunning {
 		t.Errorf("the state = %+v, want that of the new runner", st)
+	}
+}
+
+// Nor does it write that it began a step after the last Task: a plan stopped
+// under the new runner would go on again.
+func TestAStepOfARunnerThatLostItsLockWritesNoState(t *testing.T) {
+	t.Parallel()
+	d := runDir(t.TempDir())
+	lock, _, err := d.acquire(os.Getpid(), staleAfter)
+	if err != nil || lock == nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	w := &implementWork{ctx: t.Context(), owns: lock.owns, dir: d, su: implementSetup{plan: index.Plan{ShortID: "bfc-aaaa"}}}
+	w.atStep(core.StepChangeReview)
+	if st, _ := d.readState("bfc-aaaa"); st.State != runRunning || st.Step != core.StepChangeReview {
+		t.Errorf("with its lock: state = %+v", st)
+	}
+
+	if err := d.writeState(planState{ShortID: "bfc-aaaa", State: runStopped}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.lock(), []byte(`{"pid":1,"token":"another"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.atStep(core.StepPullRequest)
+	if st, _ := d.readState("bfc-aaaa"); st.State != runStopped || st.Step != "" {
+		t.Errorf("without its lock: state = %+v, want that of the new runner", st)
 	}
 }

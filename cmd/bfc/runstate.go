@@ -197,8 +197,8 @@ func (l *runLock) release() {
 	}
 }
 
-// handOver gives a plan to the live runner: it reads the queue when it has
-// done a plan and before it ends.
+// handOver gives a plan to the live runner: it looks at the queue every
+// stopPoll and before it ends, and starts a plan that does not run yet.
 func (d runDir) handOver(short string) error {
 	if err := os.MkdirAll(d.queue(), 0o755); err != nil {
 		return err
@@ -256,17 +256,16 @@ func (d runDir) writeState(st planState) error {
 		return err
 	}
 	st.At = time.Now().UTC()
-	data, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(d.state(st.ShortID), data, 0o600)
+	return writeJSON(d.state(st.ShortID), st)
 }
 
 // readState returns the state of a plan, false when the runner never saw it.
 func (d runDir) readState(short string) (planState, bool) {
-	data, err := os.ReadFile(d.state(short))
-	if err != nil {
+	var data []byte
+	if whileInUse(func() (err error) {
+		data, err = os.ReadFile(d.state(short))
+		return err
+	}) != nil {
 		return planState{}, false
 	}
 	var st planState

@@ -260,9 +260,13 @@ func TestAReadingOfAStepHoldsNoOtherPlanUp(t *testing.T) {
 	p.until(p.b+" in the line", func() bool { return slices.Contains(roomIDs(p.d.readRoom().Line), p.b+"/T-1") })
 	hang.Store(true)
 	forget()
+	// The runs of a and of b each read for the Tasks in the line. Once both
+	// hang, the next reading can only be that of the Change review of a.
+	p.until("the readings for the Tasks", func() bool { return readers.Load() == 2 })
 	p.release(p.a + "/T-2")
-	// One reading is of the Tasks of b, the other of the Change review of a.
-	p.until("both readings", func() bool { return readers.Load() >= 2 })
+	p.until("the reading of the Change review", func() bool {
+		return readers.Load() == 3 && slices.Contains(roomIDs(p.d.readRoom().Line), p.a+"/"+core.StepChangeReview)
+	})
 
 	empty() // nothing works, so b is next, whatever a reading says
 
@@ -278,6 +282,35 @@ func TestAReadingOfAStepHoldsNoOtherPlanUp(t *testing.T) {
 	}
 	p.delivered(p.a, p.idA, p.a+"-payments")
 	p.delivered(p.b, p.idB, p.b+"-exports")
+}
+
+// AC-12: a plan is never in no queue and without the state running, or a runner
+// killed at that moment would forget it.
+func TestAPlanOffTheQueueSaysRunning(t *testing.T) {
+	t.Parallel()
+	p := newTwoPlans(t)
+	p.mark(p.a+"/T-1", "hold")
+	p.mark(p.b+"/T-1", "hold")
+	p.run()
+	p.untilStarted(p.a + "/T-1")
+
+	if err := p.d.handOver(p.b); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Minute); slices.Contains(p.d.queued(), p.b); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the runner left the plan in the queue")
+		}
+	}
+	if got := p.d.unfinished(); !slices.Contains(got, p.b) {
+		t.Errorf("off the queue, but a new runner would go on only with %q", got)
+	}
+
+	p.release(p.a + "/T-1")
+	p.release(p.b + "/T-1")
+	if err := p.wait(); err != nil {
+		t.Fatalf("run: %v\n%s", err, p.out.String())
+	}
 }
 
 // AC-9: bfc run stop of one plan releases its Task; the other plan goes on to

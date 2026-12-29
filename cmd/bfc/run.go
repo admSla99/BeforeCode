@@ -215,8 +215,15 @@ func runRunner(ctx context.Context, cmd *cobra.Command, d runDir, short string, 
 	done := make(chan ended)
 	running := map[string]bool{}
 	// start works a plan. It is taken off the queue as its run starts, so that
-	// a hand-over that arrives later is told from the one that started it.
+	// a hand-over that arrives later is told from the one that started it. Its
+	// state says running before that: the run may wait for the git work of the
+	// other plans before it writes one, and a runner killed meanwhile would
+	// leave the plan to nobody.
 	start := func(short string, left bool) {
+		if lock.owns() {
+			prev, _ := d.readState(short)
+			_ = d.writeState(planState{Plan: prev.Plan, ShortID: short, State: runRunning})
+		}
 		d.unqueue(short)
 		running[short] = true
 		// What the plan writes names it: its Tasks have the IDs of any other's.
@@ -376,6 +383,12 @@ type runnerPlan struct {
 	owns func() bool
 }
 
+// lostLock says whether another runner took over the lock: the files of the
+// plans are the new one's then.
+func lostLock(ctx context.Context, owns func() bool) bool {
+	return errors.Is(context.Cause(ctx), errLockLost) || !owns()
+}
+
 // noWork returns the plan when it has left the states in which it is
 // implemented.
 func noWork(ctx context.Context, cmd *cobra.Command, short string) (index.Plan, bool) {
@@ -393,8 +406,7 @@ func noWork(ctx context.Context, cmd *cobra.Command, short string) (index.Plan, 
 // share (implementWork.stateMu).
 func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, p runnerPlan, state *sync.Mutex, out io.Writer) error {
 	short := p.short
-	// A runner that lost its lock leaves the plan's files to the new one.
-	lost := func() bool { return errors.Is(context.Cause(ctx), errLockLost) || !p.owns() }
+	lost := func() bool { return lostLock(ctx, p.owns) }
 	writeState := func(st planState) {
 		if !lost() {
 			_ = d.writeState(st)
@@ -462,7 +474,7 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, p runnerPlan, st
 		}
 	}()
 
-	w := &implementWork{ctx: pctx, stateMu: state, cmd: cmd, s: s, su: su, dir: d, out: out}
+	w := &implementWork{ctx: pctx, owns: p.owns, stateMu: state, cmd: cmd, s: s, su: su, dir: d, out: out}
 	if err := w.useLog("plan"); err != nil {
 		return err
 	}

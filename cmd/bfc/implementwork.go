@@ -32,6 +32,9 @@ var errStopped = errors.New("stopped with bfc run stop")
 // overlap.
 type implementWork struct {
 	ctx context.Context
+	// owns says whether the runner still holds its lock; nil for a Crewmate for
+	// a question.
+	owns func() bool
 	// stateMu serializes Claims, worktrees, merges, writes to the plans ref,
 	// pushes and the git work after the last Task, of all the plans the runner
 	// works at once. It is never held during an agent turn or a wait. nil for a
@@ -104,8 +107,13 @@ func (w *implementWork) say(format string, a ...any) {
 }
 
 // atStep writes into the plan's state that the runner began a step after the
-// last Task, for bfc work. A failure to write it stops nothing.
+// last Task, for bfc work. A failure to write it stops nothing. A runner that
+// lost its lock writes nothing: the next one would go on with a plan that says
+// running, even one that was stopped.
 func (w *implementWork) atStep(step string) {
+	if lostLock(w.ctx, w.owns) {
+		return
+	}
 	v := w.su.plan
 	_ = w.dir.writeState(planState{Plan: v.ID.String(), ShortID: v.ShortID, State: runRunning, Step: step})
 }
