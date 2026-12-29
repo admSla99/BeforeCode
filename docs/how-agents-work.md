@@ -13,26 +13,36 @@ This page explains which agent sessions `bfc` starts, who starts them, what they
 
 ```mermaid
 flowchart TB
-    dev([Developer])
-    fm["First mate<br/>one kept session per clone"]
-    runner["Runner<br/>bfc process, no model"]
-    ref[("Plans ref<br/>plans, Events, Handoffs")]
-    subgraph crew [Crewmates]
-        t1["Task T-1<br/>own session, own worktree"]
-        t2["Task T-2<br/>own session, own worktree"]
-        q["Question crew-7k2m<br/>own session, own worktree"]
+    dev(["👤 Developer"])
+    subgraph ai ["🤖 AI agents: each box is a Claude Code session (claude -p)"]
+        fm["🤖 First mate<br/>Claude Code<br/>one kept session per clone"]
+        subgraph crew [Crewmates]
+            t1["🤖 Task T-1<br/>Claude Code<br/>own session, own worktree"]
+            t2["🤖 Task T-2<br/>Claude Code<br/>own session, own worktree"]
+            q["🤖 Question crew-7k2m<br/>Claude Code<br/>own session, own worktree"]
+        end
+        steps["🤖 Change review, review fix,<br/>pull request, plan check<br/>Claude Code, a session for each"]
     end
-    steps["Change review, its fixes,<br/>pull request, plan check"]
+    subgraph prog ["⚙️ bfc: a program, no AI"]
+        runner["⚙️ Runner<br/>background process"]
+        ref[("Plans ref<br/>plans, Events, Handoffs")]
+    end
     dev <-->|messages, Gates| fm
     fm -->|bfc run --background| runner
     fm -->|bfc crew spawn| q
-    fm -.->|bfc crew steer, once when stuck| crew
-    runner -->|starts, resumes, merges| t1
-    runner --> t2
-    runner --> steps
+    fm -.->|bfc crew steer, once when stuck| t1
+    runner -->|starts claude -p, resumes, merges| t1
+    runner -->|starts claude -p| t2
+    runner -->|starts claude -p| steps
     fm <-->|bfc| ref
     runner <-->|bfc| ref
+    classDef agent fill:#d97757,stroke:#8f4327,color:#1a1a1a
+    classDef program fill:#9cc4e4,stroke:#2f5d80,color:#1a1a1a
+    class fm,t1,t2,q,steps agent
+    class runner,ref program
 ```
+
+Orange boxes are Claude Code, the AI. Blue boxes are `bfc` and its data, which only start it, record and merge. The Grill and an answer in a Thread are Claude Code sessions too; the diagram leaves them out.
 
 ## The Runner
 
@@ -211,46 +221,57 @@ The plan is `bfc-5v7x`, "Payments via Stripe", with two Tasks where T-2 waits fo
 
 ```mermaid
 sequenceDiagram
-    actor D as Developer
-    participant F as First mate session
-    participant G as Grill session
-    participant P as Plans ref
-    participant R as Runner process
-    participant C as Crewmate sessions
-    participant B as Plan branch
+    actor D as 👤 Developer
+    box rgba(217, 119, 87, 0.25) 🤖 AI agents: Claude Code sessions
+        participant F as 🤖 First mate<br/>Claude Code
+        participant G as 🤖 Grill<br/>Claude Code
+        participant C as 🤖 Crewmates<br/>Claude Code
+        participant S as 🤖 Review, PR, check<br/>Claude Code
+    end
+    box rgba(80, 150, 210, 0.25) ⚙️ bfc and git: no AI
+        participant R as ⚙️ Runner<br/>bfc process
+        participant P as Plans ref
+        participant B as Plan branch
+    end
     participant H as GitHub
 
     D->>F: "We need card payments"
     F->>P: bfc new, bfc edit --intent (created)
-    F->>G: bfc grill, up to 3 rounds
+    F->>G: bfc grill starts claude -p, up to 3 rounds
     G->>P: Questions
     Note over D: Answers the Questions
     D->>P: answers
-    G->>P: write-plan saves plan.md
+    G->>P: write-plan, same session, saves plan.md
     Note over D: GATE submit and approve
     D->>P: submitted, approved
     F->>R: bfc run --background
     R->>P: Claim T-1 (claimed)
-    R->>C: new session in the worktree of T-1
-    C->>R: commits, Evidence, report done
+    R->>C: starts claude -p in the worktree of T-1
+    Note over C: Claude Code writes code,<br/>runs checks, commits
+    C->>R: bfc crew report done
     R->>B: merge T-1
-    R->>P: Handoff (completed)
-    R->>C: the same for T-2, a new session
+    R->>P: Handoff with Evidence (completed)
+    R->>C: starts a new claude -p for T-2
     C-->>F: stuck: helped once, else Blocked
     Note over D: Only if Blocked: answers or retries
+    C->>R: bfc crew report done
     R->>B: merge T-2
-    R->>C: Change review, clean and read-only
-    C->>P: result of the round
+    R->>P: Handoff with Evidence (completed)
+    R->>S: starts a clean claude -p for the Change review
+    S->>R: verdict and Review findings
+    R->>P: result of the round
     R->>H: push the plan branch
-    R->>H: pull request session opens it
-    R->>P: plan check, if check.run is auto
+    R->>S: starts claude -p for the pull request
+    S->>H: gh pr create
+    R->>S: starts claude -p for the plan check, if check.run is auto
+    S->>P: check result
     Note over D: Reviews and merges the pull request
     D->>H: merge
     Note over D: GATE done, or done.on_merge auto
     D->>P: done
 ```
 
-For brevity the diagram draws the Change review in the column of the Crewmates, though it is not one.
+Everything in the orange area is Claude Code: each column is another session or group of sessions, and none sees the conversation of another. The blue area is `bfc` and git, which run no model.
 
 | Step | Process and session | Files and git | Written to the Plans ref | A person decides |
 | --- | --- | --- | --- | --- |
