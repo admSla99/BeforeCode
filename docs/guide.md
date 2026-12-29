@@ -203,7 +203,7 @@ A stuck crewmate keeps its Task, its session and every change, and the other Tas
 
 ## Choose the model Claude Code runs
 
-By default `bfc` names no model, so every session it starts runs on Claude Code's default. `claude.models` in `.beforecode/config.yaml` (config version 8, ADR 0041) lists model names from the one that runs Tasks to stronger ones. `bfc` starts every run it begins with `--model` set to the first one: `i` on the tasks tab, the Grill, the answers of `ai` in a Discussion and the plan check.
+By default `bfc` names no model, so every session it starts runs on Claude Code's default. `claude.models` in `.beforecode/config.yaml` (config version 8, ADR 0041) lists model names from the one that runs Tasks to stronger ones. `bfc` starts every session with `--model` set to the first one, except the Change review, which runs on the last one, and a Task that you retry on a stronger model. The list is read from the checkout where `bfc` runs.
 
 ```yaml
 version: 8
