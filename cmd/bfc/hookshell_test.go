@@ -642,6 +642,28 @@ func TestShellHookAllowsNothingToAnUnknownSession(t *testing.T) {
 	}
 }
 
+// #356: a refusal names only what its session can do. bfc handoff refuses a
+// Crewmate (ADR 0058), and the other sessions hold no Task.
+func TestShellHookAdvisesWhatTheSessionCanDo(t *testing.T) {
+	t.Parallel()
+	e := gateRepo(t, "")
+	for what, want := range map[string]string{
+		"T-1":          "end your turn with `bfc crew report stuck -m <text>` that names this command and reason",
+		"pull-request": "say in your last answer which command was refused and why",
+		"check":        "say in your last answer which command was refused and why",
+		"thread":       "say in your last answer which command was refused and why",
+	} {
+		setEnv(t, runEnv, e.short+"/"+what)
+		decision, reason := shell(t, e.wt, "curl https://example.com/x").decision(t)
+		if decision != "deny" || !strings.Contains(reason, want) {
+			t.Errorf("%s: decision = %q, reason = %q; want a denial with %q", what, decision, reason, want)
+		}
+		if strings.Contains(reason, "--done") || what != "T-1" && (strings.Contains(reason, "Task") || strings.Contains(reason, "crew report")) {
+			t.Errorf("%s: the advice %q names what the session cannot do", what, reason)
+		}
+	}
+}
+
 // bfc-4t68 AC-2, AC-3, AC-4: the fix session of the Change review has no one
 // to ask, so what passes for a Task is allowed to it, and what is refused a
 // Task is refused to it. It holds no Task, so no refusal tells it to release
@@ -678,9 +700,9 @@ func TestShellHookJudgesTheFixSessionLikeATask(t *testing.T) {
 			t.Errorf("%q: the advice %q is not the fix session's", c.command, reason)
 		}
 	}
-	// A Task is still told to release itself.
+	// A Task is told to report, not to leave a finding.
 	setEnv(t, runEnv, e.short+"/T-1")
-	if _, reason := shell(t, e.wt, "curl https://example.com/x").decision(t); !strings.Contains(reason, "release your Task without --done") || strings.Contains(reason, "leave the finding") {
+	if _, reason := shell(t, e.wt, "curl https://example.com/x").decision(t); !strings.Contains(reason, "bfc crew report stuck") || strings.Contains(reason, "leave the finding") {
 		t.Errorf("the advice to a Task = %q", reason)
 	}
 

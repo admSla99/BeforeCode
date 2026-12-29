@@ -62,8 +62,9 @@ config, which the session cannot change. Each verdict is appended to
 }
 
 // denialAdvice ends every denial: an agent that is refused must not look
-// for another way to the same effect (ADR 0042). The fix session of the
-// Change review holds no Task that it could release.
+// for another way to the same effect (ADR 0042). A Crewmate reports, because
+// bfc handoff refuses it (ADR 0058); a session without a Task has only its
+// last answer.
 func denialAdvice(mark string) string {
 	const noOtherWay = " Do not reach the same effect another way, with another command, option or path. If you cannot go on without it, "
 	if questionMark(mark) {
@@ -72,7 +73,10 @@ func denialAdvice(mark string) string {
 	if fixMark(mark) {
 		return noOtherWay + "leave the finding as it is, and say in your last answer which command was refused and why."
 	}
-	return noOtherWay + "release your Task without --done: it is Blocked in the Inbox with this command and reason."
+	if taskMark.MatchString(mark) {
+		return noOtherWay + "end your turn with `bfc crew report stuck -m <text>` that names this command and reason."
+	}
+	return noOtherWay + "say in your last answer which command was refused and why."
 }
 
 func runShellHook(cmd *cobra.Command, _ []string) error {
