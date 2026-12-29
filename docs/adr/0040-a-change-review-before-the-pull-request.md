@@ -4,7 +4,7 @@ Date: the day it merges. Status: accepted. Decided by the maintainer after a Gri
 
 ## Context
 
-The plan check ([ADR 0015](0015-plan-check-locally-on-request.md), [ADR 0023, required and automatic plan check](0023-required-and-automatic-plan-check.md)) reads a pull request against the plan's acceptance criteria after the pull request exists. Nothing reads the code itself, independently of the agent that wrote it, before a person sees it. A runner that nobody watches ([ADR 0037](0037-the-runner.md)) needs that second reading. "Review round" already names the time a plan is in review (`CONTEXT.md`), so this one is called a Change review.
+The plan check ([ADR 0015](0015-plan-check-locally-on-request.md), [ADR 0035](0035-required-and-automatic-plan-check.md)) reads a pull request against the plan's acceptance criteria after the pull request exists. Nothing reads the code itself, independently of the agent that wrote it, before a person sees it. A runner that nobody watches ([ADR 0037](0037-the-runner.md)) needs that second reading. "Review round" already names the time a plan is in review (`CONTEXT.md`), so this one is called a Change review.
 
 ## Decision
 

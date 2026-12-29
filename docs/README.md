@@ -7,6 +7,7 @@ Every page under `docs/` is listed here with one line on what it owns. `go test 
 - [`ci.md`](ci.md): CI jobs, the docs check, and the local commands to build and test.
 - [`design.md`](design.md): the settled design decisions and how `bfc` works now.
 - [`guide.md`](guide.md): how a person uses `bfc` day to day.
+- [`how-agents-work.md`](how-agents-work.md): which agent sessions `bfc` starts, what each knows and when it ends, with one plan from start to end.
 - [`release-checklist.md`](release-checklist.md): the steps to cut and check a release.
 - [`tui.md`](tui.md): the terminal UI's screens, keys, styles and test conventions.
 - [`agents/domain.md`](agents/domain.md): how agents read the domain docs (CONTEXT.md and ADRs).
