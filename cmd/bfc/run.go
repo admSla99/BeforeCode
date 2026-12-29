@@ -476,6 +476,9 @@ func runPlan(ctx context.Context, cmd *cobra.Command, d runDir, p runnerPlan, st
 
 	w := &implementWork{ctx: pctx, owns: p.owns, stateMu: state, cmd: cmd, s: s, su: su, dir: d, out: out}
 	if err := w.useLog("plan"); err != nil {
+		d.clearStop(short)
+		st.State, st.Message = runFailed, err.Error()
+		writeState(st)
 		return err
 	}
 	runErr := w.run()
@@ -541,6 +544,7 @@ func runStop(cmd *cobra.Command, query string) error {
 		return err
 	}
 	out := cmd.OutOrStdout()
+	stopped := planState{Plan: v.ID.String(), ShortID: v.ShortID, State: runStopped, Message: v.ShortID + " was stopped with bfc run stop."}
 	var running []string
 	for _, t := range core.TaskViews(v.Status, v.Plan) {
 		if _, ours := d.ours(v, t.ID); ours && t.State == core.TaskClaimed {
@@ -561,8 +565,12 @@ func runStop(cmd *cobra.Command, query string) error {
 			}
 		}
 	} else {
-		// Nor does the next runner take it from the queue.
+		// Nor does the next runner take it from the queue, or go on with it as
+		// unfinished. This comes before the Handoffs, whose push may fail.
 		d.clearStop(v.ShortID)
+		if err := d.writeState(stopped); err != nil {
+			return err
+		}
 		d.unqueue(v.ShortID)
 	}
 	// What the runner released is Paused by now; a Claim still held belongs to
@@ -571,20 +579,26 @@ func runStop(cmd *cobra.Command, query string) error {
 	if err != nil {
 		return err
 	}
+	// One Task whose Handoff fails keeps none of the others claimed.
+	var errs []error
 	for _, task := range running {
 		if v.Status.Tasks[task].State != core.TaskClaimed {
 			continue
 		}
 		if err := handoffAndShare(ctx, cmd, s, v.ID, task, "The run was stopped with bfc run stop; its worktree and branch stay.", "", false, ""); err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		d.dropRecord(v.ShortID, task)
 	}
 	if err := d.leaveLimit(func(id string) bool { return strings.HasPrefix(id, v.ShortID+"/") }); err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	if !d.stopRequested(v.ShortID) {
-		_ = d.writeState(planState{Plan: v.ID.String(), ShortID: v.ShortID, State: runStopped, Message: v.ShortID + " was stopped with bfc run stop."})
+		_ = d.writeState(stopped)
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
 	_, err = fmt.Fprintf(out, "stopped %s: %d running %s released with a Handoff that says so.\n", v.ShortID, len(running), plural(len(running), "Task"))
 	return err

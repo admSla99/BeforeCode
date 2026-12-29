@@ -110,10 +110,11 @@ func TestNewRunnerGoesOnWithThePlansOfTheLast(t *testing.T) {
 }
 
 // AC-14: a plan stopped with bfc run stop, by a runner that was alive or after
-// it had died, running or in the queue, does not go on.
+// it had died, running or in the queue, does not go on, also when the stop
+// could not push its Handoff.
 func TestNewRunnerLeavesTheStoppedPlans(t *testing.T) {
 	t.Parallel()
-	for _, runner := range []string{"alive", "dead"} {
+	for _, runner := range []string{"alive", "dead", "dead, offline"} {
 		t.Run(runner, func(t *testing.T) {
 			t.Parallel()
 			p := newTwoPlans(t)
@@ -130,7 +131,16 @@ func TestNewRunnerLeavesTheStoppedPlans(t *testing.T) {
 				if err := d.handOver(queued); err != nil {
 					t.Fatal(err)
 				}
-				mustBfc(t, p.dir, "run", "stop", p.b)
+				if runner == "dead" {
+					mustBfc(t, p.dir, "run", "stop", p.b)
+				} else {
+					remote := gitIn(t, p.dir, "remote", "get-url", "origin")
+					gitIn(t, p.dir, "remote", "set-url", "origin", filepath.ToSlash(filepath.Join(t.TempDir(), "gone.git")))
+					if out, err := bfcIn(t, p.dir, "run", "stop", p.b); err == nil {
+						t.Errorf("the stop does not say that its Handoff is not shared:\n%s", out)
+					}
+					gitIn(t, p.dir, "remote", "set-url", "origin", remote)
+				}
 				mustBfc(t, p.dir, "run", "stop", queued)
 			}
 
@@ -166,6 +176,23 @@ func TestNewRunnerSkipsAPlanWithNoWork(t *testing.T) {
 	}
 	if len(claimEvents(t, dir, draftID)) != 0 {
 		t.Error("a Task of the draft was claimed")
+	}
+}
+
+// A plan whose log cannot be opened is failed, not running for ever.
+func TestAPlanWithoutItsLogIsFailed(t *testing.T) {
+	t.Parallel()
+	dir, short, _, _, _ := implementedRepo(t)
+	d := runDirIn(t, dir)
+	if err := os.MkdirAll(filepath.Join(d.plan(short), "plan.log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := bfcIn(t, dir, "run", short); err == nil {
+		t.Errorf("the run did not fail:\n%s", out)
+	}
+	if st, _ := d.readState(short); st.State != runFailed || st.Message == "" {
+		t.Errorf("state = %+v, want it failed", st)
 	}
 }
 
